@@ -8,3 +8,4 @@ pub mod icon;
 pub mod osd;
 pub mod sys;
 pub mod tray;
+pub mod audio_thread;
