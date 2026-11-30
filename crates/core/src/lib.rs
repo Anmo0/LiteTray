@@ -1,1 +1,2 @@
 //! Pure logic for LiteTray. Nothing here calls Windows; the app crate supplies the seams.
+pub mod setup;
