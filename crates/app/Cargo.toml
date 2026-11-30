@@ -7,6 +7,11 @@ edition = "2021"
 litetray-core = { path = "../core" }
 slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"
+# OBS WebSocket (v5) client: plain ws:// to localhost, SHA-256 login, JSON messages.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+sha2 = "0.10"
+base64 = "0.22"
+serde_json = "1"
 
 [dev-dependencies]
 resvg = "0.45"

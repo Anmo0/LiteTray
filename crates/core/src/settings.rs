@@ -4,6 +4,16 @@
 use crate::brightness::Calibration;
 use crate::setup::{DeviceRef, PinPolicy, SoundSetup};
 
+/// What OBS does when a Sound Setup is applied: switch to `scene`, and make sure each named
+/// audio input captures its device (`(input name, device name)`; the device is matched by name
+/// to an output on this PC, so a reinstalled device with a new id still matches).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ObsRule {
+    pub setup: String,
+    pub scene: String,
+    pub audio: Vec<(String, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub cycle_hotkey: String,
@@ -24,6 +34,8 @@ pub struct Settings {
     pub layout_fix: bool,
     /// Layout fix hotkeys: smart, to Arabic, to English, undo (radd's defaults).
     pub fix_hotkeys: [String; 4],
+    /// OBS rules per Sound Setup (`[obs SETUP]` sections).
+    pub obs: Vec<ObsRule>,
 }
 
 impl Default for Settings {
@@ -40,6 +52,7 @@ impl Default for Settings {
             tray_batteries: Vec::new(),
             layout_fix: true,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
+            obs: Vec::new(),
         }
     }
 }
@@ -80,7 +93,17 @@ impl Settings {
         for (k, c) in &self.monitors {
             o += &format!("\n[monitor {k}]\nmin = {}\nmax = {}\n", c.min, c.max);
         }
+        for r in &self.obs {
+            o += &format!("\n[obs {}]\nscene = {}\n", r.setup, r.scene);
+            let audio: Vec<String> = r.audio.iter().map(|(i, d)| format!("{i} => {d}")).collect();
+            o += &format!("audio = {}\n", audio.join(" ; "));
+        }
         o
+    }
+
+    /// The OBS rule for a setup, if any.
+    pub fn obs_rule(&self, setup: &str) -> Option<&ObsRule> {
+        self.obs.iter().find(|r| r.setup == setup)
     }
 
     /// Unknown keys and sections are ignored; missing values keep their defaults.
@@ -90,6 +113,7 @@ impl Settings {
             General,
             Setup(String, [Option<String>; 5]),
             Monitor(String, Calibration),
+            Obs(ObsRule),
         }
         fn flush(sec: Sec, s: &mut Settings) {
             match sec {
@@ -100,6 +124,7 @@ impl Settings {
                     pins: if pins.as_deref() == Some("release") { PinPolicy::Release } else { PinPolicy::Keep },
                 }),
                 Sec::Monitor(k, c) => s.monitors.push((k, c)),
+                Sec::Obs(r) if !r.scene.is_empty() => s.obs.push(r),
                 _ => {}
             }
         }
@@ -114,6 +139,8 @@ impl Settings {
                     Sec::Setup(n.to_string(), Default::default())
                 } else if let Some(n) = h.strip_prefix("monitor ").map(str::trim).filter(|n| !n.is_empty()) {
                     Sec::Monitor(n.to_string(), Calibration::default())
+                } else if let Some(n) = h.strip_prefix("obs ").map(str::trim).filter(|n| !n.is_empty()) {
+                    Sec::Obs(ObsRule { setup: n.to_string(), ..Default::default() })
                 } else {
                     Sec::None
                 };
@@ -155,6 +182,19 @@ impl Settings {
                 Sec::Monitor(_, c) => match (k, v.parse::<u32>()) {
                     ("min", Ok(n)) => c.min = n,
                     ("max", Ok(n)) => c.max = n,
+                    _ => {}
+                },
+                Sec::Obs(r) => match k {
+                    "scene" => r.scene = v,
+                    // "Input => Device name ; Input 2 => Device name 2"
+                    "audio" => {
+                        r.audio = v
+                            .split(" ; ")
+                            .filter_map(|p| p.split_once("=>"))
+                            .map(|(i, d)| (i.trim().to_string(), d.trim().to_string()))
+                            .filter(|(i, d)| !i.is_empty() && !d.is_empty())
+                            .collect()
+                    }
                     _ => {}
                 },
                 Sec::None => {}
@@ -225,7 +265,26 @@ mod tests {
             tray_batteries: vec!["viper".into(), "nova7".into()],
             layout_fix: false,
             fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
+            obs: vec![
+                ObsRule {
+                    setup: "Sonar".into(),
+                    scene: "Record".into(),
+                    audio: vec![("Game".into(), "SteelSeries Sonar - Gaming".into()), ("Discord".into(), "SteelSeries Sonar - Chat".into())],
+                },
+                ObsRule { setup: "Voicemeeter".into(), scene: "2p".into(), audio: vec![("Audio Output Capture".into(), "Voicemeeter VAIO".into())] },
+            ],
         }
+    }
+
+    #[test]
+    fn obs_rules_parse_with_spaces_and_equals_in_names() {
+        let t = "[obs Sonar]\nscene = My Scene = 1\naudio = Game => SteelSeries Sonar - Gaming ; Audio Output Capture => Speakers (VB-Audio Voicemeeter VAIO)\n[obs Empty]\naudio = X => Y\n";
+        let s = Settings::from_text(t);
+        assert_eq!(s.obs.len(), 1, "a rule without a scene is dropped");
+        assert_eq!(s.obs[0].scene, "My Scene = 1");
+        assert_eq!(s.obs[0].audio[1], ("Audio Output Capture".into(), "Speakers (VB-Audio Voicemeeter VAIO)".into()));
+        assert_eq!(s.obs_rule("Sonar").map(|r| r.audio.len()), Some(2));
+        assert!(s.obs_rule("Voicemeeter").is_none());
     }
 
     #[test]
