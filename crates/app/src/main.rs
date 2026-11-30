@@ -1,1 +1,735 @@
-fn main() {}
+//! LiteTray: one small tray app for Sound Setups, app volume, monitor brightness,
+//! Keep Awake and device batteries. The UI thread runs Slint's event loop; a hidden
+//! Win32 window on the same thread receives tray, hotkey and system messages.
+#![windows_subsystem = "windows"]
+
+slint::include_modules!();
+
+use litetray::audio_thread::{self, Event, Snapshot};
+use litetray::{ddc, icon, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
+use litetray_core::brightness::{step, Calibration};
+use litetray_core::settings::{parse_hotkey, Settings};
+use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const HK_CYCLE: i32 = 1;
+const HK_BRIGHT_UP: i32 = 2;
+const HK_BRIGHT_DOWN: i32 = 3;
+const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
+const TIMER_DISPLAY: usize = 1;
+const TIMER_RESUME: usize = 2;
+const MENU_SETTINGS: usize = 1;
+const MENU_STARTUP: usize = 2;
+const MENU_EXIT: usize = 3;
+const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
+
+struct Mon {
+    edid: String,
+    name: String,
+    tx: Sender<ddc::Cmd>,
+    /// Level 0..=100 the owner sees; -1 until read.
+    level: i32,
+    hw_max: u32,
+}
+
+struct App {
+    settings: Settings,
+    hwnd: HWND,
+    tray: TrayIcon,
+    osd: Option<Osd>,
+    audio: Sender<audio_thread::Cmd>,
+    snap: Snapshot,
+    released: bool,
+    current: Option<usize>,
+    monitors: Vec<Mon>,
+    keep_awake: bool,
+    flyout: Flyout,
+    flyout_hwnd: Option<HWND>,
+    flyout_hidden_at: Instant,
+    settings_win: Option<SettingsWindow>,
+    status: String,
+    hotkey_status: String,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+static mut TASKBAR_CREATED: u32 = 0;
+
+/// Runs `f` on the app; if it's busy (re-entrant call), retries on the next loop turn.
+fn with_app(f: impl FnOnce(&mut App) + 'static) {
+    let f = RefCell::new(Some(f));
+    let done = APP.with(|a| match a.try_borrow_mut() {
+        Ok(mut g) => {
+            if let (Some(app), Some(f)) = (g.as_mut(), f.borrow_mut().take()) {
+                f(app);
+            }
+            true
+        }
+        Err(_) => false,
+    });
+    if !done {
+        if let Some(f) = f.into_inner() {
+            slint::Timer::single_shot(Duration::ZERO, move || with_app(f));
+        }
+    }
+}
+
+fn post(f: impl FnOnce(&mut App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || with_app(f));
+}
+
+fn save_settings(s: &Settings) {
+    let _ = paths::write_atomic(&paths::settings_file(), &s.to_text());
+}
+
+fn monitor_info(h: windows::Win32::Graphics::Gdi::HMONITOR) -> (RECT, RECT, u32) {
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let (mut dx, mut dy) = (96u32, 96u32);
+    unsafe {
+        let _ = GetMonitorInfoW(h, &mut mi);
+        let _ = GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    }
+    (mi.rcMonitor, mi.rcWork, dx)
+}
+
+fn open_uri(uri: PCWSTR) {
+    unsafe {
+        ShellExecuteW(None, w!("open"), uri, None, None, SW_SHOWNORMAL);
+    }
+}
+
+impl App {
+    // ---------- tray, icon, notices ----------
+
+    fn refresh_tray(&mut self) {
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
+        let size = icon::tray_size(dpi);
+        let ic = icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT));
+        let setup = self.current.and_then(|i| self.settings.setups.get(i)).map(|s| s.name.as_str()).unwrap_or("—");
+        let tip = format!("LiteTray · {setup}{}", if self.keep_awake { " · Keep Awake on" } else { "" });
+        self.tray.set(ic, &tip);
+    }
+
+    /// The notice goes on the notice monitor (the ZOWIE), found by EDID; primary otherwise.
+    fn notice(&self, text: &str) {
+        let Some(osd) = &self.osd else { return };
+        let target = ddc::displays().into_iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).as_deref() == Some(self.settings.notice_monitor.as_str()));
+        let h = match target {
+            Some((h, _, _)) => h,
+            None => unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) },
+        };
+        let (_, work, dpi) = monitor_info(h);
+        osd.show(text, work, dpi);
+    }
+
+    // ---------- hotkeys ----------
+
+    fn register_hotkeys(&mut self) {
+        unsafe {
+            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN] {
+                let _ = UnregisterHotKey(Some(self.hwnd), id);
+            }
+        }
+        self.hotkey_status.clear();
+        let reg = |id: i32, spec: &str| -> Result<(), String> {
+            let (m, vk) = parse_hotkey(spec).ok_or_else(|| format!("Can't read hotkey \"{spec}\"."))?;
+            unsafe { RegisterHotKey(Some(self.hwnd), id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk) }
+                .map_err(|_| format!("{spec} is already used by another app."))
+        };
+        if let Err(e) = reg(HK_CYCLE, &self.settings.cycle_hotkey.clone()) {
+            self.hotkey_status = e;
+        }
+        let _ = reg(HK_BRIGHT_UP, "Ctrl+Alt+Up");
+        let _ = reg(HK_BRIGHT_DOWN, "Ctrl+Alt+Down");
+    }
+
+    // ---------- sound setups ----------
+
+    fn apply(&mut self, i: usize, notify: bool) {
+        if let Some(s) = self.settings.setups.get(i) {
+            let _ = self.audio.send(audio_thread::Cmd::Apply { setup: s.clone(), notify });
+        }
+    }
+
+    fn cycle(&mut self) {
+        let cur = self.current.or_else(|| matching_setup(&self.settings.setups, &self.state()));
+        if let Some(i) = next_in_cycle(self.settings.setups.len(), cur) {
+            self.apply(i, true);
+        } else {
+            self.notice("No Sound Setups yet");
+        }
+    }
+
+    fn state(&self) -> litetray_core::setup::AudioState {
+        litetray_core::setup::AudioState { default_output: self.snap.default_output.clone(), comms_output: self.snap.comms_output.clone() }
+    }
+
+    fn on_audio(&mut self, ev: Event) {
+        match ev {
+            Event::Snapshot(s) => {
+                self.snap = s;
+                if let Some(i) = matching_setup(&self.settings.setups, &self.state()) {
+                    self.current = Some(i);
+                }
+                self.ensure_default_setups();
+                self.update_flyout();
+                self.update_settings_window();
+                self.refresh_tray();
+            }
+            Event::Applied { name, released, notify, error } => {
+                self.released = released;
+                self.current = self.settings.setups.iter().position(|s| s.name == name);
+                self.settings.last_setup = Some(name.clone());
+                self.settings.pins_released = released;
+                save_settings(&self.settings);
+                self.status = error.clone().unwrap_or_default();
+                if notify {
+                    match &error {
+                        Some(e) => self.notice(&format!("{name}: {e}")),
+                        None => self.notice(&name),
+                    }
+                }
+                let _ = self.audio.send(audio_thread::Cmd::Refresh);
+            }
+            Event::PinsUnsupported(msg) => {
+                self.status = format!("App Pins can't be saved on this Windows build ({msg}). Sound Setups still switch outputs.");
+                self.update_flyout();
+            }
+        }
+    }
+
+    /// First run: create the Sonar and Voicemeeter setups if their devices exist.
+    fn ensure_default_setups(&mut self) {
+        if !self.settings.setups.is_empty() || self.snap.outputs.is_empty() {
+            return;
+        }
+        let find = |needle: &str| self.snap.outputs.iter().find(|d| d.name.contains(needle)).map(|d| DeviceRef { id: d.id.clone(), name: d.name.clone() });
+        if let (Some(g), Some(c)) = (find("Sonar - Gaming"), find("Sonar - Chat")) {
+            self.settings.setups.push(SoundSetup { name: "Sonar".into(), default_output: g, comms_output: c, pins: PinPolicy::Keep });
+        }
+        if let Some(v) = find("Voicemeeter VAIO") {
+            self.settings.setups.push(SoundSetup { name: "Voicemeeter".into(), default_output: v.clone(), comms_output: v, pins: PinPolicy::Release });
+        }
+        if !self.settings.setups.is_empty() {
+            save_settings(&self.settings);
+        }
+    }
+
+    fn setup_from_current(&self) -> Option<SoundSetup> {
+        let name_of = |id: &str| self.snap.outputs.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
+        if self.snap.default_output.is_empty() {
+            return None;
+        }
+        let mut n = self.settings.setups.len() + 1;
+        while self.settings.setups.iter().any(|s| s.name == format!("Setup {n}")) {
+            n += 1;
+        }
+        Some(SoundSetup {
+            name: format!("Setup {n}"),
+            default_output: DeviceRef { id: self.snap.default_output.clone(), name: name_of(&self.snap.default_output) },
+            comms_output: DeviceRef { id: self.snap.comms_output.clone(), name: name_of(&self.snap.comms_output) },
+            pins: PinPolicy::Keep,
+        })
+    }
+
+    // ---------- brightness ----------
+
+    fn set_level(&mut self, i: usize, level: i32) {
+        let level = level.clamp(0, 100);
+        let targets: Vec<usize> = if self.settings.brightness_link { (0..self.monitors.len()).collect() } else { vec![i] };
+        for t in targets {
+            let cal = self.settings.calibration(&self.monitors[t].edid);
+            let m = &mut self.monitors[t];
+            m.level = level;
+            let _ = m.tx.send(ddc::Cmd::Set(cal.to_monitor(level as u32, m.hw_max)));
+        }
+    }
+
+    fn bright_step(&mut self, delta: i32) {
+        if self.monitors.is_empty() {
+            self.notice("No DDC/CI monitors");
+            return;
+        }
+        if self.settings.brightness_link {
+            let base = self.monitors.iter().map(|m| m.level).find(|&l| l >= 0).unwrap_or(50);
+            self.set_level(0, step(base as u32, delta) as i32);
+        } else {
+            for i in 0..self.monitors.len() {
+                let base = self.monitors[i].level.max(0) as u32;
+                self.set_level(i, step(base, delta) as i32);
+            }
+        }
+        let lv: Vec<String> = self.monitors.iter().map(|m| format!("{}%", m.level)).collect();
+        self.notice(&format!("Brightness {}", if self.settings.brightness_link { lv[0].clone() } else { lv.join(" · ") }));
+        self.update_flyout();
+    }
+
+    fn on_ddc_read(&mut self, edid: &str, cur: u32, max: u32) {
+        let cal = self.settings.calibration(edid);
+        if let Some(m) = self.monitors.iter_mut().find(|m| m.edid == edid) {
+            m.hw_max = max;
+            m.level = cal.to_level(cur) as i32;
+        }
+        self.update_flyout();
+    }
+
+    fn load_monitors(&mut self) {
+        self.monitors.clear();
+        for m in ddc::monitors() {
+            let name = ddc::friendly_name(&m.edid).unwrap_or_else(|| m.edid.clone());
+            let edid = m.edid.clone();
+            let tx = ddc::spawn_worker(m, |e, c, x| {
+                let e = e.to_string();
+                post(move |a| a.on_ddc_read(&e, c, x));
+            });
+            let _ = tx.send(ddc::Cmd::Read);
+            self.monitors.push(Mon { edid, name, tx, level: -1, hw_max: 100 });
+        }
+    }
+
+    fn reread_monitors(&mut self) {
+        for m in &self.monitors {
+            let _ = m.tx.send(ddc::Cmd::Read);
+        }
+    }
+
+    // ---------- flyout ----------
+
+    fn update_flyout(&self) {
+        let f = &self.flyout;
+        let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
+        f.set_setups(ModelRc::new(VecModel::from(chips)));
+        let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
+        let short = out.split(" (").next().unwrap_or(&out).to_string();
+        f.set_output_name(short.into());
+        f.set_master(self.snap.master);
+        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
+        f.set_apps(ModelRc::new(VecModel::from(apps)));
+        let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
+        f.set_monitors(ModelRc::new(VecModel::from(mons)));
+        f.set_link(self.settings.brightness_link);
+        f.set_keep_awake(self.keep_awake);
+        f.set_status(self.status.as_str().into());
+    }
+
+    fn toggle_flyout(&mut self) {
+        if self.flyout.window().is_visible() {
+            let _ = self.flyout.hide();
+            return;
+        }
+        // A click on the tray icon first deactivates (hides) the flyout; don't reopen it.
+        if self.flyout_hidden_at.elapsed() < Duration::from_millis(300) {
+            return;
+        }
+        let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        self.reread_monitors();
+        self.update_flyout();
+        self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
+        let _ = self.flyout.show();
+        self.hook_flyout();
+        post(|a| a.place_flyout());
+    }
+
+    fn hook_flyout(&mut self) {
+        if self.flyout_hwnd.is_some() {
+            return;
+        }
+        let wh = self.flyout.window().window_handle();
+        let Ok(h) = wh.window_handle() else { return };
+        if let RawWindowHandle::Win32(w) = h.as_raw() {
+            let hwnd = HWND(w.hwnd.get() as _);
+            unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+                let _ = SetWindowSubclass(hwnd, Some(flyout_subclass), 1, 0);
+            }
+            self.flyout_hwnd = Some(hwnd);
+        }
+    }
+
+    /// Bottom-right above the tray icon, inside the work area of its monitor.
+    fn place_flyout(&mut self) {
+        let size = self.flyout.window().size();
+        let anchor = self.tray.rect().unwrap_or_else(|| {
+            let mut p = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut p);
+            }
+            RECT { left: p.x, top: p.y, right: p.x, bottom: p.y }
+        });
+        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let gap = 12;
+        let w = size.width as i32;
+        let h = size.height as i32;
+        let x = (anchor.right - w).clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let y = (work.bottom - h - gap).max(work.top);
+        self.flyout.window().set_position(slint::PhysicalPosition::new(x, y));
+        if let Some(hwnd) = self.flyout_hwnd {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    // ---------- settings window ----------
+
+    /// (id, display name) for the device pickers: active outputs, plus any missing device a
+    /// setup still uses (setups are never deleted because a device is missing).
+    fn device_list(&self) -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = self.snap.outputs.iter().map(|d| (d.id.clone(), d.name.clone())).collect();
+        for s in &self.settings.setups {
+            for d in [&s.default_output, &s.comms_output] {
+                if !v.iter().any(|(id, _)| id == &d.id) {
+                    v.push((d.id.clone(), format!("{} (missing)", d.name)));
+                }
+            }
+        }
+        v
+    }
+
+    fn update_settings_window(&self) {
+        let Some(w) = &self.settings_win else { return };
+        let devs = self.device_list();
+        let idx = |id: &str| devs.iter().position(|(d, _)| d == id).map(|i| i as i32).unwrap_or(-1);
+        w.set_devices(ModelRc::new(VecModel::from(devs.iter().map(|(_, n)| SharedString::from(n.as_str())).collect::<Vec<_>>())));
+        let setups: Vec<SetupEdit> = self
+            .settings
+            .setups
+            .iter()
+            .map(|s| SetupEdit { name: s.name.as_str().into(), default_index: idx(&s.default_output.id), comms_index: idx(&s.comms_output.id), release: s.pins == PinPolicy::Release })
+            .collect();
+        w.set_setups(ModelRc::new(VecModel::from(setups)));
+        w.set_hotkey(self.settings.cycle_hotkey.as_str().into());
+        w.set_hotkey_status(self.hotkey_status.as_str().into());
+        let cals: Vec<CalibrationEdit> = self
+            .monitors
+            .iter()
+            .map(|m| {
+                let c = self.settings.calibration(&m.edid);
+                CalibrationEdit { name: m.name.as_str().into(), min: c.min as i32, max: c.max as i32 }
+            })
+            .collect();
+        w.set_calibrations(ModelRc::new(VecModel::from(cals)));
+        w.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
+        w.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
+        w.set_start_with_windows(sys::starts_with_windows());
+    }
+
+    fn open_settings(&mut self) {
+        if self.settings_win.is_none() {
+            let Ok(w) = SettingsWindow::new() else { return };
+            wire_settings(&w);
+            self.settings_win = Some(w);
+        }
+        let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        self.update_settings_window();
+        if let Some(w) = &self.settings_win {
+            let _ = w.show();
+        }
+    }
+
+    fn device_ref(&self, index: i32) -> Option<DeviceRef> {
+        let devs = self.device_list();
+        let (id, name) = devs.get(usize::try_from(index).ok()?)?.clone();
+        Some(DeviceRef { id, name: name.trim_end_matches(" (missing)").to_string() })
+    }
+
+    fn set_keep_awake(&mut self, on: bool) {
+        self.keep_awake = on;
+        sys::keep_awake(on);
+        self.refresh_tray();
+        self.update_flyout();
+    }
+
+    fn exit(&mut self) {
+        let _ = self.audio.send(audio_thread::Cmd::Quit);
+        sys::keep_awake(false);
+        self.tray.remove();
+        let _ = slint::quit_event_loop();
+    }
+
+    fn context_menu(&mut self) {
+        unsafe {
+            let Ok(m) = CreatePopupMenu() else { return };
+            let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, w!("Settings"));
+            let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
+            let _ = AppendMenuW(m, flags, MENU_STARTUP, w!("Start with Windows"));
+            let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(m, MF_STRING, MENU_EXIT, w!("Exit"));
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            let _ = SetForegroundWindow(self.hwnd);
+            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.x, p.y, None, self.hwnd, None);
+            let _ = DestroyMenu(m);
+            match cmd.0 as usize {
+                MENU_SETTINGS => self.open_settings(),
+                MENU_STARTUP => {
+                    let _ = sys::set_start_with_windows(!sys::starts_with_windows());
+                }
+                MENU_EXIT => self.exit(),
+                _ => {}
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn flyout_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE {
+        post(|a| {
+            a.flyout_hidden_at = Instant::now();
+            let _ = a.flyout.hide();
+        });
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+
+unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    #[allow(static_mut_refs)]
+    if msg == TASKBAR_CREATED && msg != 0 {
+        with_app(|a| {
+            a.tray.mark_lost();
+            a.refresh_tray();
+        });
+        return LRESULT(0);
+    }
+    match msg {
+        WM_TRAY => {
+            match (lp.0 as u32) & 0xFFFF {
+                // NOTIFYICON_VERSION_4: NIN_SELECT (WM_USER) and NIN_KEYSELECT (WM_USER+1).
+                0x400 | 0x401 => with_app(|a| a.toggle_flyout()),
+                WM_CONTEXTMENU => with_app(|a| a.context_menu()),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_SHOW_FLYOUT => {
+            with_app(|a| a.toggle_flyout());
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            match wp.0 as i32 {
+                HK_CYCLE => with_app(|a| a.cycle()),
+                HK_BRIGHT_UP => with_app(|a| a.bright_step(10)),
+                HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-10)),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE | WM_DEVICECHANGE => {
+            // Debounced: monitors appear and vanish in bursts.
+            SetTimer(Some(hwnd), TIMER_DISPLAY, 1500, None);
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_POWERBROADCAST => {
+            if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
+                // Monitors ignore DDC/CI for a few seconds after wake (R14).
+                SetTimer(Some(hwnd), TIMER_RESUME, 4000, None);
+            }
+            LRESULT(1)
+        }
+        WM_TIMER => {
+            let _ = KillTimer(Some(hwnd), wp.0);
+            match wp.0 {
+                TIMER_DISPLAY => with_app(|a| {
+                    a.load_monitors();
+                    a.update_flyout();
+                }),
+                TIMER_RESUME => with_app(|a| a.reread_monitors()),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+fn wire_flyout(f: &Flyout) {
+    f.on_setup_clicked(|i| with_app(move |a| a.apply(i as usize, true)));
+    f.on_master_moved(|v| with_app(move |a| {
+        a.snap.master = v;
+        let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
+    }));
+    f.on_app_moved(|pid, v| with_app(move |a| {
+        if let Some(s) = a.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
+            s.volume = v;
+        }
+        let _ = a.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
+    }));
+    f.on_monitor_moved(|i, level| with_app(move |a| {
+        a.set_level(i as usize, level);
+        if a.settings.brightness_link {
+            a.update_flyout();
+        }
+    }));
+    f.on_link_toggled(|on| with_app(move |a| {
+        a.settings.brightness_link = on;
+        save_settings(&a.settings);
+        if on {
+            let base = a.monitors.iter().map(|m| m.level).find(|&l| l >= 0).unwrap_or(50);
+            a.set_level(0, base);
+            a.update_flyout();
+        }
+    }));
+    f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
+}
+
+fn wire_settings(w: &SettingsWindow) {
+    w.on_add_from_current(|| with_app(|a| {
+        if let Some(s) = a.setup_from_current() {
+            a.settings.setups.push(s);
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_setup_changed(|i, e| with_app(move |a| {
+        let i = i as usize;
+        let (d, c) = (a.device_ref(e.default_index), a.device_ref(e.comms_index));
+        let Some(s) = a.settings.setups.get_mut(i) else { return };
+        let renamed = s.name != e.name.as_str();
+        if !e.name.trim().is_empty() {
+            s.name = e.name.trim().to_string();
+        }
+        if let Some(d) = d {
+            s.default_output = d;
+        }
+        if let Some(c) = c {
+            s.comms_output = c;
+        }
+        s.pins = if e.release { PinPolicy::Release } else { PinPolicy::Keep };
+        save_settings(&a.settings);
+        // Rebuilding the list while typing a name would steal the text box's focus.
+        if !renamed {
+            a.update_settings_window();
+        }
+        a.update_flyout();
+    }));
+    w.on_move_setup(|from, to| with_app(move |a| {
+        let (f, t) = (from as usize, to as usize);
+        if f < a.settings.setups.len() && t < a.settings.setups.len() {
+            a.settings.setups.swap(f, t);
+            a.current = a.current.map(|c| if c == f { t } else if c == t { f } else { c });
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_delete_setup(|i| with_app(move |a| {
+        let i = i as usize;
+        if i < a.settings.setups.len() {
+            a.settings.setups.remove(i);
+            a.current = None;
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_apply_hotkey(|t| with_app(move |a| {
+        a.settings.cycle_hotkey = t.trim().to_string();
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
+    w.on_calibration_changed(|i, min, max| with_app(move |a| {
+        if let Some(m) = a.monitors.get(i as usize) {
+            let edid = m.edid.clone();
+            a.settings.set_calibration(&edid, Calibration { min: min.max(0) as u32, max: max.max(0) as u32 });
+            save_settings(&a.settings);
+            let lv = a.monitors[i as usize].level;
+            if lv >= 0 {
+                a.set_level(i as usize, lv);
+            }
+        }
+    }));
+    w.on_notice_monitor_changed(|i| with_app(move |a| {
+        if let Some(m) = a.monitors.get(i as usize) {
+            a.settings.notice_monitor = m.edid.clone();
+            save_settings(&a.settings);
+            a.notice("Notices show here");
+        }
+    }));
+    w.on_start_with_windows_toggled(|on| {
+        let _ = sys::set_start_with_windows(on);
+    });
+    w.on_battery_toggled(|_, _| {});
+    w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
+    let _ = w.as_weak();
+}
+
+fn main() {
+    let Some(_mutex) = sys::single_instance() else {
+        unsafe {
+            if let Ok(h) = FindWindowW(w!("LiteTrayMsg"), PCWSTR::null()) {
+                let _ = PostMessageW(Some(h), WM_SHOW_FLYOUT, WPARAM(0), LPARAM(0));
+            }
+        }
+        return;
+    };
+    let settings = std::fs::read_to_string(paths::settings_file()).map(|t| Settings::from_text(&t)).unwrap_or_default();
+
+    let flyout = Flyout::new().expect("flyout");
+    wire_flyout(&flyout);
+
+    let hwnd = unsafe {
+        TASKBAR_CREATED = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let hinst: HINSTANCE = GetModuleHandleW(None).expect("module").into();
+        let wc = WNDCLASSW { lpfnWndProc: Some(msg_proc), hInstance: hinst, lpszClassName: w!("LiteTrayMsg"), ..Default::default() };
+        RegisterClassW(&wc);
+        // A hidden top-level window (not HWND_MESSAGE) so broadcasts like TaskbarCreated arrive.
+        CreateWindowExW(WS_EX_TOOLWINDOW, w!("LiteTrayMsg"), w!("LiteTray"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None).expect("window")
+    };
+
+    let audio = audio_thread::spawn(settings.pins_released, |ev| post(move |a| a.on_audio(ev)));
+    let app = App {
+        released: settings.pins_released,
+        settings,
+        hwnd,
+        tray: TrayIcon::new(hwnd, 1),
+        osd: Osd::new().ok(),
+        audio,
+        snap: Snapshot::default(),
+        current: None,
+        monitors: Vec::new(),
+        keep_awake: false,
+        flyout,
+        flyout_hwnd: None,
+        flyout_hidden_at: Instant::now() - Duration::from_secs(1),
+        settings_win: None,
+        status: String::new(),
+        hotkey_status: String::new(),
+    };
+    APP.with(|a| *a.borrow_mut() = Some(app));
+
+    with_app(|a| {
+        a.refresh_tray();
+        a.register_hotkeys();
+        a.load_monitors();
+        let _ = a.audio.send(audio_thread::Cmd::Refresh);
+        // Re-apply the last setup only if the current state differs (plan is empty otherwise).
+        if let Some(i) = a.settings.last_setup.as_ref().and_then(|n| a.settings.setups.iter().position(|s| &s.name == n)) {
+            a.apply(i, false);
+        }
+        if !a.settings.first_run_done {
+            a.settings.first_run_done = true;
+            save_settings(&a.settings);
+            open_uri(w!("ms-settings:taskbar"));
+            post(|a| a.open_settings());
+        }
+    });
+
+    let _ = slint::run_event_loop_until_quit();
+    APP.with(|a| a.borrow_mut().take());
+}
