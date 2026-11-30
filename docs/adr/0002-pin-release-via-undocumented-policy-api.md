@@ -14,3 +14,4 @@ Sonar pins apps (Discord to "Sonar - Chat", and over a thousand other entries) s
 ## Decision update
 - Pin Release does **not** call `ClearAllPersistedApplicationDefaultEndpoints`. That would also wipe the pins of apps that aren't running, which cannot be restored because the API needs a process ID.
 - Instead: (1) for each running process with a pin, save (exe path, role, device) to disk and set an empty pin; (2) while the release is active, do the same for every new audio session (this also covers Sonar re-pinning); (3) on the way back, re-pin running processes from the snapshot, and keep the rest as pending, re-pinned when that exe next opens an audio session.
+- Discord's own Speaker setting is "Windows Default" (owner's screenshot, 2026-11-30), so it follows the Communications Output. The Voicemeeter setup sets both roles to VAIO, so Discord follows it with no pin work. Its microphone stays on Sonar.
