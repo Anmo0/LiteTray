@@ -1,6 +1,8 @@
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 
-export struct SetupChip { name: string, active: bool }
+export struct SetupChip { name: string, active: bool, index: int }
+/// One line of chips; Rust wraps chips into lines that fit the flyout width.
+export struct ChipRow { chips: [SetupChip] }
 export struct AppRow { pid: int, name: string, volume: float }
 export struct MonitorRow { name: string, level: int }
 export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color }
@@ -122,7 +124,9 @@ export component Flyout inherits Window {
     width: 380px;
     background: Palette.background;
 
-    in property <[SetupChip]> setups;
+    in property <[ChipRow]> setup-rows;
+    /// Sonar's real outputs (headset, monitor speaker, dongle); empty when Sonar isn't running.
+    in property <[ChipRow]> sonar-rows;
     in property <string> output-name;
     in property <float> master;
     in property <[AppRow]> apps;
@@ -133,6 +137,7 @@ export component Flyout inherits Window {
     in property <string> status;
 
     callback setup-clicked(int);
+    callback sonar-output-clicked(int);
     callback master-moved(float);
     callback app-moved(int, float);
     callback monitor-moved(int, int);
@@ -148,13 +153,29 @@ export component Flyout inherits Window {
             padding: 16px;
             spacing: 10px;
             Section { text: "SOUND SETUP"; }
-            HorizontalLayout {
+            VerticalLayout {
                 spacing: 6px;
-                alignment: start;
-                for s[i] in root.setups: Chip {
-                    text: s.name;
-                    active: s.active;
-                    clicked => { root.setup-clicked(i); }
+                for r in root.setup-rows: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for s in r.chips: Chip {
+                        text: s.name;
+                        active: s.active;
+                        clicked => { root.setup-clicked(s.index); }
+                    }
+                }
+            }
+            if root.sonar-rows.length > 0: Section { text: "SONAR OUTPUT"; }
+            if root.sonar-rows.length > 0: VerticalLayout {
+                spacing: 6px;
+                for r in root.sonar-rows: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for o in r.chips: Chip {
+                        text: o.name;
+                        active: o.active;
+                        clicked => { root.sonar-output-clicked(o.index); }
+                    }
                 }
             }
             if root.status != "": Text {

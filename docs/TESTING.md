@@ -61,3 +61,13 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 | Notices on the ASUS | Brightness notice shown at 1120,1240 (bottom centre of the ASUS). |
 | Battery strip in the taskbar | Layered child of `Shell_TrayWnd` on its own thread, placed left of `TrayNotifyWnd`: mouse 100% (green, charging), headset 58%. A click opens the Battery Status card above it. Idle afterwards: 2.9 MB private working set, 0% CPU over 60 s, 11 threads. |
 | Not checked | The strip after an Explorer restart (the 2 s timer should recreate it), a light taskbar (text is white), and a taskbar on the ZOWIE. |
+## Second feedback round (2026-11-30, 21:30-22:10)
+| Change | Check |
+|---|---|
+| Halo logo | Icons regenerated (16-256 px, normal and Keep Awake), rebuilt into the exe. |
+| No taskbar buttons | With the card and with the flyout open, the taskbar shows no LiteTray button (owner window at creation). |
+| Strip at the far left, one button | Primary strip at 8,1392; ZOWIE strip at -1912,1232. One hover highlight over both devices. The card opens above the strip clicked (from the ZOWIE: at -1908,981). |
+| Sonar output | Row lists GAMING DONGLE, VG27AQ3A, Arctis Nova 7 with the current one marked. Clicking switched all four render channels to the ASUS speaker and back; mic unchanged. 8 unit tests for the parsing. |
+| Chip wrapping | Three Sonar outputs wrap to two lines; the flyout is re-placed above the taskbar once the Sonar row arrives. |
+| Voicemeeter launch | `vm_probe`: Banana starts, its mixer is minimised, focus returns; a second call starts no second copy. Closed again afterwards. Not tested through the real Voicemeeter setup (that switches audio). |
+| Idle | 2.9 MB private working set, 0.002% CPU over 60 s, 12 threads. |

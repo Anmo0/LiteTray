@@ -2,49 +2,38 @@
 //! (`assets/litetray.ico`, and `litetray_awake.ico` with the Keep Awake dot).
 //! Run from the repo root: cargo run -p litetray --example make_logo
 //!
-//! Meaning: "light over the tray". A half sun rises above the tray bar: Lite is said like
-//! "light" (brightness, Keep Awake), and the bar is the system tray the app lives in.
-//! The rays double as the app's reach: sound, light, batteries, all from one small spot.
+//! Meaning: "Halo" (chosen by the owner, 2026-11-30). A dial arc around a warm glow: volume
+//! and brightness are both a turn of a knob, and the glow is the light in LiteTray's name.
+//! Calm colours: rose to peach on deep navy.
 use std::fmt::Write as _;
 
-/// `small` = simplified drawing for 16–24 px (three thicker rays, thicker bar).
+/// `small` = simplified drawing for 16–24 px (thicker arc, bigger glow, no faint track).
 fn svg(small: bool, awake: bool) -> String {
-    let (cx, cy) = (128.0f32, 172.0f32);
-    let (sun, rays, r0, r1, ray_w, bar_h): (f32, &[f32], f32, f32, f32, f32) = if small {
-        (60.0, &[-150.0, -90.0, -30.0], 80.0, 112.0, 26.0, 30.0)
-    } else {
-        (54.0, &[-162.0, -126.0, -90.0, -54.0, -18.0], 72.0, 100.0, 16.0, 22.0)
-    };
+    let (r, arc_w, glow) = if small { (72.0f32, 40.0f32, 36.0f32) } else { (70.0, 24.0, 28.0) };
+    // The arc leaves a 90° gap at the bottom (from 135° to 45°, clockwise through the top).
+    let a0 = 135f32.to_radians();
+    let a1 = 45f32.to_radians();
+    let (x0, y0) = (128.0 + r * a0.cos(), 128.0 + r * a0.sin());
+    let (x1, y1) = (128.0 + r * a1.cos(), 128.0 + r * a1.sin());
     let mut s = String::new();
     write!(
         s,
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 <defs>
- <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22345C"/><stop offset="1" stop-color="#0E1424"/></linearGradient>
- <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36B"/><stop offset="1" stop-color="#FF9F3A"/></linearGradient>
- <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#36E2C4"/><stop offset="1" stop-color="#8CF36A"/></linearGradient>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A3358"/><stop offset="1" stop-color="#1A1F38"/></linearGradient>
+ <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#F79AB0"/><stop offset="1" stop-color="#FFC48A"/></linearGradient>
+ <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFE7C8"/><stop offset="1" stop-color="#FFC48A"/></radialGradient>
 </defs>
-<rect x="12" y="12" width="232" height="232" rx="58" fill="url(#bg)"/>
-<rect x="12.5" y="12.5" width="231" height="231" rx="57.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
+<rect x="12" y="12" width="232" height="232" rx="64" fill="url(#bg)"/>
+<rect x="12.5" y="12.5" width="231" height="231" rx="63.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
 "##
     )
     .unwrap();
-    for a in rays {
-        let (c, si) = (a.to_radians().cos(), a.to_radians().sin());
-        write!(
-            s,
-            r##"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="#FFC861" stroke-width="{ray_w}" stroke-linecap="round"/>"##,
-            cx + r0 * c,
-            cy + r0 * si,
-            cx + r1 * c,
-            cy + r1 * si
-        )
-        .unwrap();
+    if !small {
+        write!(s, r##"<circle cx="128" cy="128" r="{r}" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="{arc_w}"/>"##).unwrap();
     }
-    // Half sun sitting on the tray bar.
-    write!(s, r#"<path d="M {:.2} {cy} A {sun} {sun} 0 0 1 {:.2} {cy} Z" fill="url(#sun)"/>"#, cx - sun, cx + sun).unwrap();
-    let (bx, bw) = if small { (36.0, 184.0) } else { (44.0, 168.0) };
-    write!(s, r#"<rect x="{bx}" y="{}" width="{bw}" height="{bar_h}" rx="{}" fill="url(#bar)"/>"#, cy + 6.0, bar_h / 2.0).unwrap();
+    write!(s, r#"<path d="M {x0:.2} {y0:.2} A {r} {r} 0 1 1 {x1:.2} {y1:.2}" fill="none" stroke="url(#arc)" stroke-width="{arc_w}" stroke-linecap="round"/>"#).unwrap();
+    write!(s, r#"<circle cx="128" cy="128" r="{glow}" fill="url(#glow)"/>"#).unwrap();
     if awake {
         // Keep Awake: a green dot top-right with a dark ring so it reads on any taskbar.
         let (r, ring) = if small { (40.0, 14.0) } else { (34.0, 10.0) };
