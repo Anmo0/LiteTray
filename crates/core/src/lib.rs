@@ -5,3 +5,4 @@ pub mod brightness;
 pub mod settings;
 pub mod edid;
 pub mod battery;
+pub mod layout_fix;
