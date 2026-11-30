@@ -67,6 +67,10 @@ impl Settings {
         }
         o += &format!("pins_released = {}\n", self.pins_released);
         o += &format!("tray_batteries = {}\n", self.tray_batteries.join(","));
+        o += &format!("layout_fix = {}\n", self.layout_fix);
+        for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
+            o += &format!("{k} = {v}\n");
+        }
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
