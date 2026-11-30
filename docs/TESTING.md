@@ -37,3 +37,19 @@ Test windows only (a guard refuses to send keys anywhere else). 25 checks, all p
 plain Edit box, RichEdit, Chromium `<textarea>` and `<input>` (Edge InPrivate); smart in both directions; forced Ctrl+Alt+A and Ctrl+Alt+E; the Shift layer and two-letter keys (لإ لأ لآ لا); undo (text and layout); nothing selected = nothing changes (text, layout, clipboard; owner: select first, then the shortcut); multi-line selection; ~1,300 characters; empty box (no change, clipboard untouched); clipboard text and an image kept; two fast presses; Windows Terminal left alone; a borderless full-screen window (simulated game) received Ctrl+K and Ctrl+Alt+A itself, and the shortcuts came back once it closed. Idle with the feature: 4.5 MB private working set, 0% CPU, 11 threads (radd alone: about 64 MB).
 Real game, 2026-11-30: Overwatch launched from Battle.net on the ASUS screen (2560x1440). Within a second of it coming to the front, Ctrl+K and Ctrl+Alt+A could be registered by another process (LiteTray had let them go, so the game gets them). When the game closed and Battle.net came to the front, they were held again. LiteTray during the game: 3.7 MB private memory, 0.00% CPU over 10 s. Checked with a probe that sends no input to the game.
 Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is installed).
+
+## Full pass (2026-11-30 evening, release build, audio routing untouched)
+| Area | Result |
+|---|---|
+| Unit tests | 42 pass. |
+| Start, single instance | One process; a second copy exits by itself and only toggles the flyout. |
+| Explorer restart (TaskbarCreated) | Tray icon put back (`Shell_NotifyIconGetRect` finds it). |
+| Flyout opened/closed 20 times | Alive, private memory 5.5 → 5.8 MB. |
+| Monitor change + wake from sleep (messages) | Alive; brightness works afterwards. |
+| Brightness Ctrl+Alt+Up/Down | ASUS 18→28→18, ZOWIE 19→29→19 (read back over DDC); notice on the ZOWIE, focus stays where it was. |
+| Corrupt settings file | Starts with the tray icon; the real file put back byte for byte. |
+| Layout fix suites | 17/17 and 9/9 (two older tests updated to the select-first rule; one read the clipboard after a copy). |
+| Layout fix stress | 30 conversions in a row: 30 converted, clipboard kept, ~416 ms each, memory flat at 3.6 MB. Six presses 100 ms apart: sane end state, clipboard kept. |
+| Idle after all of it | 2.7 MB private working set, 0% CPU over 60 s, 11 threads. Default output still Sonar Gaming, communications Sonar Chat. |
+
+**Bug found and fixed.** After a conversion LiteTray's clipboard window owned the clipboard, but its thread waited on a channel and never processed messages. The next app to copy (its EmptyClipboard sends the owner WM_DESTROYCLIPBOARD and waits) stalled; LiteTray's own next Ctrl+C then timed out, so every second press reported "nothing selected" and the clipboard ended empty. Now the worker blocks in GetMessage (commands wake it with a thread message) and every wait pumps messages. A plain Ctrl+C right after a conversion now lands in ~108 ms (before: stuck). Two more guards: if the clipboard can't be opened at the start, the fix stops ("clipboard busy") instead of later emptying it, and OLE's private bookkeeping formats (`Ole Private Data`, `DataObject`) are no longer put back raw.
