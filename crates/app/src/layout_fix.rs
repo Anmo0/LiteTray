@@ -1,10 +1,10 @@
 //! Layout fix (absorbs radd): converts text typed with the wrong keyboard layout.
 //! Runs on its own thread with a message-only window that owns the clipboard while
 //! it works. Flow: wait for the hotkey's modifiers to be released → save the
-//! clipboard → copy the selection (or select back to the line start) → convert →
+//! clipboard → copy the selection (nothing selected = nothing happens) → convert →
 //! paste → restore the clipboard → switch the window's layout. Differences from radd:
-//! the clipboard is restored, works with nothing selected, converts mixed text,
-//! undo switches the layout back, and terminals are left alone (Ctrl+C there can
+//! the clipboard is restored, mixed text converts by majority script, undo switches
+//! the layout back, and terminals are left alone (Ctrl+C there can
 //! interrupt a running program).
 
 use litetray_core::layout_fix::{convert, detect, Direction, KeyMap};
@@ -227,6 +227,33 @@ fn get_text(owner: HWND) -> Option<String> {
     out
 }
 
+/// VS Code and Visual Studio copy the whole line when nothing is selected, and mark it.
+/// Such a copy means "nothing selected", so the fix must not run.
+fn line_copy(owner: HWND) -> bool {
+    unsafe {
+        let vs = RegisterClipboardFormatW(w!("VisualStudioEditorOperationsLineCutCopyClipboardTag"));
+        if vs != 0 && IsClipboardFormatAvailable(vs).is_ok() {
+            return true;
+        }
+        let code = RegisterClipboardFormatW(w!("vscode-editor-data"));
+        if code == 0 || IsClipboardFormatAvailable(code).is_err() || !open_clipboard(owner) {
+            return false;
+        }
+        let mut empty = false;
+        if let Ok(h) = GetClipboardData(code) {
+            let hg = HGLOBAL(h.0);
+            let p = GlobalLock(hg) as *const u8;
+            if !p.is_null() {
+                let s = String::from_utf8_lossy(std::slice::from_raw_parts(p, GlobalSize(hg)));
+                empty = s.replace(' ', "").contains("\"isFromEmptySelection\":true");
+                let _ = GlobalUnlock(hg);
+            }
+        }
+        let _ = CloseClipboard();
+        empty
+    }
+}
+
 /// Ctrl+C, then waits for the clipboard to change. None if nothing was copied.
 fn copy_selection(owner: HWND) -> Option<String> {
     let seq = unsafe { GetClipboardSequenceNumber() };
@@ -300,21 +327,10 @@ impl Worker {
             return Outcome::Skipped("terminal");
         }
         let saved = save_clipboard(self.owner);
-        let mut text = copy_selection(self.owner);
-        let mut auto_selected = false;
-        if text.is_none() {
-            // Nothing selected: take the text from the caret back to the line start.
-            combo(&[VK_SHIFT], VK_HOME, 1);
-            std::thread::sleep(Duration::from_millis(30));
-            text = copy_selection(self.owner);
-            auto_selected = true;
-        }
-        let Some(text) = text else {
+        // Only selected text is converted (the owner selects first, then presses the shortcut).
+        let Some(text) = copy_selection(self.owner).filter(|_| !line_copy(self.owner)) else {
             restore_clipboard(self.owner, &saved);
-            if auto_selected {
-                combo(&[], VK_END, 1);
-            }
-            return Outcome::Skipped("no text");
+            return Outcome::Skipped("nothing selected");
         };
         let dir = match mode {
             Mode::ToArabic => Direction::ToArabic,
