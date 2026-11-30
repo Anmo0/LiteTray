@@ -107,3 +107,10 @@ Owner: the app sliders (Brave, Claude, Discord) did nothing. Cause: LiteTray rea
 | Brave to 0.5 | Playing session on Sonar Media 0.50 (plus its idle ones on Gaming and Voicemeeter); restored to 1.0 |
 | Discord to 0.5 | Both processes (Sonar Gaming pid 25948, Sonar Chat pid 52504) 0.50; restored |
 | audiodg / SteelSeries sessions | Untouched |
+## Discord call and sounds rows (2026-12-01, 02:05)
+Owner: give Discord two sliders, one for the call and one for its app sounds (mute/deafen). Discord's call runs in a renderer process that loads `discord_voice.node` (on Sonar Chat); its app sounds come from its `audio.mojom.AudioService` utility process (on the default output). LiteTray names sessions "Discord call" / "Discord sounds" by that module (`core::mixer::app_name`, module list read once per process).
+
+| Check | Result |
+|---|---|
+| "Discord call" to 0.5 | Only pid 52504 (voice engine, Sonar Chat) 0.50; sounds stayed 1.00; restored |
+| "Discord sounds" to 0.5 | Only pid 25948 (both its sessions) 0.50; call stayed 1.00; restored |
