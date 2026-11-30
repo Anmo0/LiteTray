@@ -26,7 +26,7 @@ One native Windows 11 tray app replacing EarTrumpet and Twinkle Tray (and batter
 3. **Brightness**: DDC/CI for two monitors, the ZOWIE XL and the ASUS VG27AQ3A (no WMI brightness). Per-monitor min/max calibration, because the ZOWIE looks weaker; a Brightness Link that uses the calibration; Ctrl+Alt+Up/Down for ±10% with an on-screen notice.
 4. **Keep Awake**: an on/off toggle, no timer, off after a reboot. A small dot on the tray icon while it's on.
 5. **Batteries** (build last)
-   - **Devices**: Razer Viper V3 Pro (USB 1532:00C1, Razer HID protocol), Arctis Nova 7 (dongle 1038:22A1, SteelSeries HID protocol; differs from the common 2202), DualShock 4 (054C:09CC), MonsGeek keyboard (3151:5029; protocol undocumented, so study its web driver, REA can help; drop it if it's unreliable), and the GAMING DONGLE headset (0124:0C21; show "connected" if no battery is readable).
+   - **Devices**: Razer Viper V3 Pro (USB 1532:00C1, Razer HID protocol), Arctis Nova 7 (dongle 1038:22A1, SteelSeries HID protocol; differs from the common 2202), DualShock 4 (054C:09CC), MonsGeek keyboard: dropped, because it is wired (owner, 2026-11-30), and the GAMING DONGLE headset (0124:0C21; show "connected" if no battery is readable).
    - Windows exposes no battery level for any of these.
    - Synapse and SteelSeries GG are running: if a read fails, show "—".
    - Read every 5 minutes and whenever the flyout opens.
