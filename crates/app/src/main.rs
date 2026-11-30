@@ -385,22 +385,17 @@ impl App {
 
     /// Rows are updated in place: replacing a model rebuilds its rows, and a slider being
     /// dragged would be destroyed mid-drag (Link made every drag step do that).
+    /// Only the slider rows (master, apps, monitors): cheap enough to run on every drag step.
+    fn update_sliders(&self) {
+        let f = &self.flyout;
+        f.set_master(self.snap.master);
+        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
+        sync(f.get_apps(), apps, |m| f.set_apps(m));
+        let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
+        sync(f.get_monitors(), mons, |m| f.set_monitors(m));
+    }
+
     fn update_flyout(&self) {
-        fn sync<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
-            if let Some(vm) = cur.as_any().downcast_ref::<VecModel<T>>() {
-                if vm.row_count() == rows.len() {
-                    for (i, r) in rows.into_iter().enumerate() {
-                        if vm.row_data(i).as_ref() != Some(&r) {
-                            vm.set_row_data(i, r);
-                        }
-                    }
-                } else {
-                    vm.set_vec(rows);
-                }
-                return;
-            }
-            set(ModelRc::new(VecModel::from(rows)));
-        }
         let f = &self.flyout;
         let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current, index: i as i32 }).collect();
         f.set_setup_rows(chip_rows(chips));
@@ -882,21 +877,23 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 fn wire_flyout(f: &Flyout) {
     f.on_setup_clicked(|i| with_app(move |a| a.apply(i as usize, true)));
     f.on_sonar_output_clicked(|i| with_app(move |a| a.set_sonar_output(i as usize)));
+    // Each move also updates the slider rows, so the number beside a slider follows it while
+    // it is dragged (it used to stay put until the flyout reopened).
     f.on_master_moved(|v| with_app(move |a| {
         a.snap.master = v;
         let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
+        a.update_sliders();
     }));
     f.on_app_moved(|pid, v| with_app(move |a| {
         if let Some(s) = a.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
             s.volume = v;
         }
         let _ = a.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
+        a.update_sliders();
     }));
     f.on_monitor_moved(|i, level| with_app(move |a| {
         a.set_level(i as usize, level);
-        if a.settings.brightness_link {
-            a.update_flyout();
-        }
+        a.update_sliders();
     }));
     f.on_link_toggled(|on| with_app(move |a| {
         a.settings.brightness_link = on;
@@ -1184,4 +1181,21 @@ fn chip_rows(chips: Vec<SetupChip>) -> ModelRc<ChipRow> {
         }
     }
     ModelRc::new(VecModel::from(rows.into_iter().map(|r| ChipRow { chips: ModelRc::new(VecModel::from(r)) }).collect::<Vec<_>>()))
+}
+/// Updates a model's rows in place: replacing a model rebuilds its rows, and a slider being
+/// dragged would be destroyed mid-drag (Link made every drag step do that).
+fn sync<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    if let Some(vm) = cur.as_any().downcast_ref::<VecModel<T>>() {
+        if vm.row_count() == rows.len() {
+            for (i, r) in rows.into_iter().enumerate() {
+                if vm.row_data(i).as_ref() != Some(&r) {
+                    vm.set_row_data(i, r);
+                }
+            }
+        } else {
+            vm.set_vec(rows);
+        }
+        return;
+    }
+    set(ModelRc::new(VecModel::from(rows)));
 }

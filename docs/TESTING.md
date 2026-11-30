@@ -78,3 +78,8 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 | OBS login | The v5 authentication string matches the protocol's documented example. |
 | OBS switch | After the owner turned the WebSocket server on: login OK (OBS 33.0.3, websocket 5.7.6), not recording or streaming. Cycle Sonar → Voicemeeter: default and comms VAIO, Voicemeeter started, OBS scene 2p. Back to Sonar: Sonar Gaming / Chat, OBS scene Record. With OBS's Media input pointed at Sonar Chat on purpose, pressing Sonar corrected it to Sonar Media (`fixed: ["Media"]`). |
 | Voicemeeter About window | Closing code in place; the About window didn't appear on the test launch, so the close itself is unverified. Mixer minimised and focus returned. |
+## Volume slider and taskbar check (2026-11-30, 22:55)
+| Item | Result |
+|---|---|
+| Volume slider "broken" | The volume itself changed (System sounds read back 0.76, 0.50, 0.80 from Windows), but the number beside the slider stayed at 100 until the flyout reopened: moves updated the app's copy of the volume, not the flyout row. Now every move updates the slider rows. Real drags: the number reads 75 mid-drag and 50 at the end; brightness with Link off 45% → 60%. Restored to 100 and 31/31. |
+| Black taskbar | Not LiteTray. TranslucentTB and Wallpaper Engine (`wallpaper64`) had both stopped, and the Windows wallpaper under Wallpaper Engine is a solid black image, so the transparent taskbar showed black. Started TranslucentTB, restarted Explorer (no folder windows open; its old helper was still loaded), started Wallpaper Engine: taskbar pixels went from 0,0,0 to the wallpaper (27-37). LiteTray's icon and both battery strips came back by themselves after the Explorer restart. |
