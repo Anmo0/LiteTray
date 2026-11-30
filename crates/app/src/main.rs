@@ -132,7 +132,13 @@ impl App {
     fn refresh_tray(&mut self) {
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
         let size = icon::tray_size(dpi);
-        let ic = icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT));
+        // The logo from the exe's resources (2 = with the Keep Awake dot); drawn glyph as fallback.
+        let ic = unsafe {
+            let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+            let id = if self.keep_awake { 2usize } else { 1 };
+            windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+        }
+        .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)));
         let setup = self.current.and_then(|i| self.settings.setups.get(i)).map(|s| s.name.as_str()).unwrap_or("—");
         let tip = format!("LiteTray · {setup}{}", if self.keep_awake { " · Keep Awake on" } else { "" });
         self.tray.set(ic, &tip);
