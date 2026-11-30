@@ -7,6 +7,7 @@ pub mod ddc;
 pub mod icon;
 pub mod osd;
 pub mod sys;
+pub mod obs;
 pub mod sonar;
 pub mod taskbar;
 pub mod tray;

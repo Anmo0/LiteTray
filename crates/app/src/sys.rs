@@ -93,26 +93,37 @@ pub fn ensure_voicemeeter() {
             let before = GetForegroundWindow();
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
             windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), PCWSTR::null(), &HSTRING::from(dir.as_str()), SW_SHOWMINNOACTIVE);
-            // Voicemeeter ignores the minimised start and shows its mixer in front; once its
-            // window appears, minimise it (its own tray option then hides it) and hand focus
-            // back to whatever the owner was using.
-            for _ in 0..50 {
+            // Voicemeeter ignores the minimised start and shows its mixer in front, sometimes
+            // with its "About" window on top. For 10 s: close the About window when it shows up
+            // (owner, 2026-11-30), minimise the mixer once (its own tray option then hides it),
+            // and hand focus back to whatever the owner was using.
+            let mut minimised = false;
+            for _ in 0..100 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
-                if let Some(h) = voicemeeter_window() {
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                    let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
-                    if !before.is_invalid() {
-                        let _ = SetForegroundWindow(before);
+                let mut acted = false;
+                if let Some(a) = voicemeeter_window(true) {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(a), WM_CLOSE, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+                    crate::paths::log("voicemeeter: closed its About window");
+                    acted = true;
+                }
+                if !minimised {
+                    if let Some(h) = voicemeeter_window(false) {
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+                        minimised = true;
+                        acted = true;
                     }
-                    break;
+                }
+                if acted && !before.is_invalid() {
+                    let _ = SetForegroundWindow(before);
                 }
             }
         }
     });
 }
 
-/// Voicemeeter's visible main window, if it has one yet.
-fn voicemeeter_window() -> Option<windows::Win32::Foundation::HWND> {
+/// A visible Voicemeeter window: its mixer, or (`about`) its "About" licence dialog.
+fn voicemeeter_window(about: bool) -> Option<windows::Win32::Foundation::HWND> {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -122,23 +133,27 @@ fn voicemeeter_window() -> Option<windows::Win32::Foundation::HWND> {
     }
     struct Find {
         pids: Vec<u32>,
+        about: bool,
         hit: Option<HWND>,
     }
     unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
         let f = &mut *(lp.0 as *mut Find);
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        // The mixer itself, not its startup "About" licence window (a #32770 dialog).
         let mut cls = [0u16; 64];
         let n = GetClassNameW(h, &mut cls) as usize;
-        let is_mixer = String::from_utf16_lossy(&cls[..n]).contains("Voicemeeter0MainWindow");
-        if f.pids.contains(&pid) && IsWindowVisible(h).as_bool() && is_mixer {
+        let cls = String::from_utf16_lossy(&cls[..n]);
+        let mut title = [0u16; 64];
+        let tn = GetWindowTextW(h, &mut title) as usize;
+        let title = String::from_utf16_lossy(&title[..tn]);
+        let wanted = if f.about { cls == "#32770" && title.starts_with("About") } else { cls.contains("Voicemeeter0MainWindow") };
+        if f.pids.contains(&pid) && IsWindowVisible(h).as_bool() && wanted {
             f.hit = Some(h);
             return false.into();
         }
         true.into()
     }
-    let mut f = Find { pids, hit: None };
+    let mut f = Find { pids, about, hit: None };
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut f as *mut Find as isize));
     }

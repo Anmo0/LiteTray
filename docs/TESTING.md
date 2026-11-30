@@ -71,3 +71,10 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 | Chip wrapping | Three Sonar outputs wrap to two lines; the flyout is re-placed above the taskbar once the Sonar row arrives. |
 | Voicemeeter launch | `vm_probe`: Banana starts, its mixer is minimised, focus returns; a second call starts no second copy. Closed again afterwards. Not tested through the real Voicemeeter setup (that switches audio). |
 | Idle | 2.9 MB private working set, 0.002% CPU over 60 s, 12 threads. |
+## OBS and Voicemeeter round (2026-11-30, 22:30)
+| Change | Check |
+|---|---|
+| OBS rules in settings | Parse and round-trip tests pass (names with spaces and `=`). |
+| OBS login | The v5 authentication string matches the protocol's documented example. |
+| OBS switch | Not yet run against OBS: its WebSocket server is off. With it off, a setup switch shows "OBS: WebSocket server is off". |
+| Voicemeeter About window | Closing code in place; the About window didn't appear on the test launch, so the close itself is unverified. Mixer minimised and focus returned. |

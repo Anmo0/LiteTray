@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, layout_fix, obs, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -74,6 +74,7 @@ struct App {
     /// Battery Icons in the tray, by device key.
     strip: taskbar::Strip,
     sonar_tx: Sender<sonar::Cmd>,
+    obs_tx: Sender<obs::Cmd>,
     /// Sonar's outputs and the current one; None while Sonar isn't reachable.
     sonar: Option<sonar::State>,
     card: BatteryCard,
@@ -270,6 +271,9 @@ impl App {
                         Some(e) => self.notice(&format!("{name}: {e}")),
                         None => self.notice(&name),
                     }
+                }
+                if error.is_none() {
+                    self.sync_obs(&name);
                 }
                 let _ = self.audio.send(audio_thread::Cmd::Refresh);
             }
@@ -688,6 +692,30 @@ impl App {
             }
         }
     }
+    /// OBS follows the Sound Setup: its scene, and each named audio input on the right device
+    /// (owner, 2026-11-30: Voicemeeter = scene "2p", Sonar = scene "Record").
+    fn sync_obs(&mut self, setup: &str) {
+        let Some(rule) = self.settings.obs_rule(setup).cloned() else { return };
+        let mut audio = Vec::new();
+        for (input, device) in &rule.audio {
+            match self.snap.outputs.iter().find(|d| d.name.contains(device.as_str())) {
+                Some(d) => audio.push((input.clone(), d.id.clone())),
+                None => paths::log(&format!("obs: no output matches \"{device}\" for {input}")),
+            }
+        }
+        let _ = self.obs_tx.send(obs::Cmd::Apply { scene: rule.scene, audio });
+    }
+
+    fn on_obs(&mut self, o: obs::Outcome) {
+        paths::log(&format!("obs {o:?}"));
+        match o {
+            obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(&format!("OBS \u{2192} {scene}")),
+            obs::Outcome::Done { scene, fixed } => self.notice(&format!("OBS \u{2192} {scene} (fixed {})", fixed.join(", "))),
+            obs::Outcome::NotRunning => {}
+            obs::Outcome::Failed(e) => self.notice(&format!("OBS: {e}")),
+        }
+    }
+
     fn on_sonar(&mut self, s: Option<sonar::State>) {
         paths::log(&format!("sonar {s:?}"));
         let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
@@ -722,6 +750,7 @@ impl App {
         let _ = self.audio.send(audio_thread::Cmd::Quit);
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
         let _ = self.sonar_tx.send(sonar::Cmd::Quit);
+        let _ = self.obs_tx.send(obs::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
         let _ = slint::quit_event_loop();
@@ -1058,6 +1087,7 @@ fn main() {
         battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
+        obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
         sonar: None,
         card: BatteryCard::new().expect("battery card"),
         card_hwnd: None,
