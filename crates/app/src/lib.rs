@@ -11,3 +11,4 @@ pub mod tray;
 pub mod audio_thread;
 pub mod batteries;
 pub mod hid;
+pub mod layout_fix;
