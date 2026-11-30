@@ -109,6 +109,12 @@ impl Dev {
         open(path, (GENERIC_READ | GENERIC_WRITE).0, true).map(Dev)
     }
 
+    /// Opens with no read/write access: enough for feature reports, and the only way into
+    /// mouse and keyboard collections, which Windows holds exclusively.
+    pub fn open_for_features(path: &str) -> Option<Self> {
+        open(path, 0, false).map(Dev)
+    }
+
     /// `buf[0]` is the report ID.
     pub fn set_feature(&self, buf: &[u8]) -> bool {
         unsafe { HidD_SetFeature(self.0, buf.as_ptr() as _, buf.len() as u32) }

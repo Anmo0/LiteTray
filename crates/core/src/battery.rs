@@ -53,6 +53,17 @@ pub fn nova7_battery(reply: &[u8]) -> Option<Reading> {
     Some(Reading { percent: level * 25, charging: state == 1 })
 }
 
+/// Arctis Nova 7 with dongle 1038:22A1 (newer firmware), seen on the owner's PC:
+/// reply (report ID stripped) `b0 02 3a 00 64 64 ...`. Byte 1 = state (0 offline,
+/// 1 charging, 2 on battery), byte 2 = percent 0..=100.
+pub fn nova7_22a1_battery(reply: &[u8]) -> Option<Reading> {
+    let (&tag, &state, &pct) = (reply.first()?, reply.get(1)?, reply.get(2)?);
+    if tag != 0xB0 || state == 0 || pct > 100 {
+        return None;
+    }
+    Some(Reading { percent: pct, charging: state == 1 })
+}
+
 // ---------- DualShock 4 ----------
 
 /// Battery from an input report. USB: report 0x01, status byte at 30.
@@ -141,6 +152,17 @@ mod tests {
         assert_eq!(nova7_battery(&[0, 0xB0, 3, 0, 0, 0, 0, 0]), None, "offline");
         assert_eq!(nova7_battery(&[0, 0xB0, 9, 3, 0, 0, 0, 0]), None, "out of range");
         assert_eq!(nova7_battery(&[0, 0xB0]), None);
+    }
+
+    #[test]
+    fn nova7_22a1_percent_format_from_the_owners_headset() {
+        let seen = [0xB0, 0x02, 0x3A, 0x00, 0x64, 0x64, 0x00, 0x00];
+        assert_eq!(nova7_22a1_battery(&seen), Some(Reading { percent: 58, charging: false }));
+        assert_eq!(nova7_22a1_battery(&[0xB0, 0x01, 0x50, 0]), Some(Reading { percent: 80, charging: true }));
+        assert_eq!(nova7_22a1_battery(&[0xB0, 0x00, 0x50, 0]), None, "offline");
+        assert_eq!(nova7_22a1_battery(&[0xB0, 0x02, 0xC8, 0]), None, "over 100");
+        assert_eq!(nova7_22a1_battery(&[0xB1, 0x02, 0x50, 0]), None, "not a status reply");
+        assert_eq!(nova7_22a1_battery(&[0xB0, 0x02]), None);
     }
 
     #[test]

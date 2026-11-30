@@ -46,7 +46,7 @@ impl Status {
 
 fn razer(ifaces: &[&Info]) -> Option<Reading> {
     let iface = ifaces.iter().find(|i| i.feature_len == RAZER_REPORT_LEN + 1)?;
-    let dev = Dev::open(&iface.path)?;
+    let dev = Dev::open_for_features(&iface.path)?;
     let ask = |txid: u8, id: u8| -> Option<Vec<u8>> {
         let mut req = vec![0u8; RAZER_REPORT_LEN + 1];
         req[1..].copy_from_slice(&razer_request(txid, 0x07, id, 0x02));
@@ -80,7 +80,8 @@ fn nova7(ifaces: &[&Info]) -> Option<Reading> {
         // Windows prefixes the report ID (0 for unnumbered reports); hidapi strips it.
         let r = if raw.first() == Some(&0) { &raw[1..] } else { &raw[..] };
         if r.first() == Some(&0xB0) {
-            return nova7_battery(r);
+            // The 22A1 dongle reports a percentage; the older 2202 reports a 0..4 level.
+            return if iface.pid == 0x22A1 { nova7_22a1_battery(r) } else { nova7_battery(r) };
         }
     }
     None

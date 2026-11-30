@@ -567,7 +567,8 @@ impl App {
 }
 
 unsafe extern "system" fn flyout_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
-    if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE {
+    // LITETRAY_KEEP_FLYOUT keeps it open for screenshots during testing.
+    if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && std::env::var_os("LITETRAY_KEEP_FLYOUT").is_none() {
         post(|a| {
             a.flyout_hidden_at = Instant::now();
             let _ = a.flyout.hide();

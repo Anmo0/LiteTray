@@ -66,6 +66,27 @@ pub fn exe_path(pid: u32) -> Option<String> {
     }
 }
 
+/// Exe file name from the process list; works for protected processes that refuse OpenProcess.
+pub fn process_name(pid: u32) -> Option<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut pe = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut pe).is_ok();
+        let mut found = None;
+        while ok {
+            if pe.th32ProcessID == pid {
+                let n = &pe.szExeFile[..pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)];
+                found = Some(String::from_utf16_lossy(n));
+                break;
+            }
+            ok = Process32NextW(snap, &mut pe).is_ok();
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
+}
+
 pub struct Audio {
     enumerator: IMMDeviceEnumerator,
 }
@@ -162,6 +183,7 @@ impl Audio {
                     "System sounds".to_string()
                 } else {
                     exe_path(pid)
+                        .or_else(|| process_name(pid))
                         .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
                         .unwrap_or_else(|| format!("pid {pid}"))
                 };
