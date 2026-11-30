@@ -4,3 +4,4 @@ pub mod pins;
 pub mod brightness;
 pub mod settings;
 pub mod edid;
+pub mod battery;
