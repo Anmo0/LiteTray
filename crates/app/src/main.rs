@@ -111,10 +111,13 @@ fn monitor_info(h: windows::Win32::Graphics::Gdi::HMONITOR) -> (RECT, RECT, u32)
     (mi.rcMonitor, mi.rcWork, dx)
 }
 
+/// Opens a URI (e.g. ms-settings:) on a short-lived thread with its own COM apartment.
 fn open_uri(uri: PCWSTR) {
-    unsafe {
-        ShellExecuteW(None, w!("open"), uri, None, None, SW_SHOWNORMAL);
-    }
+    let uri: Vec<u16> = unsafe { uri.as_wide() }.iter().copied().chain(Some(0)).collect();
+    std::thread::spawn(move || unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE);
+        ShellExecuteW(None, w!("open"), PCWSTR(uri.as_ptr()), None, None, SW_SHOWNORMAL);
+    });
 }
 
 impl App {
@@ -184,6 +187,7 @@ impl App {
     }
 
     fn on_audio(&mut self, ev: Event) {
+        paths::log("on_audio");
         match ev {
             Event::Snapshot(s) => {
                 self.snap = s;
@@ -284,6 +288,7 @@ impl App {
     }
 
     fn on_ddc_read(&mut self, edid: &str, cur: u32, max: u32) {
+        paths::log(&format!("ddc read {edid} {cur}/{max}"));
         let cal = self.settings.calibration(edid);
         if let Some(m) = self.monitors.iter_mut().find(|m| m.edid == edid) {
             m.hw_max = max;
@@ -452,6 +457,7 @@ impl App {
     }
 
     fn open_settings(&mut self) {
+        paths::log("open_settings");
         if self.settings_win.is_none() {
             let Ok(w) = SettingsWindow::new() else { return };
             wire_settings(&w);
@@ -473,6 +479,7 @@ impl App {
     // ---------- batteries ----------
 
     fn on_batteries(&mut self, v: Vec<batteries::Status>) {
+        paths::log(&format!("on_batteries {v:?}"));
         for s in &v {
             if let batteries::Level::Battery(r) = s.level {
                 let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
@@ -755,6 +762,11 @@ fn wire_settings(w: &SettingsWindow) {
 }
 
 fn main() {
+    paths::install_crash_logger();
+    // The UI thread is a COM STA: ShellExecute (and winit's OLE use) need it.
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+    }
     let Some(_mutex) = sys::single_instance() else {
         unsafe {
             if let Ok(h) = FindWindowW(w!("LiteTrayMsg"), PCWSTR::null()) {
@@ -803,9 +815,13 @@ fn main() {
     APP.with(|a| *a.borrow_mut() = Some(app));
 
     with_app(|a| {
+        paths::log("start: tray");
         a.refresh_tray();
+        paths::log("start: hotkeys");
         a.register_hotkeys();
+        paths::log("start: monitors");
         a.load_monitors();
+        paths::log("start: audio refresh");
         let _ = a.audio.send(audio_thread::Cmd::Refresh);
         // Re-apply the last setup only if the current state differs (plan is empty otherwise).
         if let Some(i) = a.settings.last_setup.as_ref().and_then(|n| a.settings.setups.iter().position(|s| &s.name == n)) {
@@ -814,11 +830,15 @@ fn main() {
         if !a.settings.first_run_done {
             a.settings.first_run_done = true;
             save_settings(&a.settings);
+            paths::log("first run: tray settings page");
             open_uri(w!("ms-settings:taskbar"));
+            paths::log("first run: settings window");
             post(|a| a.open_settings());
         }
     });
 
+    paths::log("start: event loop");
     let _ = slint::run_event_loop_until_quit();
+    paths::log("event loop ended");
     APP.with(|a| a.borrow_mut().take());
 }

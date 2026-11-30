@@ -26,9 +26,12 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let old = SelectObject(hdc, font.into());
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, COLORREF(0x00FFFFFF));
+            // Windows can paint this window before the first notice; DrawTextW faults on an empty buffer.
             #[allow(static_mut_refs)]
             let mut t = TEXT.clone();
-            DrawTextW(hdc, &mut t, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if !t.is_empty() {
+                DrawTextW(hdc, &mut t, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            }
             SelectObject(hdc, old);
             let _ = DeleteObject(font.into());
             let _ = EndPaint(hwnd, &ps);
