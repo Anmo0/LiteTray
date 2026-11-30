@@ -89,7 +89,7 @@ export component Flyout inherits Window {
     // Outer shape: Windows 11 rounds this window at 8px and draws its 1px border
     // (DWMWCP_ROUND, set in main.rs), so no square Slint border here.
     // Concentric rule: chips sit 1px border + 16px padding = 17px in. That is at least
-    // 2 × 8px, so they keep their own pill radius (15px) instead of 8 - 17.
+    // 2 Ã 8px, so they keep their own pill radius (15px) instead of 8 - 17.
     Rectangle {
         VerticalLayout {
             padding: 16px;
@@ -128,7 +128,7 @@ export component Flyout inherits Window {
             for m[i] in root.monitors: SliderRow {
                 label: m.name;
                 value: m.level;
-                suffix: m.level < 0 ? "—" : m.level + "%";
+                suffix: m.level < 0 ? "â" : m.level + "%";
                 moved(v) => { root.monitor-moved(i, round(v)); }
             }
             HorizontalLayout {
@@ -173,6 +173,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> notice-monitor;
     in-out property <bool> start-with-windows;
     in-out property <[BatteryPick]> batteries;
+    in-out property <bool> layout-fix;
+    in property <string> fix-status;
 
     callback add-from-current();
     callback setup-changed(int, SetupEdit);
@@ -184,6 +186,7 @@ export component SettingsWindow inherits Window {
     callback start-with-windows-toggled(bool);
     callback battery-toggled(int, bool);
     callback open-tray-settings();
+    callback layout-fix-toggled(bool);
 
     ScrollView {
         VerticalLayout {
@@ -206,8 +209,8 @@ export component SettingsWindow inherits Window {
                             text: s.name;
                             edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
                         }
-                        Button { text: "▲"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
-                        Button { text: "▼"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
+                        Button { text: "â²"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
+                        Button { text: "â¼"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
                         Button { text: "Delete"; clicked => { root.delete-setup(i); } }
                     }
                     HorizontalLayout {
@@ -273,13 +276,21 @@ export component SettingsWindow inherits Window {
                 toggled => { root.battery-toggled(i, self.checked); }
             }
 
+            Section { text: "WRONG KEYBOARD LAYOUT FIX"; }
+            CheckBox {
+                text: "Fix text typed with the wrong layout (Arabic ↔ English)";
+                checked <=> root.layout-fix;
+                toggled => { root.layout-fix-toggled(self.checked); }
+            }
+            Text { text: root.fix-status; font-size: 12px; color: Palette.foreground.with-alpha(0.7); wrap: word-wrap; }
+
             Section { text: "GENERAL"; }
             CheckBox {
                 text: "Start with Windows";
                 checked <=> root.start-with-windows;
                 toggled => { root.start-with-windows-toggled(self.checked); }
             }
-            Button { text: "Choose which tray icons Windows shows…"; clicked => { root.open-tray-settings(); } }
+            Button { text: "Choose which tray icons Windows showsâ¦"; clicked => { root.open-tray-settings(); } }
         }
     }
 }

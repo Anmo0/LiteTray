@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -27,6 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const HK_CYCLE: i32 = 1;
 const HK_BRIGHT_UP: i32 = 2;
 const HK_BRIGHT_DOWN: i32 = 3;
+/// Layout fix: smart, to Arabic, to English, undo.
+const HK_FIX: [i32; 4] = [10, 11, 12, 13];
 const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
 const TIMER_DISPLAY: usize = 1;
 const TIMER_RESUME: usize = 2;
@@ -61,6 +63,10 @@ struct App {
     settings_win: Option<SettingsWindow>,
     status: String,
     hotkey_status: String,
+    fix_tx: Sender<layout_fix::Cmd>,
+    /// A full-screen app is in front, so the layout fix hotkeys are released.
+    fix_suspended: bool,
+    fix_status: String,
     batteries: Vec<batteries::Status>,
     battery_tx: Sender<batteries::Cmd>,
     /// Battery Icons in the tray, by device key.
@@ -163,6 +169,39 @@ impl App {
         }
         let _ = reg(HK_BRIGHT_UP, "Ctrl+Alt+Up");
         let _ = reg(HK_BRIGHT_DOWN, "Ctrl+Alt+Down");
+        self.register_fix_hotkeys();
+    }
+
+    /// Layout fix hotkeys; released while a full-screen game is in front.
+    fn register_fix_hotkeys(&mut self) {
+        for id in HK_FIX {
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.hwnd), id);
+            }
+        }
+        self.fix_status.clear();
+        if !self.settings.layout_fix || self.fix_suspended {
+            return;
+        }
+        let mut taken = Vec::new();
+        for (id, spec) in HK_FIX.iter().zip(self.settings.fix_hotkeys.clone()) {
+            let ok = parse_hotkey(&spec).map(|(m, vk)| unsafe { RegisterHotKey(Some(self.hwnd), *id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk) }.is_ok()).unwrap_or(false);
+            if !ok {
+                taken.push(spec);
+            }
+        }
+        if !taken.is_empty() {
+            self.fix_status = format!("In use by another app (radd?): {}", taken.join(", "));
+        }
+    }
+
+    fn on_foreground_change(&mut self) {
+        let full = layout_fix::foreground_is_fullscreen();
+        if full != self.fix_suspended {
+            self.fix_suspended = full;
+            paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
+            self.register_fix_hotkeys();
+        }
     }
 
     // ---------- sound setups ----------
@@ -450,6 +489,8 @@ impl App {
         w.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
         w.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
         w.set_start_with_windows(sys::starts_with_windows());
+        w.set_layout_fix(self.settings.layout_fix);
+        w.set_fix_status(if self.fix_status.is_empty() { format!("Smart {} · Arabic {} · English {} · Undo {}", self.settings.fix_hotkeys[0], self.settings.fix_hotkeys[1], self.settings.fix_hotkeys[2], self.settings.fix_hotkeys[3]).into() } else { self.fix_status.as_str().into() });
         let picks: Vec<BatteryPick> = batteries::DEVICES
             .iter()
             .map(|d| BatteryPick { name: d.name.into(), in_tray: self.settings.tray_batteries.iter().any(|t| t == d.key) })
@@ -579,6 +620,11 @@ unsafe extern "system" fn flyout_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     DefSubclassProc(hwnd, msg, wp, lp)
 }
 
+/// Foreground window changed: release or restore the layout fix hotkeys for full-screen games.
+unsafe extern "system" fn on_foreground(_: windows::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    with_app(|a| a.on_foreground_change());
+}
+
 unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     #[allow(static_mut_refs)]
     if msg == TASKBAR_CREATED && msg != 0 {
@@ -611,6 +657,13 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 HK_CYCLE => with_app(|a| a.cycle()),
                 HK_BRIGHT_UP => with_app(|a| a.bright_step(10)),
                 HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-10)),
+                id @ 10..=12 => with_app(move |a| {
+                    let mode = [layout_fix::Mode::Smart, layout_fix::Mode::ToArabic, layout_fix::Mode::ToEnglish][(id - 10) as usize];
+                    let _ = a.fix_tx.send(layout_fix::Cmd::Fix(mode));
+                }),
+                13 => with_app(|a| {
+                    let _ = a.fix_tx.send(layout_fix::Cmd::Undo);
+                }),
                 _ => {}
             }
             LRESULT(0)
@@ -760,6 +813,12 @@ fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.refresh_battery_icons();
     }));
+    w.on_layout_fix_toggled(|on| with_app(move |a| {
+        a.settings.layout_fix = on;
+        save_settings(&a.settings);
+        a.register_fix_hotkeys();
+        a.update_settings_window();
+    }));
     w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
     let _ = w.as_weak();
 }
@@ -810,6 +869,15 @@ fn main() {
         settings_win: None,
         status: String::new(),
         hotkey_status: String::new(),
+        fix_tx: layout_fix::spawn(|o| {
+            paths::log(&match o {
+                layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
+                layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
+                layout_fix::Outcome::Skipped(why) => format!("layout fix: skipped ({why})"),
+            });
+        }),
+        fix_suspended: false,
+        fix_status: String::new(),
         batteries: Vec::new(),
         battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
         battery_icons: Vec::new(),
@@ -829,6 +897,9 @@ fn main() {
         // Re-apply the last setup only if the current state differs (plan is empty otherwise).
         if let Some(i) = a.settings.last_setup.as_ref().and_then(|n| a.settings.setups.iter().position(|s| &s.name == n)) {
             a.apply(i, false);
+        }
+        unsafe {
+            let _ = windows::Win32::UI::Accessibility::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         }
         if !a.settings.first_run_done {
             a.settings.first_run_done = true;
