@@ -1,0 +1,107 @@
+//! Shell_NotifyIcon wrapper. Icons are re-added when Explorer restarts (TaskbarCreated, R7).
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+
+pub const WM_TRAY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
+
+pub struct TrayIcon {
+    hwnd: HWND,
+    id: u32,
+    icon: Option<HICON>,
+    tip: String,
+    added: bool,
+}
+
+fn fill(dst: &mut [u16], s: &str) {
+    let n = dst.len() - 1;
+    for (i, c) in s.encode_utf16().take(n).enumerate() {
+        dst[i] = c;
+    }
+}
+
+impl TrayIcon {
+    pub fn new(hwnd: HWND, id: u32) -> Self {
+        Self { hwnd, id, icon: None, tip: String::new(), added: false }
+    }
+
+    fn data(&self) -> NOTIFYICONDATAW {
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.hwnd,
+            uID: self.id,
+            uFlags: NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP | NIF_ICON,
+            uCallbackMessage: WM_TRAY,
+            hIcon: self.icon.unwrap_or_default(),
+            ..Default::default()
+        };
+        fill(&mut nid.szTip, &self.tip);
+        nid
+    }
+
+    /// Sets icon and tooltip, adding the icon if it isn't shown yet. Takes ownership of `icon`.
+    pub fn set(&mut self, icon: Option<HICON>, tip: &str) {
+        if let (Some(old), Some(_)) = (self.icon, icon) {
+            unsafe {
+                let _ = DestroyIcon(old);
+            }
+        }
+        if icon.is_some() {
+            self.icon = icon;
+        }
+        self.tip = tip.to_string();
+        if self.added {
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_MODIFY, &self.data());
+            }
+        } else {
+            self.add();
+        }
+    }
+
+    /// (Re-)adds the icon, e.g. after Explorer restarted.
+    pub fn add(&mut self) {
+        let mut nid = self.data();
+        unsafe {
+            self.added = Shell_NotifyIconW(NIM_ADD, &nid).as_bool();
+            nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+            let _ = Shell_NotifyIconW(NIM_SETVERSION, &nid);
+        }
+    }
+
+    pub fn remove(&mut self) {
+        if self.added {
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &self.data());
+            }
+            self.added = false;
+        }
+    }
+
+    pub fn mark_lost(&mut self) {
+        self.added = false;
+    }
+
+    /// Screen rectangle of the icon, for placing the flyout.
+    pub fn rect(&self) -> Option<windows::Win32::Foundation::RECT> {
+        let id = NOTIFYICONIDENTIFIER {
+            cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: self.hwnd,
+            uID: self.id,
+            ..Default::default()
+        };
+        unsafe { Shell_NotifyIconGetRect(&id).ok() }
+    }
+}
+
+impl Drop for TrayIcon {
+    fn drop(&mut self) {
+        self.remove();
+        if let Some(i) = self.icon.take() {
+            unsafe {
+                let _ = DestroyIcon(i);
+            }
+        }
+    }
+}

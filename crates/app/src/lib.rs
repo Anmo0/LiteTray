@@ -4,3 +4,7 @@ pub mod audio;
 pub mod paths;
 pub mod pin_release;
 pub mod ddc;
+pub mod icon;
+pub mod osd;
+pub mod sys;
+pub mod tray;
