@@ -31,3 +31,8 @@ These change the PC and need the owner's go-ahead:
 | Batteries | Viper V3 Pro 100% charging (zero-access handle needed), Arctis Nova 7 (22A1) 58% (percent format), GAMING DONGLE "connected". |
 | Idle budget (release, after using the flyout) | 4.4 MB private working set, 0% CPU over 60 s, 10 threads. |
 | Start with Windows | HKCU Run entry set to the installed copy (`install.ps1` → `%LOCALAPPDATA%\Programs\LiteTray`). Not yet seen at a real sign-in. |
+
+## Layout Fix results (2026-11-30, debug and release builds)
+Test windows only (a guard refuses to send keys anywhere else). 25 checks, all passing:
+plain Edit box, RichEdit, Chromium `<textarea>` and `<input>` (Edge InPrivate); smart in both directions; forced Ctrl+Alt+A and Ctrl+Alt+E; the Shift layer and two-letter keys (لإ لأ لآ لا); undo (text and layout); nothing selected (line back to its start only); multi-line selection; ~1,300 characters; empty box (no change, clipboard untouched); clipboard text and an image kept; two fast presses; Windows Terminal left alone; a borderless full-screen window (simulated game) received Ctrl+K and Ctrl+Alt+A itself, and the shortcuts came back once it closed. Idle with the feature: 4.5 MB private working set, 0% CPU, 11 threads (radd alone: about 64 MB).
+Not tested: a real game in exclusive full-screen (the check is the same: a caption-less window covering its monitor).

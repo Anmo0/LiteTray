@@ -30,3 +30,6 @@ _Avoid_: mixer list
 **Battery Icon**: a tray icon, separate from LiteTray's main icon, that shows a Tracked Device's battery level.
 
 **Keep Awake**: a mode that stops the PC from sleeping and the screen from turning off until it's switched off.
+
+**Layout Fix**: converting text typed with the wrong keyboard layout (`hgsghl` → "السلام", `اثممخ` → "hello") with one shortcut, then switching the window to the right layout. Absorbed from the radd app.
+_Avoid_: translate (nothing is translated, only keys are re-read)
