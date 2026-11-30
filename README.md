@@ -1,0 +1,104 @@
+<p align="center"><img src="docs/promo/banner.png" alt="LiteTray: one tiny Windows 11 tray app for sound setups, app volume, monitor brightness and device batteries" width="100%"></p>
+
+# LiteTray
+
+**One small tray app for Windows 11 that replaces a handful of others.** It switches your sound setup with one hotkey, gives every app its own volume slider (SteelSeries Sonar included), dims your monitors over DDC/CI, shows your mouse and headset batteries right on the taskbar, and fixes text typed in the wrong keyboard layout.
+
+It's written in Rust with native Windows APIs and stays out of the way: **about 3 MB of memory and ~0% CPU at idle.**
+
+[العربية ↓](#بالعربي)
+
+<p align="center"><img src="docs/promo/replaces.png" alt="LiteTray features" width="100%"></p>
+
+## Features
+
+### Sound
+- **Sound Setups.** A setup is a default output, a communications output and the per-app output pins. `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. Settings can create a setup from whatever is active now.
+- **Pin Release.** Switching to a setup like Voicemeeter can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
+- **Per-app volume.** One slider per app, gathered from *every* output, not just the default. This matters with SteelSeries Sonar, where each app plays on its own Sonar channel. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
+- **Sonar aware.** With Sonar as the output, the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). The flyout can pick which physical device Sonar plays to; the microphone is never touched.
+- **Voicemeeter.** Picking a setup that outputs to Voicemeeter starts Voicemeeter in the background (minimised, About box closed).
+- **OBS.** Each setup can switch OBS to a scene and make sure each audio source captures the right device, through OBS's built-in WebSocket server.
+
+### Monitors
+- **Brightness over DDC/CI** for each external monitor, with per-monitor min/max calibration, an optional link that moves all monitors together, and `Ctrl+Alt+Up/Down` for ±10%.
+- **Keep Awake** toggle (a dot appears on the tray icon while it's on).
+
+### Batteries
+- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. A Windows notification fires below 15%.
+- Supported now: Razer Viper V3 Pro, SteelSeries Arctis Nova 7, and a "GAMING DONGLE" headset (shown as connected). These are read straight over HID, since Windows exposes no battery level for them. More devices need their protocol added in `crates/app/src/batteries.rs`.
+
+### Typing
+- **Layout fix.** Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.
+
+### Desktop
+- **TranslucentTB keeper.** If TranslucentTB stops, LiteTray starts it again and offers *Restart Explorer* in its tray menu, since TranslucentTB's helper can stay stuck inside Explorer after a crash.
+- **Wallpaper keeper.** When you pick a wallpaper in Wallpaper Engine, LiteTray photographs it on each monitor and sets the picture as the Windows wallpaper. Turn Wallpaper Engine off and the desktop keeps the picture instead of going black.
+
+## Screenshots
+
+| Flyout | Battery card |
+|---|---|
+| <img src="docs/images/flyout.png" width="300" alt="LiteTray flyout with sound setups, Sonar output, volume, brightness and batteries"> | <img src="docs/images/battery_card.png" width="300" alt="Battery card opened from the taskbar"> |
+
+**Taskbar batteries** (main and second monitor)
+
+<img src="docs/images/taskbars.png" alt="Battery readout on the taskbar" width="100%">
+
+**Settings**
+
+<img src="docs/images/settings.png" width="520" alt="LiteTray settings window">
+
+## Install
+
+LiteTray is for **Windows 11** (x64).
+
+- **Download:** grab `litetray.exe` from the [latest release](../../releases/latest), put it anywhere (for example `%LOCALAPPDATA%\Programs\LiteTray`), and run it. Turn on *Start with Windows* from the tray icon's right-click menu.
+- **Build from source:** install [Rust](https://rustup.rs), then:
+
+  ```powershell
+  cargo build --release
+  ```
+
+  The exe is `target\release\litetray.exe`. `cargo test --workspace` runs the tests for the pure logic in `crates/core`.
+
+On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window.
+
+## Settings
+
+Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. A few options exist only in the file:
+
+```ini
+[general]
+keep_translucenttb = true   ; restart TranslucentTB when it stops
+keep_wallpaper = true       ; keep Wallpaper Engine's picture as the Windows wallpaper
+
+[obs Sonar]                 ; when the "Sonar" setup is applied:
+scene = Record
+audio = Game => SteelSeries Sonar - Gaming ; Discord => SteelSeries Sonar - Chat
+```
+
+## How it's built
+
+- `crates/core`: pure logic (setup switching plans, settings, brightness math, battery protocols, layout conversion, mixer rows), tested on its own.
+- `crates/app`: the Windows side, using windows-rs (Core Audio, DDC/CI, HID, WinHTTP, Windows.Graphics.Capture) and a Slint UI with the software renderer.
+- `docs/`: the design notes, decisions (ADRs) and test results from the owner's PC.
+
+LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB or Wallpaper Engine; it only talks to what they expose on your own PC.
+
+---
+
+## بالعربي
+
+**لايت تراي** تطبيق صغير في شريط المهام لـ Windows 11، يغني عن كم برنامج مع بعض:
+
+- **إعدادات الصوت:** تبدّل بين Sonar وVoicemeeter (أو أي إعداد تسويه) بزر واحد `Ctrl+Alt+S`.
+- **صوت كل برنامج لحاله:** سلايدر لكل برنامج، يشتغل مع Sonar. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
+- **مخرج Sonar:** تختار السماعة اللي يطلع منها صوت Sonar من نفس النافذة.
+- **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشتين مع بعض، و`Ctrl+Alt+أعلى/أسفل`.
+- **البطاريات على شريط المهام:** بطارية الماوس والسماعة جنب زر ابدأ، وتضغط عليها تطلع لك التفاصيل.
+- **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
+- **OBS وVoicemeeter:** OBS يغيّر المشهد مع إعداد الصوت، وVoicemeeter يشتغل لحاله لما تختاره.
+- **TranslucentTB وWallpaper Engine:** يرجّع TranslucentTB لو انقفل، ويخلي صورة Wallpaper Engine خلفية ثابتة لما تطفيه.
+
+كل هذا وهو ياخذ **تقريباً ٣ ميقا رام وصفر معالج** وهو شغال بالخلفية.

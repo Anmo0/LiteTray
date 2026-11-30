@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>LiteTray banner</title>
+<style>
+  html,body{margin:0;width:1280px;height:640px;overflow:hidden}
+  body{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;color:#eceaff;
+    background:radial-gradient(900px 520px at 78% 40%,#3a3570 0%,transparent 70%),
+               radial-gradient(700px 500px at 0% 100%,#1d3a4a 0%,transparent 70%),#12121c;position:relative}
+  .left{position:absolute;left:84px;top:118px;width:600px}
+  .logo{width:104px;height:104px;filter:drop-shadow(0 10px 30px rgba(150,140,255,.45))}
+  h1{font-size:84px;font-weight:700;letter-spacing:-2px;margin:18px 0 6px}
+  p{font-size:27px;line-height:1.35;margin:0;color:#c9c6ec;max-width:560px}
+  .pills{display:flex;gap:12px;margin-top:34px;flex-wrap:wrap}
+  .pill{padding:9px 18px;border-radius:999px;background:rgba(184,181,240,.13);border:1px solid rgba(184,181,240,.35);font-size:19px;font-weight:600}
+  .shot{position:absolute;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08)}
+  .fly{right:250px;top:46px;width:300px;transform:rotate(-3deg)}
+  .card{right:40px;top:300px;width:300px;transform:rotate(2.5deg)}
+  .strip{right:60px;top:120px;width:250px;border-radius:12px;transform:rotate(2deg)}
+</style></head>
+<body>
+  <div class="left">
+    <img class="logo" src="../../assets/litetray_512.png" alt="">
+    <h1>LiteTray</h1>
+    <p>One tiny Windows 11 tray app for sound setups, app volume, monitor brightness, device batteries and more.</p>
+    <div class="pills"><span class="pill">≈3 MB RAM</span><span class="pill">≈0% CPU</span><span class="pill">Native Rust</span></div>
+  </div>
+  <img class="shot fly" src="../images/flyout.png" alt="">
+  <img class="shot card" src="../images/battery_card.png" alt="">
+</body></html>
