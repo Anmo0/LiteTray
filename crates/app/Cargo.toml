@@ -20,6 +20,8 @@ features = [
   "Win32_System_WinRT",
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_Display",
+  "Win32_Graphics_Gdi",
 ]
 
 [dependencies.windows-core]
