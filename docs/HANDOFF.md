@@ -1,0 +1,70 @@
+# LiteTray handoff (from the planning session, 2026-11-30)
+
+Planning happened in another session (cwd `D:\الذكالي\projects\محادثات عامة`). Full transcript:
+`C:\Users\TechTroniX\.claude\projects\D----------projects-------------\3358f43c-d18b-4cf8-8658-6c5d16f528d9.jsonl`
+
+Read first: `GLOSSARY.md`, `docs/adr/0001..0003`, `docs/research/features-and-risks.md`.
+
+## Goal
+One native Windows 11 tray app replacing EarTrumpet and Twinkle Tray (and battery readers like HaloBattery) on the owner's PC, using almost no resources. Personal use, unsigned, Windows 11 22H2+ (owner runs Insider build 26300). UI in English. The owner speaks Arabic; talk to them in Arabic.
+
+## v1 scope (all decided by the owner)
+1. **Sound Setups + Output Cycle**
+   - One hotkey (default Ctrl+Alt+S; F13–F24 also accepted so Razer Synapse can map Fn+/ to F13) steps through an owner-chosen, ordered list of Sound Setups. Cycling only, no per-setup hotkeys.
+   - A Sound Setup holds the Default Output, the Communications Output and the App Pins. The settings screen pre-fills a new setup from the current state.
+   - The two main setups:
+     - **Sonar**: default output "SteelSeries Sonar - Gaming", communications "Sonar - Chat", Sonar's own per-app pins.
+     - **Voicemeeter**: default and communications both "Speakers (VB-Audio Voicemeeter VAIO)".
+   - **Pin Release** (ADR 0002): switching to Voicemeeter first saves every App Pin to a file on disk, then clears the pins so every app follows the default. Switching back restores them exactly. Pins live under `HKCU\Software\Microsoft\Internet Explorer\LowRegistry\Audio\PolicyConfig\PropertyStore` (over 1,000 entries; Discord is pinned to Sonar Chat per version). Use IAudioPolicyConfig as EarTrumpet does; detect unsupported builds and tell the owner.
+   - **To test**: whether Sonar re-pins newly launched apps during a Pin Release. If it does, watch pins and pull them back.
+   - **Never touch microphones**; the mic belongs to Sonar.
+   - Never delete a setup because its device is missing. At startup, re-apply the last setup only if the current state differs.
+   - Show a small on-screen notice (~1.5 s) naming the new setup.
+   - Per-app output routing as a feature of its own: not needed, since Sonar does it.
+   - Also check what Sonar's own "set as default" button does, and mirror it.
+2. **Volume**: a slider per app with an active audio session, plus the current device's master volume.
+3. **Brightness**: DDC/CI for two monitors, the ZOWIE XL and the ASUS VG27AQ3A (no WMI brightness). Per-monitor min/max calibration, because the ZOWIE looks weaker; a Brightness Link that uses the calibration; Ctrl+Alt+Up/Down for ±10% with an on-screen notice.
+4. **Keep Awake**: an on/off toggle, no timer, off after a reboot. A small dot on the tray icon while it's on.
+5. **Batteries** (build last)
+   - **Devices**: Razer Viper V3 Pro (USB 1532:00C1, Razer HID protocol), Arctis Nova 7 (dongle 1038:22A1, SteelSeries HID protocol; differs from the common 2202), DualShock 4 (054C:09CC), MonsGeek keyboard (3151:5029; protocol undocumented, so study its web driver, REA can help; drop it if it's unreliable), and the GAMING DONGLE headset (0124:0C21; show "connected" if no battery is readable).
+   - Windows exposes no battery level for any of these.
+   - Synapse and SteelSeries GG are running: if a read fails, show "—".
+   - Read every 5 minutes and whenever the flyout opens.
+   - Show a Battery Icon per chosen device in the tray, with the percentage drawn on it and the device name on hover; the others appear only in the flyout.
+   - Windows notification below 15%.
+   - On first run, open the Settings page where the owner pins tray icons (apps can't force this).
+   - AirPods Pro and MX-EP115: out of v1.
+
+## UI
+- Layout A: one stacked flyout above the tray (sound setup chips, app sliders, monitor sliders with Link and Keep Awake, battery section).
+- Right-click menu: Settings, Start with Windows, Exit.
+- Starts with Windows via the HKCU Run key, no admin. Settings are a small file in the user profile.
+
+## Technology (ADR 0001)
+- Rust with windows-rs.
+- Pick the UI library by measurement: build the same tray + flyout + slider test in Slint and in plain Win32, and keep Slint only if it idles under 15 MB RAM and near 0% CPU; otherwise use plain Win32.
+- Budget for the whole app: under 15 MB idle, ~0% CPU.
+
+## Out of scope (ADR 0003)
+Taskbar transparency (TranslucentTB stays), memory cleaning (PC Manager stays), mic-mute hotkey.
+
+## Retiring the old apps
+Keep EarTrumpet and Twinkle Tray until LiteTray has run for a week without problems.
+
+## Environment status at handoff
+- git available. No Rust or MSVC yet. Installs were started from the planning session, with the owner's approval:
+  - `winget install Rustlang.Rustup`
+  - `winget install Microsoft.VisualStudio.2022.BuildTools` with the VCTools workload (UAC prompt).
+- Verify with `rustc -V` and `cargo -V` (refresh PATH from the Machine and User values), and check `link.exe` via vswhere.
+- Rustup may still need `rustup default stable-x86_64-pc-windows-msvc`.
+
+## Suggested order
+1. Toolchain check and `git init`.
+2. UI memory prototype (ADR 0001).
+3. Pin Release test with Sonar.
+4. Audio core.
+5. Brightness, Keep Awake, hotkeys and notices.
+6. Flyout, tray, settings and startup.
+7. Batteries.
+
+Use TDD where there's logic (setup diffing, cycle order, pin snapshot and restore, calibration math) behind seams over the Windows APIs. Commit in small steps, and don't push anywhere.
