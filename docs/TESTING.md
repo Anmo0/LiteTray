@@ -76,5 +76,5 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 |---|---|
 | OBS rules in settings | Parse and round-trip tests pass (names with spaces and `=`). |
 | OBS login | The v5 authentication string matches the protocol's documented example. |
-| OBS switch | Not yet run against OBS: its WebSocket server is off. With it off, a setup switch shows "OBS: WebSocket server is off". |
+| OBS switch | After the owner turned the WebSocket server on: login OK (OBS 33.0.3, websocket 5.7.6), not recording or streaming. Cycle Sonar → Voicemeeter: default and comms VAIO, Voicemeeter started, OBS scene 2p. Back to Sonar: Sonar Gaming / Chat, OBS scene Record. With OBS's Media input pointed at Sonar Chat on purpose, pressing Sonar corrected it to Sonar Media (`fixed: ["Media"]`). |
 | Voicemeeter About window | Closing code in place; the About window didn't appear on the test launch, so the close itself is unverified. Mixer minimised and focus returned. |

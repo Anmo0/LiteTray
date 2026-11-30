@@ -152,7 +152,8 @@ fn connect() -> Result<Conn, String> {
     Ok(c)
 }
 
-fn apply(scene: &str, audio: &[(String, String)]) -> Outcome {
+/// Switches scene and corrects input devices now, on the calling thread (the worker and probes).
+pub fn apply(scene: &str, audio: &[(String, String)]) -> Outcome {
     if !obs_running() {
         return Outcome::NotRunning;
     }
@@ -178,6 +179,33 @@ fn apply(scene: &str, audio: &[(String, String)]) -> Outcome {
     }
     let _ = c.ws.close(None);
     Outcome::Done { scene: scene.to_string(), fixed }
+}
+
+/// Read-only look at OBS for probes: current scene, recording/streaming, and the device of
+/// each named input. Changes nothing.
+pub fn status(inputs: &[&str]) -> Result<String, String> {
+    if !obs_running() {
+        return Err("OBS isn't running".into());
+    }
+    let mut c = connect()?;
+    let ver = c.request("GetVersion", json!({}))?;
+    let scene = c.request("GetCurrentProgramScene", json!({}))?;
+    let rec = c.request("GetRecordStatus", json!({}))?;
+    let stream = c.request("GetStreamStatus", json!({}))?;
+    let mut out = format!(
+        "OBS {} (websocket {}), scene: {}, recording: {}, streaming: {}",
+        ver["obsVersion"].as_str().unwrap_or("?"),
+        ver["obsWebSocketVersion"].as_str().unwrap_or("?"),
+        scene["currentProgramSceneName"].as_str().unwrap_or("?"),
+        rec["outputActive"],
+        stream["outputActive"]
+    );
+    for i in inputs {
+        let d = c.request("GetInputSettings", json!({ "inputName": i })).map(|v| v["inputSettings"]["device_id"].as_str().unwrap_or("").to_string());
+        out += &format!("\n  {i}: {}", d.unwrap_or_else(|e| format!("error: {e}")));
+    }
+    let _ = c.ws.close(None);
+    Ok(out)
 }
 
 #[cfg(test)]
