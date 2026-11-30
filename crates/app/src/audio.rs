@@ -182,10 +182,14 @@ impl Audio {
                 let name = if c.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK {
                     "System sounds".to_string()
                 } else {
-                    exe_path(pid)
+                    // A session can outlive its process; skip it once the process is gone.
+                    let Some(n) = exe_path(pid)
                         .or_else(|| process_name(pid))
                         .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
-                        .unwrap_or_else(|| format!("pid {pid}"))
+                    else {
+                        continue;
+                    };
+                    n
                 };
                 out.push(AppSession {
                     pid,

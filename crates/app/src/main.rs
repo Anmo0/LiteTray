@@ -269,6 +269,7 @@ impl App {
     }
 
     fn bright_step(&mut self, delta: i32) {
+        paths::log(&format!("bright step {delta}"));
         if self.monitors.is_empty() {
             self.notice("No DDC/CI monitors");
             return;
@@ -526,6 +527,7 @@ impl App {
     }
 
     fn set_keep_awake(&mut self, on: bool) {
+        paths::log(&format!("keep awake {on}"));
         self.keep_awake = on;
         sys::keep_awake(on);
         self.refresh_tray();
