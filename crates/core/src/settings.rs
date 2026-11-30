@@ -20,6 +20,10 @@ pub struct Settings {
     pub monitors: Vec<(String, Calibration)>,
     /// Tracked Device keys that get their own Battery Icon in the tray.
     pub tray_batteries: Vec<String>,
+    /// Layout fix (wrong keyboard layout text) is on.
+    pub layout_fix: bool,
+    /// Layout fix hotkeys: smart, to Arabic, to English, undo (radd's defaults).
+    pub fix_hotkeys: [String; 4],
 }
 
 impl Default for Settings {
@@ -34,6 +38,8 @@ impl Default for Settings {
             setups: Vec::new(),
             monitors: Vec::new(),
             tray_batteries: Vec::new(),
+            layout_fix: true,
+            fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
         }
     }
 }
@@ -119,6 +125,11 @@ impl Settings {
                     "first_run_done" => s.first_run_done = v == "true",
                     "last_setup" if !v.is_empty() => s.last_setup = Some(v),
                     "pins_released" => s.pins_released = v == "true",
+                    "layout_fix" => s.layout_fix = v == "true",
+                    k if FIX_KEYS.contains(&k) && !v.is_empty() => {
+                        let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
+                        s.fix_hotkeys[i] = v;
+                    }
                     "tray_batteries" => {
                         s.tray_batteries = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
                     }
@@ -149,6 +160,8 @@ impl Settings {
         s
     }
 }
+
+const FIX_KEYS: [&str; 4] = ["fix_smart", "fix_arabic", "fix_english", "fix_undo"];
 
 /// A hotkey as RegisterHotKey wants it: (MOD_* flags, virtual-key code).
 pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
@@ -206,6 +219,8 @@ mod tests {
             ],
             monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
             tray_batteries: vec!["viper".into(), "nova7".into()],
+            layout_fix: false,
+            fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
         }
     }
 
