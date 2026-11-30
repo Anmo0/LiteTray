@@ -207,3 +207,18 @@ fn voicemeeter_dir() -> String {
     let s = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]);
     std::path::Path::new(s.trim_matches('"')).parent().map(|p| p.display().to_string()).unwrap_or(fallback)
 }
+/// Restarts Explorer (the taskbar and desktop), e.g. to clear TranslucentTB's stuck helper.
+/// Only on the owner's click from the tray menu.
+pub fn restart_explorer() {
+    std::thread::spawn(|| {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill").args(["/f", "/im", "explorer.exe"]).creation_flags(0x0800_0000).status();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        // Explorer often restarts itself (AutoRestartShell); start it only if it didn't.
+        let running = std::process::Command::new("tasklist").args(["/fi", "imagename eq explorer.exe", "/nh"]).creation_flags(0x0800_0000).output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("explorer.exe")).unwrap_or(false);
+        if !running {
+            let _ = std::process::Command::new("explorer.exe").spawn();
+        }
+    });
+}

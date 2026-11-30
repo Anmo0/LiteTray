@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, layout_fix, obs, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, keeper, layout_fix, obs, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -37,6 +37,7 @@ const TIMER_RESUME: usize = 2;
 const MENU_SETTINGS: usize = 1;
 const MENU_STARTUP: usize = 2;
 const MENU_EXIT: usize = 3;
+const MENU_RESTART_EXPLORER: usize = 4;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
 
 struct Mon {
@@ -87,6 +88,9 @@ struct App {
     card_anchor: Option<RECT>,
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
     low_armed: Vec<(&'static str, bool)>,
+    keeper_tx: Sender<keeper::Cmd>,
+    /// TranslucentTB keeps closing; the tray menu offers to restart Explorer.
+    ttb_stuck: bool,
 }
 
 thread_local! {
@@ -762,9 +766,27 @@ impl App {
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
         let _ = self.sonar_tx.send(sonar::Cmd::Quit);
         let _ = self.obs_tx.send(obs::Cmd::Quit);
+        let _ = self.keeper_tx.send(keeper::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
         let _ = slint::quit_event_loop();
+    }
+
+    fn on_keeper(&mut self, e: keeper::Event) {
+        paths::log(&format!("keeper: {e:?}"));
+        match e {
+            keeper::Event::TtbGaveUp => {
+                self.ttb_stuck = true;
+                self.notice("TranslucentTB keeps closing. Tray menu: Restart Explorer");
+            }
+            keeper::Event::WallpaperSaved => self.notice("Wallpaper kept for when Wallpaper Engine is off"),
+            // After a crash its helper often stays stuck in Explorer (tested 2026-12-01: the new
+            // TranslucentTB ran but the taskbar stayed solid until Explorer restarted).
+            keeper::Event::TtbRestarted => {
+                self.ttb_stuck = true;
+                self.notice("TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer");
+            }
+        }
     }
 
     fn context_menu(&mut self) {
@@ -773,6 +795,9 @@ impl App {
             let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, w!("Settings"));
             let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
             let _ = AppendMenuW(m, flags, MENU_STARTUP, w!("Start with Windows"));
+            if self.ttb_stuck {
+                let _ = AppendMenuW(m, MF_STRING, MENU_RESTART_EXPLORER, w!("Restart Explorer (clear the taskbar again)"));
+            }
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
             let _ = AppendMenuW(m, MF_STRING, MENU_EXIT, w!("Exit"));
             let mut p = POINT::default();
@@ -786,6 +811,10 @@ impl App {
                     let _ = sys::set_start_with_windows(!sys::starts_with_windows());
                 }
                 MENU_EXIT => self.exit(),
+                MENU_RESTART_EXPLORER => {
+                    self.ttb_stuck = false;
+                    sys::restart_explorer();
+                }
                 _ => {}
             }
         }
@@ -824,6 +853,7 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             a.tray.mark_lost();
             a.refresh_tray();
             a.refresh_battery_icons();
+            let _ = a.keeper_tx.send(keeper::Cmd::ExplorerRestarted);
         });
         return LRESULT(0);
     }
@@ -1031,6 +1061,10 @@ fn wire_settings(w: &SettingsWindow) {
 
 fn main() {
     paths::install_crash_logger();
+    // Child process: photograph Wallpaper Engine's wallpaper, set it, and exit (see keeper).
+    if std::env::args().any(|a| a == "--wallpaper-snapshot") {
+        std::process::exit(litetray::wallpaper::snapshot());
+    }
     // The UI thread is a COM STA: ShellExecute (and winit's OLE use) need it.
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
@@ -1079,6 +1113,7 @@ fn main() {
     };
 
     let audio = audio_thread::spawn(settings.pins_released, |ev| post(move |a| a.on_audio(ev)));
+    let (keep_ttb, keep_wp) = (settings.keep_translucenttb, settings.keep_wallpaper);
     let app = App {
         released: settings.pins_released,
         settings,
@@ -1110,6 +1145,8 @@ fn main() {
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
+        keeper_tx: keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))),
+        ttb_stuck: false,
         sonar: None,
         master_dragged_until: Instant::now(),
         card: BatteryCard::new().expect("battery card"),

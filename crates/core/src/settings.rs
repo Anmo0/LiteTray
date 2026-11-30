@@ -32,6 +32,10 @@ pub struct Settings {
     pub tray_batteries: Vec<String>,
     /// Layout fix (wrong keyboard layout text) is on.
     pub layout_fix: bool,
+    /// Start TranslucentTB again when it stops.
+    pub keep_translucenttb: bool,
+    /// Keep Wallpaper Engine's wallpaper as the Windows wallpaper (shown when it's off).
+    pub keep_wallpaper: bool,
     /// Layout fix hotkeys: smart, to Arabic, to English, undo (radd's defaults).
     pub fix_hotkeys: [String; 4],
     /// OBS rules per Sound Setup (`[obs SETUP]` sections).
@@ -51,6 +55,8 @@ impl Default for Settings {
             monitors: Vec::new(),
             tray_batteries: Vec::new(),
             layout_fix: true,
+            keep_translucenttb: true,
+            keep_wallpaper: true,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
             obs: Vec::new(),
         }
@@ -81,6 +87,8 @@ impl Settings {
         o += &format!("pins_released = {}\n", self.pins_released);
         o += &format!("tray_batteries = {}\n", self.tray_batteries.join(","));
         o += &format!("layout_fix = {}\n", self.layout_fix);
+        o += &format!("keep_translucenttb = {}\n", self.keep_translucenttb);
+        o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
             o += &format!("{k} = {v}\n");
         }
@@ -157,6 +165,8 @@ impl Settings {
                     "last_setup" if !v.is_empty() => s.last_setup = Some(v),
                     "pins_released" => s.pins_released = v == "true",
                     "layout_fix" => s.layout_fix = v == "true",
+                    "keep_translucenttb" => s.keep_translucenttb = v != "false",
+                    "keep_wallpaper" => s.keep_wallpaper = v != "false",
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -264,6 +274,8 @@ mod tests {
             monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
             tray_batteries: vec!["viper".into(), "nova7".into()],
             layout_fix: false,
+            keep_translucenttb: false,
+            keep_wallpaper: false,
             fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
             obs: vec![
                 ObsRule {
@@ -285,6 +297,14 @@ mod tests {
         assert_eq!(s.obs[0].audio[1], ("Audio Output Capture".into(), "Speakers (VB-Audio Voicemeeter VAIO)".into()));
         assert_eq!(s.obs_rule("Sonar").map(|r| r.audio.len()), Some(2));
         assert!(s.obs_rule("Voicemeeter").is_none());
+    }
+
+    #[test]
+    fn keepers_default_on_and_parse_off() {
+        let d = Settings::default();
+        assert!(d.keep_translucenttb && d.keep_wallpaper);
+        let s = Settings::from_text("[general]\nkeep_translucenttb = false\nkeep_wallpaper = false\n");
+        assert!(!s.keep_translucenttb && !s.keep_wallpaper);
     }
 
     #[test]

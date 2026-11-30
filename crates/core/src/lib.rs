@@ -7,3 +7,4 @@ pub mod edid;
 pub mod battery;
 pub mod layout_fix;
 pub mod sonar;
+pub mod keeper;
