@@ -77,6 +77,9 @@ struct App {
     obs_tx: Sender<obs::Cmd>,
     /// Sonar's outputs and the current one; None while Sonar isn't reachable.
     sonar: Option<sonar::State>,
+    /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
+    /// in progress must not be pulled back by a slightly older reading).
+    master_dragged_until: Instant,
     card: BatteryCard,
     card_hwnd: Option<HWND>,
     card_hidden_at: Instant,
@@ -385,10 +388,18 @@ impl App {
 
     /// Rows are updated in place: replacing a model rebuilds its rows, and a slider being
     /// dragged would be destroyed mid-drag (Link made every drag step do that).
+    /// The default output is one of Sonar's virtual devices and Sonar answers: the master
+    /// slider then drives Sonar's own master volume.
+    fn master_is_sonar(&self) -> bool {
+        let default_name = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("");
+        default_name.contains("SteelSeries Sonar") && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
+    }
+
     /// Only the slider rows (master, apps, monitors): cheap enough to run on every drag step.
     fn update_sliders(&self) {
         let f = &self.flyout;
-        f.set_master(self.snap.master);
+        let master = if self.master_is_sonar() { self.sonar.as_ref().and_then(|s| s.master).unwrap_or(self.snap.master) } else { self.snap.master };
+        f.set_master(master);
         let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
         sync(f.get_apps(), apps, |m| f.set_apps(m));
         let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
@@ -410,11 +421,9 @@ impl App {
         };
         f.set_sonar_rows(chip_rows(outs));
         let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
-        let short = out.split(" (").next().unwrap_or(&out).to_string();
+        let short = if self.master_is_sonar() { "Sonar master".to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
-        f.set_master(self.snap.master);
-        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
-        sync(f.get_apps(), apps, |m| f.set_apps(m));
+        self.update_sliders();
         let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
         sync(f.get_monitors(), mons, |m| f.set_monitors(m));
         f.set_link(self.settings.brightness_link);
@@ -714,6 +723,13 @@ impl App {
     fn on_sonar(&mut self, s: Option<sonar::State>) {
         paths::log(&format!("sonar {s:?}"));
         let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
+        let mut s = s;
+        // While the master slider is being dragged, keep its value rather than an older reading.
+        if Instant::now() < self.master_dragged_until {
+            if let (Some(new), Some(old)) = (s.as_mut(), self.sonar.as_ref()) {
+                new.master = old.master;
+            }
+        }
         self.sonar = s;
         self.update_flyout();
         // The Sonar row arrives after the flyout opened: once it has grown, move it back up
@@ -880,8 +896,17 @@ fn wire_flyout(f: &Flyout) {
     // Each move also updates the slider rows, so the number beside a slider follows it while
     // it is dragged (it used to stay put until the flyout reopened).
     f.on_master_moved(|v| with_app(move |a| {
-        a.snap.master = v;
-        let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
+        if a.master_is_sonar() {
+            // Sonar ignores its devices' Windows volume: set Sonar's own master instead.
+            if let Some(s) = a.sonar.as_mut() {
+                s.master = Some(v);
+            }
+            a.master_dragged_until = Instant::now() + Duration::from_millis(800);
+            let _ = a.sonar_tx.send(sonar::Cmd::SetMaster(v));
+        } else {
+            a.snap.master = v;
+            let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
+        }
         a.update_sliders();
     }));
     f.on_app_moved(|pid, v| with_app(move |a| {
@@ -1086,6 +1111,7 @@ fn main() {
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
         sonar: None,
+        master_dragged_until: Instant::now(),
         card: BatteryCard::new().expect("battery card"),
         card_hwnd: None,
         card_hidden_at: Instant::now() - Duration::from_secs(1),
