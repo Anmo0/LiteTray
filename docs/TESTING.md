@@ -114,3 +114,5 @@ Owner: give Discord two sliders, one for the call and one for its app sounds (mu
 |---|---|
 | "Discord call" to 0.5 | Only pid 52504 (voice engine, Sonar Chat) 0.50; sounds stayed 1.00; restored |
 | "Discord sounds" to 0.5 | Only pid 25948 (both its sessions) 0.50; call stayed 1.00; restored |
+## Snapshot timing reverted (2026-12-01, 02:15)
+Owner preferred the earlier behaviour (snapshot only when the selection changes, 10 s wakes, lower cost); the 2 s / every-start version (425d98a) was reverted. To refresh the kept picture: pick a different wallpaper in Wallpaper Engine.
