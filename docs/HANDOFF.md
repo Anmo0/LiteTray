@@ -37,7 +37,7 @@ One native Windows 11 tray app replacing EarTrumpet and Twinkle Tray (and batter
 
 ## Gaming screen (owner, 2026-11-30)
 - The owner plays on the ASUS VG27AQ3A (primary, `\\.\DISPLAY1`, 2560x1440 at 0,0). The ZOWIE XL (`\\.\DISPLAY2`, BNQ7F32, 1920x1080 at -1920,200) is the side screen.
-- Every on-screen notice (sound setup, brightness) appears on the ZOWIE, found by its EDID ID (BNQ7F32), not by its position. Fall back to the primary only if the ZOWIE is missing.
+- On-screen notices (sound setup, brightness) appear on the ASUS again (owner, 2026-11-30 evening; default `notice_monitor = AUS27EF`), found by EDID ID, falling back to the primary. They still never take focus. The monitor can be changed in Settings.
 - Notices never take focus or activate (WS_EX_NOACTIVATE, SWP_NOACTIVATE, no SetForegroundWindow), so a full-screen game is never minimised.
 - During development, test windows also go on the ZOWIE and never take focus.
 

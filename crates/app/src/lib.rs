@@ -7,6 +7,7 @@ pub mod ddc;
 pub mod icon;
 pub mod osd;
 pub mod sys;
+pub mod taskbar;
 pub mod tray;
 pub mod audio_thread;
 pub mod batteries;

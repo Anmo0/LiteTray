@@ -6,12 +6,12 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -30,6 +30,8 @@ const HK_BRIGHT_DOWN: i32 = 3;
 /// Layout fix: smart, to Arabic, to English, undo.
 const HK_FIX: [i32; 4] = [10, 11, 12, 13];
 const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
+/// The battery strip in the taskbar was clicked.
+const WM_STRIP_CLICK: u32 = WM_APP + 3;
 const TIMER_DISPLAY: usize = 1;
 const TIMER_RESUME: usize = 2;
 const MENU_SETTINGS: usize = 1;
@@ -70,7 +72,10 @@ struct App {
     batteries: Vec<batteries::Status>,
     battery_tx: Sender<batteries::Cmd>,
     /// Battery Icons in the tray, by device key.
-    battery_icons: Vec<(&'static str, TrayIcon)>,
+    strip: taskbar::Strip,
+    card: BatteryCard,
+    card_hwnd: Option<HWND>,
+    card_hidden_at: Instant,
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
     low_armed: Vec<(&'static str, bool)>,
 }
@@ -365,23 +370,41 @@ impl App {
 
     // ---------- flyout ----------
 
+    /// Rows are updated in place: replacing a model rebuilds its rows, and a slider being
+    /// dragged would be destroyed mid-drag (Link made every drag step do that).
     fn update_flyout(&self) {
+        fn sync<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+            if let Some(vm) = cur.as_any().downcast_ref::<VecModel<T>>() {
+                if vm.row_count() == rows.len() {
+                    for (i, r) in rows.into_iter().enumerate() {
+                        if vm.row_data(i).as_ref() != Some(&r) {
+                            vm.set_row_data(i, r);
+                        }
+                    }
+                } else {
+                    vm.set_vec(rows);
+                }
+                return;
+            }
+            set(ModelRc::new(VecModel::from(rows)));
+        }
         let f = &self.flyout;
         let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
-        f.set_setups(ModelRc::new(VecModel::from(chips)));
+        sync(f.get_setups(), chips, |m| f.set_setups(m));
         let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
         let short = out.split(" (").next().unwrap_or(&out).to_string();
         f.set_output_name(short.into());
         f.set_master(self.snap.master);
         let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
-        f.set_apps(ModelRc::new(VecModel::from(apps)));
+        sync(f.get_apps(), apps, |m| f.set_apps(m));
         let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
-        f.set_monitors(ModelRc::new(VecModel::from(mons)));
+        sync(f.get_monitors(), mons, |m| f.set_monitors(m));
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
         f.set_status(self.status.as_str().into());
-        let bats: Vec<BatteryRow> = self.batteries.iter().map(|b| BatteryRow { name: b.name.into(), text: b.text().into() }).collect();
-        f.set_batteries(ModelRc::new(VecModel::from(bats)));
+        let bats = self.battery_rows();
+        sync(f.get_batteries(), bats.clone(), |m| f.set_batteries(m));
+        sync(self.card.get_batteries(), bats, |m| self.card.set_batteries(m));
     }
 
     fn toggle_flyout(&mut self) {
@@ -414,7 +437,7 @@ impl App {
             unsafe {
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
-                let _ = SetWindowSubclass(hwnd, Some(flyout_subclass), 1, 0);
+                let _ = SetWindowSubclass(hwnd, Some(popup_subclass), 1, POPUP_FLYOUT);
                 // Windows 11 rounded corners (8px) with the system border: the outer radius
                 // the flyout's inner elements are measured from.
                 let round: i32 = 2; // DWMWCP_ROUND
@@ -548,31 +571,97 @@ impl App {
         self.update_settings_window();
     }
 
+    /// Rows for the battery card and the flyout.
+    fn battery_rows(&self) -> Vec<BatteryRow> {
+        self.batteries
+            .iter()
+            .map(|s| {
+                let (percent, battery, status, tint) = match &s.level {
+                    batteries::Level::Battery(r) => (
+                        format!("{}%", r.percent),
+                        taskbar::battery_glyph(r.percent as u32, r.charging).to_string(),
+                        if r.charging { "Charging" } else { "On battery" },
+                        battery_tint(r.percent as u32, r.charging),
+                    ),
+                    batteries::Level::Connected => (String::new(), String::new(), "Connected", 0xFFFFFF),
+                    batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
+                };
+                BatteryRow {
+                    device: device_glyph(s.key).to_string().into(),
+                    name: s.name.into(),
+                    percent: percent.into(),
+                    battery: battery.into(),
+                    status: status.into(),
+                    tint: slint::Color::from_rgb_u8((tint >> 16) as u8, (tint >> 8) as u8, tint as u8),
+                }
+            })
+            .collect()
+    }
+
+    /// The taskbar strip shows the chosen devices that have a battery reading.
     fn refresh_battery_icons(&mut self) {
-        let wanted: Vec<&'static str> = batteries::DEVICES.iter().map(|d| d.key).filter(|k| self.settings.tray_batteries.iter().any(|t| t == k)).collect();
-        self.battery_icons.retain(|(k, _)| wanted.contains(k));
-        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
-        let size = icon::tray_size(dpi);
-        for k in wanted {
-            let pos = batteries::DEVICES.iter().position(|d| d.key == k).unwrap_or(0);
-            if !self.battery_icons.iter().any(|(kk, _)| *kk == k) {
-                self.battery_icons.push((k, TrayIcon::new(self.hwnd, 10 + pos as u32)));
+        let items: Vec<taskbar::Item> = batteries::DEVICES
+            .iter()
+            .filter(|d| self.settings.tray_batteries.iter().any(|t| t == d.key))
+            .filter_map(|d| match self.batteries.iter().find(|s| s.key == d.key).map(|s| &s.level) {
+                Some(batteries::Level::Battery(r)) => Some(taskbar::Item {
+                    device: device_glyph(d.key),
+                    battery: taskbar::battery_glyph(r.percent as u32, r.charging),
+                    text: format!("{}%", r.percent),
+                    tint: battery_tint(r.percent as u32, r.charging),
+                }),
+                _ => None,
+            })
+            .collect();
+        self.strip.set(items);
+    }
+
+    fn toggle_card(&mut self) {
+        if self.card.window().is_visible() {
+            let _ = self.card.hide();
+            return;
+        }
+        if self.card_hidden_at.elapsed() < Duration::from_millis(300) {
+            return;
+        }
+        let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
+        self.update_flyout();
+        self.card.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
+        let _ = self.card.show();
+        if self.card_hwnd.is_none() {
+            if let Ok(h) = self.card.window().window_handle().window_handle() {
+                if let RawWindowHandle::Win32(w) = h.as_raw() {
+                    let hwnd = HWND(w.hwnd.get() as _);
+                    unsafe {
+                        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+                        let _ = SetWindowSubclass(hwnd, Some(popup_subclass), 2, POPUP_CARD);
+                        let round: i32 = 2; // DWMWCP_ROUND
+                        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as _, 4);
+                    }
+                    self.card_hwnd = Some(hwnd);
+                }
             }
-            let status = self.batteries.iter().find(|s| s.key == k);
-            let name = batteries::DEVICES[pos].name;
-            let (text, tint) = match status.map(|s| &s.level) {
-                Some(batteries::Level::Battery(r)) => (r.percent.to_string(), if r.percent < litetray_core::battery::LOW_PERCENT { 0xFF6B6B } else { 0xFFFFFF }),
-                Some(batteries::Level::Connected) => ("•".to_string(), 0xFFFFFF),
-                _ => ("—".to_string(), 0xFFFFFF),
-            };
-            let tip = format!("{name}: {}", status.map(|s| s.text()).unwrap_or_else(|| "—".into()));
-            let ic = icon::make(size, icon::Glyph::Text(&text), tint, None);
-            if let Some((_, t)) = self.battery_icons.iter_mut().find(|(kk, _)| *kk == k) {
-                t.set(ic, &tip);
+        }
+        post(|a| a.place_card());
+    }
+
+    /// Above the battery strip, right edges aligned, inside the work area.
+    fn place_card(&mut self) {
+        let size = self.card.window().size();
+        let anchor = self.strip.rect().or_else(|| self.tray.rect()).unwrap_or_default();
+        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let gap = 12;
+        let (w, h) = (size.width as i32, size.height as i32);
+        let x = (anchor.right - w).clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let y = (work.bottom - h - gap).max(work.top);
+        self.card.window().set_position(slint::PhysicalPosition::new(x, y));
+        if let Some(hwnd) = self.card_hwnd {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
             }
         }
     }
-
     fn set_keep_awake(&mut self, on: bool) {
         paths::log(&format!("keep awake {on}"));
         self.keep_awake = on;
@@ -586,7 +675,6 @@ impl App {
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
-        self.battery_icons.clear();
         let _ = slint::quit_event_loop();
     }
 
@@ -615,12 +703,21 @@ impl App {
     }
 }
 
-unsafe extern "system" fn flyout_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
-    // LITETRAY_KEEP_FLYOUT keeps it open for screenshots during testing.
+const POPUP_FLYOUT: usize = 1;
+const POPUP_CARD: usize = 2;
+
+/// The flyout and the battery card hide when they lose focus, like Windows' own flyouts.
+unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, which: usize) -> LRESULT {
+    // LITETRAY_KEEP_FLYOUT keeps them open for screenshots during testing.
     if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && std::env::var_os("LITETRAY_KEEP_FLYOUT").is_none() {
-        post(|a| {
-            a.flyout_hidden_at = Instant::now();
-            let _ = a.flyout.hide();
+        post(move |a| {
+            if which == POPUP_CARD {
+                a.card_hidden_at = Instant::now();
+                let _ = a.card.hide();
+            } else {
+                a.flyout_hidden_at = Instant::now();
+                let _ = a.flyout.hide();
+            }
         });
     }
     DefSubclassProc(hwnd, msg, wp, lp)
@@ -637,9 +734,6 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         with_app(|a| {
             a.tray.mark_lost();
             a.refresh_tray();
-            for (_, t) in a.battery_icons.iter_mut() {
-                t.mark_lost();
-            }
             a.refresh_battery_icons();
         });
         return LRESULT(0);
@@ -656,6 +750,10 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_SHOW_FLYOUT => {
             with_app(|a| a.toggle_flyout());
+            LRESULT(0)
+        }
+        WM_STRIP_CLICK => {
+            with_app(|a| a.toggle_card());
             LRESULT(0)
         }
         WM_HOTKEY => {
@@ -886,7 +984,10 @@ fn main() {
         fix_status: String::new(),
         batteries: Vec::new(),
         battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
-        battery_icons: Vec::new(),
+        strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
+        card: BatteryCard::new().expect("battery card"),
+        card_hwnd: None,
+        card_hidden_at: Instant::now() - Duration::from_secs(1),
         low_armed: Vec::new(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
@@ -921,4 +1022,23 @@ fn main() {
     let _ = slint::run_event_loop_until_quit();
     paths::log("event loop ended");
     APP.with(|a| a.borrow_mut().take());
+}
+
+/// Segoe Fluent Icons glyph for a tracked device.
+fn device_glyph(key: &str) -> char {
+    match key {
+        "viper" => '\u{E962}', // Mouse
+        _ => '\u{E7F6}',       // Headphone
+    }
+}
+
+/// Battery glyph colour: green while charging, red when low, white otherwise.
+fn battery_tint(percent: u32, charging: bool) -> u32 {
+    if charging {
+        0x6CCB5F
+    } else if percent < litetray_core::battery::LOW_PERCENT as u32 {
+        0xFF6B6B
+    } else {
+        0xFFFFFF
+    }
 }
