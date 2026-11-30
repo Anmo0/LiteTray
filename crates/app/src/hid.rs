@@ -1,0 +1,155 @@
+//! Minimal HID access: enumerate interfaces, feature/output reports, timed input reads.
+
+use std::time::Duration;
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+use windows::Win32::Devices::HumanInterfaceDevice::*;
+use windows::Win32::Foundation::*;
+use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+#[derive(Clone, Debug)]
+pub struct Info {
+    pub path: String,
+    pub vid: u16,
+    pub pid: u16,
+    pub usage_page: u16,
+    pub usage: u16,
+    pub input_len: usize,
+    pub output_len: usize,
+    pub feature_len: usize,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
+fn open(path: &str, access: u32, overlapped: bool) -> Option<HANDLE> {
+    let p = wide(path);
+    let flags = if overlapped { FILE_FLAG_OVERLAPPED } else { FILE_FLAGS_AND_ATTRIBUTES(0) };
+    unsafe { CreateFileW(PCWSTR(p.as_ptr()), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, flags, None) }.ok()
+}
+
+fn describe(path: &str) -> Option<Info> {
+    // Access 0 is enough for attributes and caps, even on devices held by other apps.
+    let h = open(path, 0, false)?;
+    let mut info = None;
+    unsafe {
+        let mut a = HIDD_ATTRIBUTES { Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
+        let mut pp = PHIDP_PREPARSED_DATA::default();
+        if HidD_GetAttributes(h, &mut a) && HidD_GetPreparsedData(h, &mut pp) {
+            let mut caps = HIDP_CAPS::default();
+            if HidP_GetCaps(pp, &mut caps).is_ok() {
+                info = Some(Info {
+                    path: path.to_string(),
+                    vid: a.VendorID,
+                    pid: a.ProductID,
+                    usage_page: caps.UsagePage,
+                    usage: caps.Usage,
+                    input_len: caps.InputReportByteLength as usize,
+                    output_len: caps.OutputReportByteLength as usize,
+                    feature_len: caps.FeatureReportByteLength as usize,
+                });
+            }
+            let _ = HidD_FreePreparsedData(pp);
+        }
+        let _ = CloseHandle(h);
+    }
+    info
+}
+
+/// Every present HID interface.
+pub fn list() -> Vec<Info> {
+    let mut out = Vec::new();
+    unsafe {
+        let guid = HidD_GetHidGuid();
+        let Ok(set) = SetupDiGetClassDevsW(Some(&guid), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else { return out };
+        let mut i = 0;
+        loop {
+            let mut ifd = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut ifd).is_err() {
+                break;
+            }
+            i += 1;
+            let mut need = 0u32;
+            let _ = SetupDiGetDeviceInterfaceDetailW(set, &ifd, None, 0, Some(&mut need), None);
+            if need == 0 {
+                continue;
+            }
+            let mut buf = vec![0u8; need as usize];
+            let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+            (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            if SetupDiGetDeviceInterfaceDetailW(set, &ifd, Some(detail), need, None, None).is_err() {
+                continue;
+            }
+            let path = PWSTR((*detail).DevicePath.as_ptr() as *mut u16).to_string().unwrap_or_default();
+            if let Some(info) = describe(&path) {
+                out.push(info);
+            }
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+    out
+}
+
+/// An open HID interface (read/write, overlapped for timed reads).
+pub struct Dev(HANDLE);
+
+impl Drop for Dev {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+impl Dev {
+    pub fn open(path: &str) -> Option<Self> {
+        open(path, (GENERIC_READ | GENERIC_WRITE).0, true).map(Dev)
+    }
+
+    /// `buf[0]` is the report ID.
+    pub fn set_feature(&self, buf: &[u8]) -> bool {
+        unsafe { HidD_SetFeature(self.0, buf.as_ptr() as _, buf.len() as u32) }
+    }
+
+    /// `buf[0]` must hold the report ID on entry.
+    pub fn get_feature(&self, buf: &mut [u8]) -> bool {
+        unsafe { HidD_GetFeature(self.0, buf.as_mut_ptr() as _, buf.len() as u32) }
+    }
+
+    /// `buf[0]` is the report ID.
+    pub fn set_output(&self, buf: &[u8]) -> bool {
+        unsafe { HidD_SetOutputReport(self.0, buf.as_ptr() as _, buf.len() as u32) }
+    }
+
+    /// One input report (report ID first), or None after `timeout`.
+    pub fn read(&self, len: usize, timeout: Duration) -> Option<Vec<u8>> {
+        let mut buf = vec![0u8; len];
+        unsafe {
+            let ev = CreateEventW(None, true, false, PCWSTR::null()).ok()?;
+            let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
+            let mut got = 0u32;
+            let started = ReadFile(self.0, Some(&mut buf), None, Some(&mut ov));
+            let ok = match started {
+                Ok(()) => GetOverlappedResult(self.0, &ov, &mut got, false).is_ok(),
+                Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+                    if WaitForSingleObject(ev, timeout.as_millis() as u32) == WAIT_OBJECT_0 {
+                        GetOverlappedResult(self.0, &ov, &mut got, false).is_ok()
+                    } else {
+                        let _ = CancelIoEx(self.0, Some(&ov));
+                        let _ = GetOverlappedResult(self.0, &ov, &mut got, true);
+                        false
+                    }
+                }
+                Err(_) => false,
+            };
+            let _ = CloseHandle(ev);
+            ok.then(|| {
+                buf.truncate(got as usize);
+                buf
+            })
+        }
+    }
+}

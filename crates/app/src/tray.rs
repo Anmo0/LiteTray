@@ -70,6 +70,18 @@ impl TrayIcon {
         }
     }
 
+    /// A Windows notification from this icon (used for low battery).
+    pub fn notify(&self, title: &str, text: &str) {
+        let mut nid = self.data();
+        nid.uFlags = NIF_INFO;
+        nid.dwInfoFlags = NIIF_WARNING;
+        fill(&mut nid.szInfoTitle, title);
+        fill(&mut nid.szInfo, text);
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        }
+    }
+
     pub fn remove(&mut self) {
         if self.added {
             unsafe {
