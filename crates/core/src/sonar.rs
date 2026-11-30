@@ -127,6 +127,19 @@ pub fn redirect_path(channel: &str, device: &str) -> String {
     format!("/classicRedirections/{channel}/deviceId/{enc}")
 }
 
+/// Sonar's own master volume (0.0-1.0) from `GET /volumeSettings/classic`. Sonar ignores the
+/// Windows volume of its virtual devices, so this is the volume that actually changes the sound.
+pub fn parse_master_volume(json: &str) -> Option<f32> {
+    let i = json.find("\"masters\":")?;
+    let j = json[i..].find("\"classic\":")? + i;
+    field(&json[j..], "volume")?.parse().ok()
+}
+
+/// `PUT` path that sets Sonar's master volume (clamped to 0.0-1.0).
+pub fn master_volume_path(v: f32) -> String {
+    format!("/volumeSettings/classic/Master/Volume/{:.3}", v.clamp(0.0, 1.0))
+}
+
 /// Sonar's web server address from GG's `/subApps` reply ("http://127.0.0.1:53744").
 pub fn sonar_address(sub_apps: &str) -> Option<String> {
     let i = sub_apps.find("\"sonar\":")?;
@@ -187,6 +200,20 @@ mod tests {
         let j = r#"{"subApps":{"engine":{"name":"engine","metadata":{"encryptedWebServerAddress":"127.0.0.1:53598","webServerAddress":""}},"sonar":{"name":"sonar","isEnabled":true,"metadata":{"encryptedWebServerAddress":"","webServerAddress":"http://127.0.0.1:53744","offlineFrontendAddress":""}}}}"#;
         assert_eq!(sonar_address(j).as_deref(), Some("http://127.0.0.1:53744"));
         assert_eq!(sonar_address(r#"{"subApps":{}}"#), None);
+    }
+
+    #[test]
+    fn master_volume_reads_the_classic_master() {
+        let j = r#"{"masters":{"stream":{},"classic":{"volume":0.35,"muted":false}},"devices":{"game":{"stream":{},"classic":{"volume":1.0,"muted":false}}}}"#;
+        assert_eq!(parse_master_volume(j), Some(0.35));
+        assert_eq!(parse_master_volume("{}"), None);
+    }
+
+    #[test]
+    fn master_volume_path_is_clamped() {
+        assert_eq!(master_volume_path(0.5), "/volumeSettings/classic/Master/Volume/0.500");
+        assert_eq!(master_volume_path(1.7), "/volumeSettings/classic/Master/Volume/1.000");
+        assert_eq!(master_volume_path(-1.0), "/volumeSettings/classic/Master/Volume/0.000");
     }
 
     #[test]

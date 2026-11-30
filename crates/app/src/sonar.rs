@@ -13,6 +13,8 @@ pub enum Cmd {
     Refresh,
     /// Send every output channel to this device id.
     Set(String),
+    /// Sonar's own master volume, 0.0-1.0 (the Windows volume of its devices does nothing).
+    SetMaster(f32),
     Quit,
 }
 
@@ -20,6 +22,8 @@ pub enum Cmd {
 pub struct State {
     pub outputs: Vec<Device>,
     pub current: Option<String>,
+    /// Sonar's master volume, 0.0-1.0.
+    pub master: Option<f32>,
 }
 
 /// Starts the worker. `on` gets the state after every refresh or switch; None = Sonar not reachable.
@@ -32,10 +36,12 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
             while let Ok(cmd) = rx.recv() {
                 // Coalesce: only the newest switch matters; a refresh rides along.
                 let mut set = None;
+                let mut master = None;
                 let mut quit = false;
                 for c in std::iter::once(cmd).chain(rx.try_iter()) {
                     match c {
                         Cmd::Set(id) => set = Some(id),
+                        Cmd::SetMaster(v) => master = Some(v),
                         Cmd::Refresh => {}
                         Cmd::Quit => quit = true,
                     }
@@ -53,6 +59,9 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                         for ch in OUTPUT_CHANNELS {
                             let _ = request(false, &host, port, "PUT", &sonar::redirect_path(ch, id));
                         }
+                    }
+                    if let Some(v) = master {
+                        let _ = request(false, &host, port, "PUT", &sonar::master_volume_path(v));
                     }
                     if let Some(s) = read_state(&host, port) {
                         state = Some(s);
@@ -76,7 +85,8 @@ fn read_state(host: &str, port: u16) -> Option<State> {
         return None;
     }
     let r = sonar::parse_redirections(&redirections);
-    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string) })
+    let master = request(false, host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
+    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master })
 }
 
 /// Sonar's (host, port), via GG.
