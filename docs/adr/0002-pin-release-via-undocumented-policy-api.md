@@ -18,3 +18,5 @@ Sonar pins apps (Discord to "Sonar - Chat", and over a thousand other entries) s
 
 ## Test on the owner's PC (2026-11-30)
 With Sonar active: `release` saved 4 entries (OBS and Brave, console and multimedia) to `pins.txt` before releasing 6 pins on 3 processes. Afterwards no process had a pin. Over 60 s of watching, Sonar did **not** re-pin the running apps. `restore` put the same pins back ("Sonar - Media" on OBS and both Brave processes, matching the probe before the test), and the snapshot emptied. Re-pinning of newly launched apps is covered by the session watcher in the app.
+- Through the app itself (hotkey message, 2026-11-30): Sonar → Voicemeeter → Sonar left the pins exactly as before. With a test pin on `powershell.exe` stored while it wasn't running, a new PowerShell playing silence during the release got its stored pin, and the session watcher released it at once and saved it.
+- Windows refuses `Get`/`SetPersistedDefaultAudioEndpoint` on processes without an audio session (E_INVALIDARG). So a snapshot entry leaves the file only after a re-pin succeeded on at least one process; otherwise it stays pending until that exe opens a session.

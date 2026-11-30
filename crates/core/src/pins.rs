@@ -74,17 +74,23 @@ impl PinSnapshot {
         out
     }
 
-    /// Pins to put back for running processes; matched exes leave the snapshot,
-    /// the rest stay pending until their exe starts.
-    pub fn take_for_running(&mut self, running: &[Running]) -> Vec<(u32, PinRole, String)> {
-        let mut out = Vec::new();
-        for e in &self.entries {
+    /// Puts pins back on running processes through `apply(pid, role, device) -> ok`.
+    /// An entry leaves the snapshot only once it was applied to at least one process:
+    /// Windows refuses pins on processes without an audio session, so the rest stay
+    /// pending until their exe opens a session. Returns how many pins were applied.
+    pub fn restore_with(&mut self, running: &[Running], mut apply: impl FnMut(u32, PinRole, &str) -> bool) -> usize {
+        let mut applied = 0;
+        self.entries.retain(|e| {
+            let mut ok = false;
             for r in running.iter().filter(|r| same_exe(&r.exe, &e.exe)) {
-                out.push((r.pid, e.role, e.device.clone()));
+                if apply(r.pid, e.role, &e.device) {
+                    ok = true;
+                    applied += 1;
+                }
             }
-        }
-        self.entries.retain(|e| !running.iter().any(|r| same_exe(&r.exe, &e.exe)));
-        out
+            !ok
+        });
+        applied
     }
 
     /// One line per entry: `role<TAB>device<TAB>exe`.
@@ -146,12 +152,28 @@ mod tests {
         let mut s = PinSnapshot::default();
         s.record_release(&[rp(10, BRAVE, PinRole::Console, MEDIA), rp(30, TG, PinRole::Console, CHAT)]);
         let running = [Running { pid: 40, exe: BRAVE.into() }, Running { pid: 41, exe: BRAVE.into() }];
-        let out = s.take_for_running(&running);
-        assert_eq!(out, vec![(40, PinRole::Console, MEDIA.into()), (41, PinRole::Console, MEDIA.into())]);
+        let mut calls = vec![];
+        let n = s.restore_with(&running, |pid, role, dev| {
+            calls.push((pid, role, dev.to_string()));
+            true
+        });
+        assert_eq!(n, 2);
+        assert_eq!(calls, vec![(40, PinRole::Console, MEDIA.into()), (41, PinRole::Console, MEDIA.into())]);
         assert_eq!(s.entries.len(), 1, "Telegram stays pending");
-        let out = s.take_for_running(&[Running { pid: 50, exe: TG.into() }]);
-        assert_eq!(out, vec![(50, PinRole::Console, CHAT.into())]);
+        let n = s.restore_with(&[Running { pid: 50, exe: TG.into() }], |_, _, _| true);
+        assert_eq!(n, 1);
         assert!(s.is_empty());
+    }
+
+    #[test]
+    fn failed_restore_keeps_the_entry_pending() {
+        let mut s = PinSnapshot::default();
+        s.record_release(&[rp(10, TG, PinRole::Console, CHAT), rp(10, TG, PinRole::Multimedia, CHAT)]);
+        // Process 60 has no audio session (refused); 61 accepts only the console role.
+        let running = [Running { pid: 60, exe: TG.into() }, Running { pid: 61, exe: TG.into() }];
+        let n = s.restore_with(&running, |pid, role, _| pid == 61 && role == PinRole::Console);
+        assert_eq!(n, 1);
+        assert_eq!(s.entries, vec![PinEntry { exe: TG.into(), role: PinRole::Multimedia, device: CHAT.into() }]);
     }
 
     #[test]

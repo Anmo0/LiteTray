@@ -88,14 +88,12 @@ impl PinRelease {
     }
 
     fn restore_for(&mut self, running: Vec<Running>) -> std::io::Result<usize> {
-        let back = self.snapshot.take_for_running(&running);
-        for (pid, role, device) in &back {
-            let _ = self.pc.set(*pid, eRender, erole(*role), device);
-        }
-        if !back.is_empty() {
+        let pc = &self.pc;
+        let n = self.snapshot.restore_with(&running, |pid, role, device| pc.set(pid, eRender, erole(role), device).is_ok());
+        if n > 0 {
             self.save()?;
         }
-        Ok(back.len())
+        Ok(n)
     }
 
     /// Puts saved pins back on running processes; the rest stay pending.
