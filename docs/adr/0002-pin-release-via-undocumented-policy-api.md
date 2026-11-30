@@ -5,3 +5,12 @@ Sonar pins apps (Discord to "Sonar - Chat", and over a thousand other entries) s
 ## Consequences
 - Sonar may re-pin newly launched apps while a Pin Release is active; this must be tested on the owner's PC, and if it happens LiteTray watches pins and pulls them back.
 - LiteTray never touches microphones; input routing belongs to Sonar.
+
+## Findings on the owner's PC (2026-11-30, read-only)
+- `Windows.Media.Internal.AudioPolicyConfig` with IID `ab3d4648-…` works on build 26300 (`crates/app/examples/pin_probe.rs`).
+- The 1,049 entries under `…\PolicyConfig\PropertyStore` are **not** App Pins. Each is Windows' volume memory for one (device, app) pair, keyed by the endpoint's KS topology path and the exe path, with an optional `{219ED5A0-…}` subkey holding volume, channel volumes and mute. There is one per Discord version per device it ever played on.
+- Real App Pins are visible only through `GetPersistedDefaultAudioEndpoint(pid, …)`. At the time of probing, Sonar had pinned just Brave, OBS and Telegram, all to "Sonar - Media". Discord was running with **no** App Pin, so it reaches Sonar Chat through its own device setting or the Communications Output.
+
+## Decision update
+- Pin Release does **not** call `ClearAllPersistedApplicationDefaultEndpoints`. That would also wipe the pins of apps that aren't running, which cannot be restored because the API needs a process ID.
+- Instead: (1) for each running process with a pin, save (exe path, role, device) to disk and set an empty pin; (2) while the release is active, do the same for every new audio session (this also covers Sonar re-pinning); (3) on the way back, re-pin running processes from the snapshot, and keep the rest as pending, re-pinned when that exe next opens an audio session.
