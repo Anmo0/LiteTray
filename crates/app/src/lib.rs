@@ -15,3 +15,6 @@ pub mod audio_thread;
 pub mod batteries;
 pub mod hid;
 pub mod layout_fix;
+pub mod capture;
+pub mod keeper;
+pub mod wallpaper;

@@ -32,3 +32,6 @@ This is also why it failed today: when the TranslucentTB process stopped, its he
 
 ## Recommendation
 Option B now. Option A only if the 14 MB matters enough to accept code inside Explorer and the upkeep that comes with it on Insider builds.
+
+## Decision (owner, 2026-12-01)
+Option B, without Wallpaper Engine (the owner turns it off on purpose). Instead LiteTray keeps the picture Wallpaper Engine showed as the Windows wallpaper. See TESTING.md "Keeper round".

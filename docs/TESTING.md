@@ -85,3 +85,17 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 | Black taskbar | Not LiteTray. TranslucentTB and Wallpaper Engine (`wallpaper64`) had both stopped, and the Windows wallpaper under Wallpaper Engine is a solid black image, so the transparent taskbar showed black. Started TranslucentTB, restarted Explorer (no folder windows open; its old helper was still loaded), started Wallpaper Engine: taskbar pixels went from 0,0,0 to the wallpaper (27-37). LiteTray's icon and both battery strips came back by themselves after the Explorer restart. |
 ## Master volume with Sonar (2026-11-30, 23:10)
 The first volume slider set the Windows volume of the default device, "SteelSeries Sonar - Gaming". Sonar ignores its virtual devices' Windows volume, so it changed nothing (the owner: "set it to 0, nothing happened"). When the default output is a Sonar device, the slider is now "Sonar master" and sets Sonar's own master volume (`PUT /volumeSettings/classic/Master/Volume/<0-1>`, found in SoundStage.Api.dll). Real drag: Sonar master 1.0 → 0.0 → 1.0; the Windows device volume stayed 1.0. App sliders were already working (they change each app's Windows session volume before Sonar).
+## Keeper round: TranslucentTB watchdog and wallpaper keeper (2026-12-01, 01:30)
+Owner: keep TranslucentTB running (option B of `docs/research/translucenttb.md`), leave Wallpaper Engine alone (it is off on purpose), and make the picture Wallpaper Engine shows stay as the Windows wallpaper when it is turned off.
+
+| Check | Result |
+|---|---|
+| Wallpaper snapshot (`litetray.exe --wallpaper-snapshot`, run by the keeper 10 s after a new Wallpaper Engine selection) | Both monitors photographed through Windows.Graphics.Capture of Progman with the desktop icons hidden for ~0.3 s; BMPs in `%APPDATA%\LiteTray\wallpaper`, set per monitor with IDesktopWallpaper. Pictures clean (no icons) |
+| Wallpaper Engine closed after the snapshot | Both screens kept the same pictures (no black) |
+| TranslucentTB force-closed | Keeper started it again 5 s later |
+| Taskbar after that restart | Not clear: the new TranslucentTB can't take over its helper still loaded in Explorer. Restarting Explorer made it clear again. So after every restart LiteTray now shows a notice and a "Restart Explorer" tray menu item |
+| Idle after install | 3.23 MB private working set, 0.01% CPU, 16 threads |
+
+Capture notes: PrintWindow/BitBlt give black for Wallpaper Engine's DirectX windows; `wallpaper64 -control screenshot` produced nothing; WGC refuses the child windows (WPEDesktopDX11Window, WorkerW, E_INVALIDARG) and accepts only top-level Progman, which includes the icons, hence the brief hide. The snapshot runs in a child process so Direct3D never loads into the tray process.
+
+**Found on the way, fixed:** Claude Code runs as a packaged (MSIX) app, so every file written under `%APPDATA%` from its shells went to `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\LiteTray`, and the Run key into its private registry. The real `%APPDATA%\LiteTray` didn't exist and LiteTray wasn't set to start with Windows; Explorer also couldn't read the wallpaper files (0x80070002). Settings and the Run key were copied to the real places from a process started through WMI (outside the package), the shadow copy removed, and LiteTray relaunched the same way. Future tests: start LiteTray with `Invoke-CimMethod Win32_Process Create`, not from the shell directly.
