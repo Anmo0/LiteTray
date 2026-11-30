@@ -15,7 +15,6 @@ pub struct Tracked {
 pub const DEVICES: &[Tracked] = &[
     Tracked { key: "viper", name: "Viper V3 Pro", ids: &[(0x1532, 0x00C1), (0x1532, 0x00C0)] },
     Tracked { key: "nova7", name: "Arctis Nova 7", ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
-    Tracked { key: "ds4", name: "DualShock 4", ids: &[(0x054C, 0x09CC), (0x054C, 0x05C4)] },
     Tracked { key: "dongle", name: "GAMING DONGLE headset", ids: &[(0x0124, 0x0C21)] },
 ];
 
@@ -87,24 +86,6 @@ fn nova7(ifaces: &[&Info]) -> Option<Reading> {
     None
 }
 
-fn ds4(ifaces: &[&Info]) -> Option<Reading> {
-    let iface = ifaces.iter().find(|i| i.usage_page == 0x01 && i.usage == 0x05)?;
-    let dev = Dev::open(&iface.path)?;
-    for attempt in 0..3 {
-        let r = dev.read(iface.input_len.max(64), Duration::from_millis(300))?;
-        if let Some(b) = ds4_battery(&r) {
-            return Some(b);
-        }
-        if attempt == 0 {
-            // Bluetooth starts in the basic report; reading feature 0x02 switches to full reports.
-            let mut f = vec![0u8; iface.feature_len.max(37)];
-            f[0] = 0x02;
-            let _ = dev.get_feature(&mut f);
-        }
-    }
-    None
-}
-
 pub fn read_all() -> Vec<Status> {
     let all = hid::list();
     DEVICES
@@ -117,7 +98,6 @@ pub fn read_all() -> Vec<Status> {
                 let r = match t.key {
                     "viper" => razer(&ifaces),
                     "nova7" => nova7(&ifaces),
-                    "ds4" => ds4(&ifaces),
                     _ => None,
                 };
                 match (r, t.key) {
