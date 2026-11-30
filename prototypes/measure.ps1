@@ -1,7 +1,7 @@
 # Starts an exe, lets it settle, then samples memory and CPU over a window.
 # PrivateWS = Task Manager's "Memory" column (PROCESS_MEMORY_COUNTERS_EX2.PrivateWorkingSetSize).
 param(
-    [Parameter(Mandatory)] [string] $Exe,
+    [string] $Exe = "",
     [string] $Arg = "",
     [int] $Settle = 10,
     [int] $Window = 30,

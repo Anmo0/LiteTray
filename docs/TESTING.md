@@ -17,3 +17,17 @@ These change the PC and need the owner's go-ahead:
 6. **Batteries**: Viper V3 Pro, Arctis Nova 7 (22A1). The GAMING DONGLE shows "connected".
 7. **Idle budget**: `prototypes\measure.ps1 -AttachPid <pid>` after 1 minute idle: under 15 MB private working set, ~0% CPU.
 8. **Start with Windows**: right-click menu → Start with Windows, then sign out and in.
+
+## Results on the owner's PC (2026-11-30, overnight while the owner slept)
+| Test | Result |
+|---|---|
+| Pin Release with `pin_test` | Pass. Pins saved before release, none left after, Sonar didn't re-pin running apps in 60 s, restore exact. |
+| Cycle hotkey in the app | Pass. Sonar → Voicemeeter → Sonar, pins back exactly; notice on the ZOWIE, no focus taken. |
+| Session watcher | Pass. A pinned app started during the release was released at once and saved. |
+| Pin restore bug | Found and fixed: entries for processes without an audio session were dropped; now they stay pending. |
+| First launch | Two crashes fixed (the notice window painted an empty string). Settings and the tray settings page open; Sonar and Voicemeeter setups pre-filled. |
+| Brightness | Pass on both monitors (ZOWIE DDC/CI works): Ctrl+Alt+Up 18/19 → 28/29, Down back to 18/19, notice on the ZOWIE. |
+| Keep Awake | Switch turns on and off (left off). Not checked with `powercfg /requests`, which needs admin. |
+| Batteries | Viper V3 Pro 100% charging (zero-access handle needed), Arctis Nova 7 (22A1) 58% (percent format), GAMING DONGLE "connected". |
+| Idle budget (release, after using the flyout) | 4.4 MB private working set, 0% CPU over 60 s, 10 threads. |
+| Start with Windows | HKCU Run entry set to the installed copy (`install.ps1` → `%LOCALAPPDATA%\Programs\LiteTray`). Not yet seen at a real sign-in. |
