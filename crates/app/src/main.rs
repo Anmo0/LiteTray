@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, layout_fix, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -73,9 +73,14 @@ struct App {
     battery_tx: Sender<batteries::Cmd>,
     /// Battery Icons in the tray, by device key.
     strip: taskbar::Strip,
+    sonar_tx: Sender<sonar::Cmd>,
+    /// Sonar's outputs and the current one; None while Sonar isn't reachable.
+    sonar: Option<sonar::State>,
     card: BatteryCard,
     card_hwnd: Option<HWND>,
     card_hidden_at: Instant,
+    /// Screen rectangle of the strip that opened the card.
+    card_anchor: Option<RECT>,
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
     low_armed: Vec<(&'static str, bool)>,
 }
@@ -219,6 +224,10 @@ impl App {
 
     fn apply(&mut self, i: usize, notify: bool) {
         if let Some(s) = self.settings.setups.get(i) {
+            // The Voicemeeter setup needs the Voicemeeter app running (owner, 2026-11-30).
+            if s.default_output.name.contains("Voicemeeter") || s.comms_output.name.contains("Voicemeeter") {
+                sys::ensure_voicemeeter();
+            }
             let _ = self.audio.send(audio_thread::Cmd::Apply { setup: s.clone(), notify });
         }
     }
@@ -389,8 +398,18 @@ impl App {
             set(ModelRc::new(VecModel::from(rows)));
         }
         let f = &self.flyout;
-        let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
-        sync(f.get_setups(), chips, |m| f.set_setups(m));
+        let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current, index: i as i32 }).collect();
+        f.set_setup_rows(chip_rows(chips));
+        let outs: Vec<SetupChip> = match &self.sonar {
+            Some(s) => s
+                .outputs
+                .iter()
+                .enumerate()
+                .map(|(i, d)| SetupChip { name: litetray_core::sonar::short_name(&d.name).into(), active: s.current.as_deref() == Some(d.id.as_str()), index: i as i32 })
+                .collect(),
+            None => Vec::new(),
+        };
+        f.set_sonar_rows(chip_rows(outs));
         let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
         let short = out.split(" (").next().unwrap_or(&out).to_string();
         f.set_output_name(short.into());
@@ -418,6 +437,7 @@ impl App {
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
+        let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
         self.reread_monitors();
         self.update_flyout();
         self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
@@ -616,7 +636,12 @@ impl App {
         self.strip.set(items);
     }
 
-    fn toggle_card(&mut self) {
+    /// Opens the battery card above the strip that was clicked (primary or ZOWIE taskbar).
+    fn toggle_card(&mut self, strip: HWND) {
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
+            self.card_anchor = Some(r);
+        }
         if self.card.window().is_visible() {
             let _ = self.card.hide();
             return;
@@ -646,14 +671,15 @@ impl App {
         post(|a| a.place_card());
     }
 
-    /// Above the battery strip, right edges aligned, inside the work area.
+    /// Above the battery strip, left edges aligned (the strip sits at the taskbar's far left),
+    /// inside the work area of that taskbar's monitor.
     fn place_card(&mut self) {
         let size = self.card.window().size();
-        let anchor = self.strip.rect().or_else(|| self.tray.rect()).unwrap_or_default();
+        let anchor = self.card_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
         let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
         let gap = 12;
         let (w, h) = (size.width as i32, size.height as i32);
-        let x = (anchor.right - w).clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let x = anchor.left.clamp(work.left + gap, (work.right - w - gap).max(work.left));
         let y = (work.bottom - h - gap).max(work.top);
         self.card.window().set_position(slint::PhysicalPosition::new(x, y));
         if let Some(hwnd) = self.card_hwnd {
@@ -662,6 +688,28 @@ impl App {
             }
         }
     }
+    fn on_sonar(&mut self, s: Option<sonar::State>) {
+        paths::log(&format!("sonar {s:?}"));
+        let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
+        self.sonar = s;
+        self.update_flyout();
+        // The Sonar row arrives after the flyout opened: once it has grown, move it back up
+        // so it doesn't run past the taskbar.
+        if rows_changed && self.flyout.window().is_visible() {
+            slint::Timer::single_shot(Duration::from_millis(40), || with_app(|a| a.place_flyout()));
+        }
+    }
+
+    /// Sends all of Sonar's output channels to one device (the mic stays where it is).
+    fn set_sonar_output(&mut self, i: usize) {
+        let Some(s) = self.sonar.as_mut() else { return };
+        let Some(d) = s.outputs.get(i).cloned() else { return };
+        s.current = Some(d.id.clone());
+        let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
+        self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)));
+        self.update_flyout();
+    }
+
     fn set_keep_awake(&mut self, on: bool) {
         paths::log(&format!("keep awake {on}"));
         self.keep_awake = on;
@@ -673,6 +721,7 @@ impl App {
     fn exit(&mut self) {
         let _ = self.audio.send(audio_thread::Cmd::Quit);
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
+        let _ = self.sonar_tx.send(sonar::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
         let _ = slint::quit_event_loop();
@@ -753,7 +802,8 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_STRIP_CLICK => {
-            with_app(|a| a.toggle_card());
+            let strip = HWND(wp.0 as _);
+            with_app(move |a| a.toggle_card(strip));
             LRESULT(0)
         }
         WM_HOTKEY => {
@@ -802,6 +852,7 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 fn wire_flyout(f: &Flyout) {
     f.on_setup_clicked(|i| with_app(move |a| a.apply(i as usize, true)));
+    f.on_sonar_output_clicked(|i| with_app(move |a| a.set_sonar_output(i as usize)));
     f.on_master_moved(|v| with_app(move |a| {
         a.snap.master = v;
         let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
@@ -943,6 +994,27 @@ fn main() {
     };
     let settings = std::fs::read_to_string(paths::settings_file()).map(|t| Settings::from_text(&t)).unwrap_or_default();
 
+    // The flyout and the battery card must never get a taskbar button. Winit re-applies its own
+    // styles on every show (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at
+    // creation instead: Windows never gives owned windows a taskbar button. They are the first
+    // two Slint windows created (flyout here, card in App below); Settings stays a normal window.
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CREATED: AtomicUsize = AtomicUsize::new(0);
+        let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayOwner"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap_or_default();
+        let owner = owner.0 as isize;
+        let _ = slint::BackendSelector::new()
+            .with_winit_window_attributes_hook(move |a| {
+                use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+                if CREATED.fetch_add(1, Ordering::Relaxed) < 2 {
+                    a.with_owner_window(owner)
+                } else {
+                    a
+                }
+            })
+            .select();
+    }
+
     let flyout = Flyout::new().expect("flyout");
     wire_flyout(&flyout);
 
@@ -985,9 +1057,12 @@ fn main() {
         batteries: Vec::new(),
         battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
+        sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
+        sonar: None,
         card: BatteryCard::new().expect("battery card"),
         card_hwnd: None,
         card_hidden_at: Instant::now() - Duration::from_secs(1),
+        card_anchor: None,
         low_armed: Vec::new(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
@@ -1041,4 +1116,42 @@ fn battery_tint(percent: u32, charging: bool) -> u32 {
     } else {
         0xFFFFFF
     }
+}
+/// Wraps chips into lines that fit the flyout (380 px wide, 16 px padding each side), so no
+/// chip runs into the window edge where it can't be clicked. Widths are measured with the
+/// chip's font (Segoe UI 13 px) plus its 12 px padding each side and 1 px border.
+fn chip_rows(chips: Vec<SetupChip>) -> ModelRc<ChipRow> {
+    const AVAILABLE: i32 = 380 - 2 * 16;
+    const SPACING: i32 = 6;
+    let width = |text: &str| -> i32 {
+        unsafe {
+            use windows::Win32::Graphics::Gdi::*;
+            let dc = CreateCompatibleDC(None);
+            let font = CreateFontW(-13, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, 0, w!("Segoe UI"));
+            let old = SelectObject(dc, font.into());
+            let w: Vec<u16> = text.encode_utf16().collect();
+            let mut sz = windows::Win32::Foundation::SIZE::default();
+            let _ = GetTextExtentPoint32W(dc, &w, &mut sz);
+            SelectObject(dc, old);
+            let _ = DeleteObject(font.into());
+            let _ = DeleteDC(dc);
+            sz.cx + 2 * 12 + 2 + 4 // text, padding, border, a little slack
+        }
+    };
+    let mut rows: Vec<Vec<SetupChip>> = Vec::new();
+    let mut used = 0;
+    for c in chips {
+        let w = width(c.name.as_str());
+        match rows.last_mut() {
+            Some(row) if used + SPACING + w <= AVAILABLE => {
+                used += SPACING + w;
+                row.push(c);
+            }
+            _ => {
+                used = w;
+                rows.push(vec![c]);
+            }
+        }
+    }
+    ModelRc::new(VecModel::from(rows.into_iter().map(|r| ChipRow { chips: ModelRc::new(VecModel::from(r)) }).collect::<Vec<_>>()))
 }

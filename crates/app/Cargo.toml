@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 litetray-core = { path = "../core" }
-slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"
 
 [dev-dependencies]
@@ -19,6 +19,7 @@ embed-resource = "3"
 version = "0.61"
 features = [
   "Win32_Foundation",
+  "Win32_Networking_WinHttp",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   "Win32_System_Variant",

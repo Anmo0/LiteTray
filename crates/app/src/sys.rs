@@ -63,3 +63,132 @@ pub fn single_instance() -> Option<HANDLE> {
         }
     }
 }
+
+/// Starts Voicemeeter minimised in the background if it isn't running (the Voicemeeter Sound
+/// Setup needs it). Picks the edition whose settings file the owner has (Potato, Banana, or the
+/// standard one) and the folder from its uninstall entry. Runs on its own thread.
+pub fn ensure_voicemeeter() {
+    std::thread::spawn(|| {
+        if voicemeeter_running() {
+            return;
+        }
+        let dir = voicemeeter_dir();
+        let appdata = std::env::var("APPDATA").unwrap_or_default();
+        let has = |f: &str| std::path::Path::new(&appdata).join(f).exists();
+        let exe = if has("VoiceMeeterPotatoDefault.xml") {
+            "voicemeeter8x64.exe"
+        } else if has("VoiceMeeterBananaDefault.xml") {
+            "voicemeeterpro_x64.exe"
+        } else {
+            "voicemeeter_x64.exe"
+        };
+        let path = std::path::Path::new(&dir).join(exe);
+        if !path.exists() {
+            crate::paths::log(&format!("voicemeeter: {} not found", path.display()));
+            return;
+        }
+        crate::paths::log(&format!("voicemeeter: starting {}", path.display()));
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            let before = GetForegroundWindow();
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), PCWSTR::null(), &HSTRING::from(dir.as_str()), SW_SHOWMINNOACTIVE);
+            // Voicemeeter ignores the minimised start and shows its mixer in front; once its
+            // window appears, minimise it (its own tray option then hides it) and hand focus
+            // back to whatever the owner was using.
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Some(h) = voicemeeter_window() {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+                    if !before.is_invalid() {
+                        let _ = SetForegroundWindow(before);
+                    }
+                    break;
+                }
+            }
+        }
+    });
+}
+
+/// Voicemeeter's visible main window, if it has one yet.
+fn voicemeeter_window() -> Option<windows::Win32::Foundation::HWND> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let pids = voicemeeter_pids();
+    if pids.is_empty() {
+        return None;
+    }
+    struct Find {
+        pids: Vec<u32>,
+        hit: Option<HWND>,
+    }
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        let f = &mut *(lp.0 as *mut Find);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        // The mixer itself, not its startup "About" licence window (a #32770 dialog).
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(h, &mut cls) as usize;
+        let is_mixer = String::from_utf16_lossy(&cls[..n]).contains("Voicemeeter0MainWindow");
+        if f.pids.contains(&pid) && IsWindowVisible(h).as_bool() && is_mixer {
+            f.hit = Some(h);
+            return false.into();
+        }
+        true.into()
+    }
+    let mut f = Find { pids, hit: None };
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut f as *mut Find as isize));
+    }
+    f.hit
+}
+
+fn voicemeeter_running() -> bool {
+    !voicemeeter_pids().is_empty()
+}
+
+/// Process ids of any running Voicemeeter edition.
+fn voicemeeter_pids() -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut e).is_ok();
+        while ok {
+            let n = String::from_utf16_lossy(&e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len())]).to_lowercase();
+            if ["voicemeeter.exe", "voicemeeter_x64.exe", "voicemeeterpro.exe", "voicemeeterpro_x64.exe", "voicemeeter8.exe", "voicemeeter8x64.exe"].contains(&n.as_str()) {
+                out.push(e.th32ProcessID);
+            }
+            ok = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(snap);
+    }
+    out
+}
+
+/// Voicemeeter's folder, from its uninstall entry (the setup exe sits in the install folder).
+fn voicemeeter_dir() -> String {
+    let fallback = r"C:\Program Files (x86)\VB\Voicemeeter".to_string();
+    let mut buf = [0u16; 520];
+    let mut len = (buf.len() * 2) as u32;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\VB:Voicemeeter {17359A74-1236-5467}"),
+            w!("UninstallString"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as _),
+            Some(&mut len),
+        )
+    }
+    .is_ok();
+    if !ok {
+        return fallback;
+    }
+    let s = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]);
+    std::path::Path::new(s.trim_matches('"')).parent().map(|p| p.display().to_string()).unwrap_or(fallback)
+}

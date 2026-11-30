@@ -10,4 +10,7 @@ Apps play into Sonar's virtual devices (Gaming, Chat, Media, Aux). Sonar mixes t
 - **Windows output** (change the default device to the ASUS speaker): bypasses Sonar for apps that follow the default, but apps pinned to Sonar's devices (Discord on Sonar Chat, Brave/OBS/Telegram on Media) keep going through Sonar to whatever Sonar outputs, so it is only half a switch unless pins are released too (the Voicemeeter setup does that). A running game often keeps its old device until restarted. EQ is lost.
 
 ## Verdict
-Sonar is the right place to switch. The fast version would be LiteTray calling Sonar's local API from a hotkey or the flyout (the community `steelseries-sonar-py` library sets a channel's output with `PUT /classicRedirections/<channel>/deviceId/<id>`). Not built; it needs the owner's go-ahead and a real routing test.
+Sonar is the right place to switch, and LiteTray now does it from the flyout (built 2026-11-30 at the owner's request).
+
+## The switch route
+Found in Sonar's `SoundStage.Api.dll` (route template `{id}/deviceId/{deviceId}` on the classic redirections controller): `PUT /classicRedirections/<channel>/deviceId/<device id, braces percent-encoded>` answers 200; POST and PATCH answer 405. Tested on the owner's PC: game, chat, media and aux all moved to the ASUS speaker and back to the Arctis Nova 7; the mic channel stayed put.

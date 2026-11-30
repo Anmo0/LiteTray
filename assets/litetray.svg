@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 <defs>
- <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22345C"/><stop offset="1" stop-color="#0E1424"/></linearGradient>
- <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD36B"/><stop offset="1" stop-color="#FF9F3A"/></linearGradient>
- <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#36E2C4"/><stop offset="1" stop-color="#8CF36A"/></linearGradient>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A3358"/><stop offset="1" stop-color="#1A1F38"/></linearGradient>
+ <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#F79AB0"/><stop offset="1" stop-color="#FFC48A"/></linearGradient>
+ <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFE7C8"/><stop offset="1" stop-color="#FFC48A"/></radialGradient>
 </defs>
-<rect x="12" y="12" width="232" height="232" rx="58" fill="url(#bg)"/>
-<rect x="12.5" y="12.5" width="231" height="231" rx="57.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
-<line x1="59.52" y1="149.75" x2="32.89" y2="141.10" stroke="#FFC861" stroke-width="16" stroke-linecap="round"/><line x1="85.68" y1="113.75" x2="69.22" y2="91.10" stroke="#FFC861" stroke-width="16" stroke-linecap="round"/><line x1="128.00" y1="100.00" x2="128.00" y2="72.00" stroke="#FFC861" stroke-width="16" stroke-linecap="round"/><line x1="170.32" y1="113.75" x2="186.78" y2="91.10" stroke="#FFC861" stroke-width="16" stroke-linecap="round"/><line x1="196.48" y1="149.75" x2="223.11" y2="141.10" stroke="#FFC861" stroke-width="16" stroke-linecap="round"/><path d="M 74.00 172 A 54 54 0 0 1 182.00 172 Z" fill="url(#sun)"/><rect x="44" y="178" width="168" height="22" rx="11" fill="url(#bar)"/></svg>
+<rect x="12" y="12" width="232" height="232" rx="64" fill="url(#bg)"/>
+<rect x="12.5" y="12.5" width="231" height="231" rx="63.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+<circle cx="128" cy="128" r="70" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="24"/><path d="M 78.50 177.50 A 70 70 0 1 1 177.50 177.50" fill="none" stroke="url(#arc)" stroke-width="24" stroke-linecap="round"/><circle cx="128" cy="128" r="28" fill="url(#glow)"/></svg>
