@@ -63,7 +63,7 @@ struct App {
     settings_win: Option<SettingsWindow>,
     status: String,
     hotkey_status: String,
-    fix_tx: Sender<layout_fix::Cmd>,
+    fix_tx: layout_fix::FixSender,
     /// A full-screen app is in front, so the layout fix hotkeys are released.
     fix_suspended: bool,
     fix_status: String,

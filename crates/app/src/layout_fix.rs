@@ -100,6 +100,27 @@ fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize) {
     }
 }
 
+/// Sleeps while still answering messages sent to the clipboard window (see `spawn`).
+fn pump_sleep(d: Duration) {
+    let end = Instant::now() + d;
+    loop {
+        let mut msg = MSG::default();
+        unsafe {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                // Thread messages (command wake-ups) need no dispatch: the loop drains the channel.
+                if !msg.hwnd.is_invalid() {
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+        let now = Instant::now();
+        if now >= end {
+            return;
+        }
+        std::thread::sleep((end - now).min(Duration::from_millis(5)));
+    }
+}
+
 fn modifiers_down() -> bool {
     [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
@@ -111,7 +132,7 @@ fn wait_for_release() -> bool {
         if start.elapsed() > Duration::from_millis(1500) {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        pump_sleep(Duration::from_millis(10));
     }
     true
 }
@@ -123,17 +144,22 @@ fn open_clipboard(owner: HWND) -> bool {
         if unsafe { OpenClipboard(Some(owner)) }.is_ok() {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(15));
+        pump_sleep(Duration::from_millis(15));
     }
     false
 }
 
 /// Every memory-based clipboard format (GDI handle formats are left out; CF_DIB covers images).
-fn save_clipboard(owner: HWND) -> Vec<(u32, Vec<u8>)> {
+/// None when the clipboard can't be opened: the fix then stops before changing anything,
+/// since restoring an empty save would wipe the owner's clipboard.
+fn save_clipboard(owner: HWND) -> Option<Vec<(u32, Vec<u8>)>> {
     let mut out = Vec::new();
     if !open_clipboard(owner) {
-        return out;
+        return None;
     }
+    // OLE's own bookkeeping points at the app that copied; put back raw it would point at a
+    // data object that no longer owns the clipboard. Plain formats carry the actual content.
+    let ole = unsafe { [RegisterClipboardFormatW(w!("Ole Private Data")), RegisterClipboardFormatW(w!("DataObject"))] };
     unsafe {
         let mut f = 0;
         loop {
@@ -142,7 +168,7 @@ fn save_clipboard(owner: HWND) -> Vec<(u32, Vec<u8>)> {
                 break;
             }
             // CF_BITMAP, CF_METAFILEPICT, CF_PALETTE, CF_ENHMETAFILE, CF_OWNERDISPLAY hold handles.
-            if matches!(f, 2 | 3 | 9 | 14 | 0x80) {
+            if matches!(f, 2 | 3 | 9 | 14 | 0x80) || ole.contains(&f) {
                 continue;
             }
             if let Ok(h) = GetClipboardData(f) {
@@ -157,7 +183,7 @@ fn save_clipboard(owner: HWND) -> Vec<(u32, Vec<u8>)> {
         }
         let _ = CloseClipboard();
     }
-    out
+    Some(out)
 }
 
 unsafe fn put(format: u32, bytes: &[u8]) {
@@ -261,10 +287,10 @@ fn copy_selection(owner: HWND) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(400) {
         if unsafe { GetClipboardSequenceNumber() } != seq {
-            std::thread::sleep(Duration::from_millis(20));
+            pump_sleep(Duration::from_millis(20));
             return get_text(owner).filter(|t| !t.is_empty());
         }
-        std::thread::sleep(Duration::from_millis(10));
+        pump_sleep(Duration::from_millis(10));
     }
     None
 }
@@ -273,7 +299,7 @@ fn paste(owner: HWND, text: &str) {
     if set_text(owner, text) {
         combo(&[VK_CONTROL], VIRTUAL_KEY(b'V' as u16), 1);
         // The target app reads the clipboard asynchronously; give it time before restoring.
-        std::thread::sleep(Duration::from_millis(350));
+        pump_sleep(Duration::from_millis(350));
     }
 }
 
@@ -326,7 +352,7 @@ impl Worker {
         if fg.is_invalid() || is_terminal(fg) {
             return Outcome::Skipped("terminal");
         }
-        let saved = save_clipboard(self.owner);
+        let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
         // Only selected text is converted (the owner selects first, then presses the shortcut).
         let Some(text) = copy_selection(self.owner).filter(|_| !line_copy(self.owner)) else {
             restore_clipboard(self.owner, &saved);
@@ -368,9 +394,12 @@ impl Worker {
         if last.window != fg {
             return Outcome::Skipped("other window");
         }
-        let saved = save_clipboard(self.owner);
+        let Some(saved) = save_clipboard(self.owner) else {
+            self.last = Some(last);
+            return Outcome::Skipped("clipboard busy");
+        };
         combo(&[VK_SHIFT], VK_LEFT, last.converted_chars);
-        std::thread::sleep(Duration::from_millis(30));
+        pump_sleep(Duration::from_millis(30));
         paste(self.owner, &last.original);
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, last.back_to);
@@ -378,28 +407,68 @@ impl Worker {
     }
 }
 
+/// Sends commands to the worker and wakes its message loop.
+pub struct FixSender {
+    tx: Sender<Cmd>,
+    thread: u32,
+}
+
+impl FixSender {
+    pub fn send(&self, cmd: Cmd) -> Result<(), ()> {
+        self.tx.send(cmd).map_err(|_| ())?;
+        unsafe { PostThreadMessageW(self.thread, WM_APP, WPARAM(0), LPARAM(0)) }.map_err(|_| ())
+    }
+}
+
 /// Starts the worker. `done` gets each outcome (for logging or a notice).
-pub fn spawn(done: impl Fn(Outcome) + Send + 'static) -> Sender<Cmd> {
+///
+/// The worker's window owns the clipboard after every conversion, so its thread must keep
+/// processing messages: another app's EmptyClipboard (its next Ctrl+C) sends the owner
+/// WM_DESTROYCLIPBOARD and waits for it. The thread blocks in GetMessage, not on the channel.
+pub fn spawn(done: impl Fn(Outcome) + Send + 'static) -> FixSender {
     let (tx, rx) = channel::<Cmd>();
+    let (id_tx, id_rx) = std::sync::mpsc::sync_channel::<u32>(1);
     std::thread::Builder::new()
         .name("layout-fix".into())
         .spawn(move || {
+            let mut msg = MSG::default();
+            // Creates this thread's message queue before the id is handed out.
+            unsafe {
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            }
+            let _ = id_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
             let owner = unsafe {
                 CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayClipboard"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
             }
             .unwrap_or_default();
-            let (Some(en), Some(ar)) = (load_layout(w!("00000409")), load_layout(w!("00000401"))) else { return };
-            let mut wk = Worker { owner, en: keymap(en), ar: keymap(ar), last: None };
-            while let Ok(cmd) = rx.recv() {
-                let o = match cmd {
-                    Cmd::Fix(m) => wk.fix(m),
-                    Cmd::Undo => wk.undo(),
-                };
-                done(o);
+            let maps = match (load_layout(w!("00000409")), load_layout(w!("00000401"))) {
+                (Some(en), Some(ar)) => Some((keymap(en), keymap(ar))),
+                _ => None,
+            };
+            let mut wk = maps.map(|(en, ar)| Worker { owner, en, ar, last: None });
+            loop {
+                while let Ok(cmd) = rx.try_recv() {
+                    if let Some(wk) = wk.as_mut() {
+                        done(match cmd {
+                            Cmd::Fix(m) => wk.fix(m),
+                            Cmd::Undo => wk.undo(),
+                        });
+                    }
+                }
+                // Blocks until a command's wake-up message or a message for the clipboard window.
+                if !unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                    break;
+                }
+                if !msg.hwnd.is_invalid() {
+                    unsafe {
+                        DispatchMessageW(&msg);
+                    }
+                }
             }
         })
         .expect("layout fix thread");
-    tx
+    let thread = id_rx.recv().unwrap_or(0);
+    FixSender { tx, thread }
 }
 
 /// A full-screen app (a game) is in front: the fix hotkeys are released so Ctrl+K and
