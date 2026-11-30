@@ -3,7 +3,7 @@ import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckB
 export struct SetupChip { name: string, active: bool }
 export struct AppRow { pid: int, name: string, volume: float }
 export struct MonitorRow { name: string, level: int }
-export struct BatteryRow { name: string, text: string }
+export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color }
 
 component Section inherits Text {
     font-size: 12px;
@@ -46,12 +46,15 @@ component SliderRow inherits HorizontalLayout {
         overflow: elide;
         font-size: 13px;
     }
-    Slider {
+    s := Slider {
         minimum: 0;
         maximum: 100;
         value: root.value;
         changed(v) => { root.moved(v); }
     }
+    // Dragging assigns the slider's own value, which drops the binding above; this keeps it
+    // following updates from outside (the linked monitor, a hotkey, a fresh read).
+    changed value => { s.value = root.value; }
     Text {
         text: root.suffix;
         width: 34px;
@@ -59,6 +62,56 @@ component SliderRow inherits HorizontalLayout {
         vertical-alignment: center;
         font-size: 12px;
         color: Palette.foreground.with-alpha(0.7);
+    }
+}
+
+// One device in the battery card and the flyout (after the Windows 11 Battery Status card):
+// device glyph, name, big percentage with a battery glyph, status underneath.
+// Radius 6px: the window rounds at 8px and tiles sit 12px in, past half of 8, so they keep
+// a small radius of their own rather than going square (concentric rule, large-gap case).
+component BatteryTile inherits Rectangle {
+    in property <BatteryRow> info;
+    height: 58px;
+    border-radius: 6px;
+    background: Palette.control-background;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text { text: root.info.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; vertical-alignment: center; color: Palette.foreground.with-alpha(0.85); }
+        Text { text: root.info.name; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+                Text { text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                if root.info.battery != "": Text { text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
+            }
+            Text { text: root.info.status; font-size: 11px; horizontal-alignment: right; color: Palette.foreground.with-alpha(0.6); }
+        }
+    }
+}
+
+export component BatteryCard inherits Window {
+    title: "LiteTray Batteries";
+    no-frame: true;
+    always-on-top: true;
+    width: 340px;
+    background: Palette.background;
+    in property <[BatteryRow]> batteries;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            padding-left: 2px;
+            padding-bottom: 4px;
+            Text { text: "\u{E83F}"; font-family: "Segoe Fluent Icons"; font-size: 16px; color: #6ccb5f; vertical-alignment: center; }
+            Text { text: "Battery Status"; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        }
+        for b in root.batteries: BatteryTile { info: b; }
     }
 }
 
@@ -146,10 +199,7 @@ export component Flyout inherits Window {
             }
             if root.batteries.length > 0: Rectangle { height: 1px; background: Palette.border; }
             if root.batteries.length > 0: Section { text: "BATTERIES"; }
-            for b in root.batteries: HorizontalLayout {
-                Text { text: b.name; font-size: 13px; }
-                Text { text: b.text; horizontal-alignment: right; font-size: 13px; }
-            }
+            for b in root.batteries: BatteryTile { info: b; }
         }
     }
 }
@@ -270,7 +320,7 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            if root.batteries.length > 0: Section { text: "BATTERY ICONS IN THE TRAY"; }
+            if root.batteries.length > 0: Section { text: "BATTERIES ON THE TASKBAR"; }
             for b[i] in root.batteries: CheckBox {
                 text: b.name;
                 checked: b.in-tray;

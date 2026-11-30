@@ -53,3 +53,11 @@ Not tested: the VS Code / Visual Studio whole-line-copy guard (neither is instal
 | Idle after all of it | 2.7 MB private working set, 0% CPU over 60 s, 11 threads. Default output still Sonar Gaming, communications Sonar Chat. |
 
 **Bug found and fixed.** After a conversion LiteTray's clipboard window owned the clipboard, but its thread waited on a channel and never processed messages. The next app to copy (its EmptyClipboard sends the owner WM_DESTROYCLIPBOARD and waits) stalled; LiteTray's own next Ctrl+C then timed out, so every second press reported "nothing selected" and the clipboard ended empty. Now the worker blocks in GetMessage (commands wake it with a thread message) and every wait pumps messages. A plain Ctrl+C right after a conversion now lands in ~108 ms (before: stuck). Two more guards: if the clipboard can't be opened at the start, the fix stops ("clipboard busy") instead of later emptying it, and OLE's private bookkeeping formats (`Ole Private Data`, `DataObject`) are no longer put back raw.
+
+## Owner feedback round (2026-11-30, 21:00-21:30)
+| Change | Check |
+|---|---|
+| Brightness slider with Link | Bug: every refresh replaced the slider rows, so a dragged slider was rebuilt mid-drag (Link refreshed on every step, so it moved 1% at a time). Rows now update in place, and a slider keeps following its value after a drag. Real mouse drags: Link on 30→70→30 on both screens in one drag each; Link off ZOWIE 30→70 alone, then ASUS 30→60 alone, then both back to 30. 7/7 pass, read back over DDC. |
+| Notices on the ASUS | Brightness notice shown at 1120,1240 (bottom centre of the ASUS). |
+| Battery strip in the taskbar | Layered child of `Shell_TrayWnd` on its own thread, placed left of `TrayNotifyWnd`: mouse 100% (green, charging), headset 58%. A click opens the Battery Status card above it. Idle afterwards: 2.9 MB private working set, 0% CPU over 60 s, 11 threads. |
+| Not checked | The strip after an Explorer restart (the 2 s timer should recreate it), a light taskbar (text is white), and a taskbar on the ZOWIE. |

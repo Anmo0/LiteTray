@@ -30,7 +30,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             cycle_hotkey: "Ctrl+Alt+S".into(),
-            notice_monitor: "BNQ7F32".into(),
+            notice_monitor: "AUS27EF".into(),
             brightness_link: false,
             first_run_done: false,
             last_setup: None,
