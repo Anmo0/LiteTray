@@ -26,3 +26,17 @@ Yes, inside the budget. The whole feature is a hotkey, the clipboard, SendInput 
 - **The owner's layouts**: en-US (0409) and Arabic (101) (0401). A table for exactly these two covers this PC; `ToUnicodeEx`, as radd does, would cover any layout.
 - **Ctrl+Shift+Z** (radd's undo) is also global, so it takes redo away from editors that use it, just as Ctrl+K is taken from every app.
 - **Not seen running**: the copy → convert → paste → clipboard-restore flow is inferred from imports and settings, not watched. Also unknown: how "smart" picks the direction, what `mixedText` does exactly, whether non-text clipboard content survives, and what `excludedApps`, `gamingMode` and `profiles` do in practice.
+
+## Watched running (2026-11-30, in a plain test text box)
+| Case | radd |
+|---|---|
+| English keys `hgsghl ugd;l`, selected, Ctrl+K | `السلام عليكم`; layout switches to Arabic (0401) |
+| Arabic keys `hello world`, selected, Ctrl+K | `hello world`; layout switches to English (0409) |
+| `Hello, World?`, Ctrl+Alt+A | `أثممخو ًخقمي؟` (Shift layer and `؟` correct) |
+| `bhfs` (the `b` key = لا) | `لاابس` |
+| Arabic Shift keys (لإ لأ لآ إ أ) back to English | `TGBYH` |
+| Undo Ctrl+Shift+Z | restores the original text, but leaves the layout on Arabic |
+| **Nothing selected** (`autoSelect: line`) | did nothing |
+| **Mixed** (`hgsghl` + Arabic-layout `hello`) | did nothing |
+| **Clipboard** | left holding the converted text; what was there before is lost |
+| Shortcut sent by `SendInput` | works (it's a RegisterHotKey) |
