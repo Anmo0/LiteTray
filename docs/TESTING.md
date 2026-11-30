@@ -114,9 +114,3 @@ Owner: give Discord two sliders, one for the call and one for its app sounds (mu
 |---|---|
 | "Discord call" to 0.5 | Only pid 52504 (voice engine, Sonar Chat) 0.50; sounds stayed 1.00; restored |
 | "Discord sounds" to 0.5 | Only pid 25948 (both its sessions) 0.50; call stayed 1.00; restored |
-## Wallpaper snapshot timing (2026-12-01, 02:10)
-Owner: started Wallpaper Engine and no snapshot came (the selection hadn't changed, which used to mean "already done"), and 20 s is too long. Now a snapshot is taken each time Wallpaper Engine starts and each time its config.json changes, 5 s after it settles; Wallpaper Engine is spotted every 2 s by its `WPETrayWindow` (the full process list stays at 10 s for TranslucentTB).
-
-| Check | Result |
-|---|---|
-| Start Wallpaper Engine with LiteTray running | New pictures on both monitors 9 s after launch (includes Wallpaper Engine's own load), complete and without icons |
