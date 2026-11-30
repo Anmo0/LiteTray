@@ -1,0 +1,253 @@
+//! Settings file: a small INI-style text file in the user profile.
+//! `[setup NAME]` sections, in file order, are the Output Cycle.
+
+use crate::brightness::Calibration;
+use crate::setup::{DeviceRef, PinPolicy, SoundSetup};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub cycle_hotkey: String,
+    /// EDID ID of the monitor that shows on-screen notices (the ZOWIE).
+    pub notice_monitor: String,
+    pub brightness_link: bool,
+    pub first_run_done: bool,
+    /// Name of the last applied setup.
+    pub last_setup: Option<String>,
+    /// A Pin Release is active (pins saved to the snapshot file and released).
+    pub pins_released: bool,
+    pub setups: Vec<SoundSetup>,
+    /// (monitor EDID ID, calibration).
+    pub monitors: Vec<(String, Calibration)>,
+    /// Tracked Device keys that get their own Battery Icon in the tray.
+    pub tray_batteries: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            cycle_hotkey: "Ctrl+Alt+S".into(),
+            notice_monitor: "BNQ7F32".into(),
+            brightness_link: false,
+            first_run_done: false,
+            last_setup: None,
+            pins_released: false,
+            setups: Vec::new(),
+            monitors: Vec::new(),
+            tray_batteries: Vec::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn calibration(&self, edid: &str) -> Calibration {
+        self.monitors.iter().find(|(k, _)| k == edid).map(|(_, c)| *c).unwrap_or_default()
+    }
+
+    pub fn set_calibration(&mut self, edid: &str, c: Calibration) {
+        match self.monitors.iter_mut().find(|(k, _)| k == edid) {
+            Some(slot) => slot.1 = c,
+            None => self.monitors.push((edid.to_string(), c)),
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut o = String::from("[general]\n");
+        o += &format!("cycle_hotkey = {}\n", self.cycle_hotkey);
+        o += &format!("notice_monitor = {}\n", self.notice_monitor);
+        o += &format!("brightness_link = {}\n", self.brightness_link);
+        o += &format!("first_run_done = {}\n", self.first_run_done);
+        if let Some(l) = &self.last_setup {
+            o += &format!("last_setup = {l}\n");
+        }
+        o += &format!("pins_released = {}\n", self.pins_released);
+        o += &format!("tray_batteries = {}\n", self.tray_batteries.join(","));
+        for s in &self.setups {
+            o += &format!("\n[setup {}]\n", s.name);
+            o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
+            o += &format!("comms_id = {}\ncomms_name = {}\n", s.comms_output.id, s.comms_output.name);
+            o += &format!("pins = {}\n", if s.pins == PinPolicy::Release { "release" } else { "keep" });
+        }
+        for (k, c) in &self.monitors {
+            o += &format!("\n[monitor {k}]\nmin = {}\nmax = {}\n", c.min, c.max);
+        }
+        o
+    }
+
+    /// Unknown keys and sections are ignored; missing values keep their defaults.
+    pub fn from_text(text: &str) -> Self {
+        enum Sec {
+            None,
+            General,
+            Setup(String, [Option<String>; 5]),
+            Monitor(String, Calibration),
+        }
+        fn flush(sec: Sec, s: &mut Settings) {
+            match sec {
+                Sec::Setup(name, [Some(did), dn, Some(cid), cn, pins]) => s.setups.push(SoundSetup {
+                    name,
+                    default_output: DeviceRef { id: did, name: dn.unwrap_or_default() },
+                    comms_output: DeviceRef { id: cid, name: cn.unwrap_or_default() },
+                    pins: if pins.as_deref() == Some("release") { PinPolicy::Release } else { PinPolicy::Keep },
+                }),
+                Sec::Monitor(k, c) => s.monitors.push((k, c)),
+                _ => {}
+            }
+        }
+        let mut s = Settings::default();
+        let mut sec = Sec::None;
+        for line in text.lines().map(str::trim) {
+            if let Some(h) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                flush(std::mem::replace(&mut sec, Sec::None), &mut s);
+                sec = if h == "general" {
+                    Sec::General
+                } else if let Some(n) = h.strip_prefix("setup ").map(str::trim).filter(|n| !n.is_empty()) {
+                    Sec::Setup(n.to_string(), Default::default())
+                } else if let Some(n) = h.strip_prefix("monitor ").map(str::trim).filter(|n| !n.is_empty()) {
+                    Sec::Monitor(n.to_string(), Calibration::default())
+                } else {
+                    Sec::None
+                };
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let (k, v) = (k.trim(), v.trim().to_string());
+            match &mut sec {
+                Sec::General => match k {
+                    "cycle_hotkey" if !v.is_empty() => s.cycle_hotkey = v,
+                    "notice_monitor" if !v.is_empty() => s.notice_monitor = v,
+                    "brightness_link" => s.brightness_link = v == "true",
+                    "first_run_done" => s.first_run_done = v == "true",
+                    "last_setup" if !v.is_empty() => s.last_setup = Some(v),
+                    "pins_released" => s.pins_released = v == "true",
+                    "tray_batteries" => {
+                        s.tray_batteries = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+                    }
+                    _ => {}
+                },
+                Sec::Setup(_, f) => {
+                    let i = match k {
+                        "default_id" => 0,
+                        "default_name" => 1,
+                        "comms_id" => 2,
+                        "comms_name" => 3,
+                        "pins" => 4,
+                        _ => continue,
+                    };
+                    if !v.is_empty() {
+                        f[i] = Some(v);
+                    }
+                }
+                Sec::Monitor(_, c) => match (k, v.parse::<u32>()) {
+                    ("min", Ok(n)) => c.min = n,
+                    ("max", Ok(n)) => c.max = n,
+                    _ => {}
+                },
+                Sec::None => {}
+            }
+        }
+        flush(sec, &mut s);
+        s
+    }
+}
+
+/// A hotkey as RegisterHotKey wants it: (MOD_* flags, virtual-key code).
+pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
+    let parts: Vec<String> = s.split('+').map(|p| p.trim().to_ascii_lowercase()).collect();
+    let (key, mods) = parts.split_last()?;
+    let mut m = 0;
+    for p in mods {
+        m |= match p.as_str() {
+            "alt" => 0x1,
+            "ctrl" | "control" => 0x2,
+            "shift" => 0x4,
+            "win" => 0x8,
+            _ => return None,
+        };
+    }
+    let vk = match key.as_str() {
+        "up" => 0x26,
+        "down" => 0x28,
+        "left" => 0x25,
+        "right" => 0x27,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as u32,
+        k => match k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
+            Some(n @ 1..=24) => 0x6F + n,
+            _ => return None,
+        },
+    };
+    Some((m, vk))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Settings {
+        Settings {
+            cycle_hotkey: "F13".into(),
+            notice_monitor: "BNQ7F32".into(),
+            brightness_link: true,
+            first_run_done: true,
+            last_setup: Some("Voicemeeter".into()),
+            pins_released: true,
+            setups: vec![
+                SoundSetup {
+                    name: "Sonar".into(),
+                    default_output: DeviceRef { id: "{0.0.0.00000000}.{29732a4e}".into(), name: "SteelSeries Sonar - Gaming".into() },
+                    comms_output: DeviceRef { id: "{0.0.0.00000000}.{a1798f92}".into(), name: "SteelSeries Sonar - Chat".into() },
+                    pins: PinPolicy::Keep,
+                },
+                SoundSetup {
+                    name: "Voicemeeter".into(),
+                    default_output: DeviceRef { id: "{0.0.0.00000000}.{88b25cde}".into(), name: "Speakers (VB-Audio Voicemeeter VAIO)".into() },
+                    comms_output: DeviceRef { id: "{0.0.0.00000000}.{88b25cde}".into(), name: "Speakers (VB-Audio Voicemeeter VAIO)".into() },
+                    pins: PinPolicy::Release,
+                },
+            ],
+            monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
+            tray_batteries: vec!["viper".into(), "nova7".into()],
+        }
+    }
+
+    #[test]
+    fn round_trip_keeps_everything_in_order() {
+        let s = sample();
+        assert_eq!(Settings::from_text(&s.to_text()), s);
+    }
+
+    #[test]
+    fn empty_or_junk_gives_defaults() {
+        assert_eq!(Settings::from_text(""), Settings::default());
+        assert_eq!(Settings::from_text("nonsense\n[weird]\nx=y\n=\n"), Settings::default());
+    }
+
+    #[test]
+    fn values_may_contain_equals_and_spaces() {
+        let t = "[setup My Setup]\ndefault_id = a=b\ndefault_name =  Speakers (X) \ncomms_id=c\ncomms_name=C\npins=release\n";
+        let s = Settings::from_text(t);
+        assert_eq!(s.setups.len(), 1);
+        assert_eq!(s.setups[0].name, "My Setup");
+        assert_eq!(s.setups[0].default_output.id, "a=b");
+        assert_eq!(s.setups[0].default_output.name, "Speakers (X)");
+        assert_eq!(s.setups[0].pins, PinPolicy::Release);
+    }
+
+    #[test]
+    fn setup_missing_a_device_id_is_dropped() {
+        let s = Settings::from_text("[setup Broken]\ndefault_id=a\n");
+        assert!(s.setups.is_empty());
+    }
+
+    #[test]
+    fn hotkeys_parse() {
+        assert_eq!(parse_hotkey("Ctrl+Alt+S"), Some((0x2 | 0x1, b'S' as u32)));
+        assert_eq!(parse_hotkey("ctrl + alt + up"), Some((0x3, 0x26)));
+        assert_eq!(parse_hotkey("Ctrl+Alt+Down"), Some((0x3, 0x28)));
+        assert_eq!(parse_hotkey("F13"), Some((0, 0x7C)));
+        assert_eq!(parse_hotkey("Shift+Win+F24"), Some((0x4 | 0x8, 0x87)));
+        assert_eq!(parse_hotkey("Ctrl+Alt+7"), Some((0x3, b'7' as u32)));
+        assert_eq!(parse_hotkey("Ctrl+"), None);
+        assert_eq!(parse_hotkey("Ctrl+F25"), None);
+        assert_eq!(parse_hotkey("Hyper+S"), None);
+    }
+}
