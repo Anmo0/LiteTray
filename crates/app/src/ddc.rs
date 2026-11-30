@@ -149,3 +149,35 @@ mod tests {
         assert_eq!(edid_from_device_id(""), None);
     }
 }
+
+/// Monitor name from the EDID Windows stored for this EDID ID (first instance with a name).
+pub fn friendly_name(edid: &str) -> Option<String> {
+    use windows::Win32::System::Registry::*;
+    let base = format!(r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{edid}");
+    let mut key = HKEY::default();
+    let wbase: Vec<u16> = base.encode_utf16().chain(Some(0)).collect();
+    unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(wbase.as_ptr()), None, KEY_READ, &mut key) }.ok().ok()?;
+    let mut found = None;
+    for i in 0.. {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        if unsafe { RegEnumKeyExW(key, i, Some(windows::core::PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) }.is_err() {
+            break;
+        }
+        let sub = format!(r"{}\Device Parameters", String::from_utf16_lossy(&name[..len as usize]));
+        let wsub: Vec<u16> = sub.encode_utf16().chain(Some(0)).collect();
+        let mut buf = [0u8; 512];
+        let mut blen = buf.len() as u32;
+        let r = unsafe { RegGetValueW(key, PCWSTR(wsub.as_ptr()), windows::core::w!("EDID"), RRF_RT_REG_BINARY, None, Some(buf.as_mut_ptr() as _), Some(&mut blen)) };
+        if r.is_ok() {
+            if let Some(n) = litetray_core::edid::monitor_name(&buf[..blen as usize]) {
+                found = Some(n);
+                break;
+            }
+        }
+    }
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    found
+}

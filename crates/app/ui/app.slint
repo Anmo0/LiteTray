@@ -1,0 +1,280 @@
+import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
+
+export struct SetupChip { name: string, active: bool }
+export struct AppRow { pid: int, name: string, volume: float }
+export struct MonitorRow { name: string, level: int }
+export struct BatteryRow { name: string, text: string }
+
+component Section inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Palette.foreground.with-alpha(0.65);
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 30px;
+    border-radius: 15px;
+    background: active ? Palette.accent-background : (ta.has-hover ? Palette.control-background.darker(0.1) : Palette.control-background);
+    border-width: 1px;
+    border-color: active ? Palette.accent-background : Palette.border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: root.active ? Palette.accent-foreground : Palette.control-foreground;
+            font-size: 13px;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> value;
+    in property <string> suffix;
+    callback moved(float);
+    spacing: 8px;
+    Text {
+        text: root.label;
+        width: 108px;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: 13px;
+    }
+    Slider {
+        minimum: 0;
+        maximum: 100;
+        value: root.value;
+        changed(v) => { root.moved(v); }
+    }
+    Text {
+        text: root.suffix;
+        width: 34px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        font-size: 12px;
+        color: Palette.foreground.with-alpha(0.7);
+    }
+}
+
+export component Flyout inherits Window {
+    title: "LiteTray";
+    no-frame: true;
+    always-on-top: true;
+    width: 380px;
+    background: Palette.background;
+
+    in property <[SetupChip]> setups;
+    in property <string> output-name;
+    in property <float> master;
+    in property <[AppRow]> apps;
+    in property <[MonitorRow]> monitors;
+    in-out property <bool> link;
+    in-out property <bool> keep-awake;
+    in property <[BatteryRow]> batteries;
+    in property <string> status;
+
+    callback setup-clicked(int);
+    callback master-moved(float);
+    callback app-moved(int, float);
+    callback monitor-moved(int, int);
+    callback link-toggled(bool);
+    callback keep-awake-toggled(bool);
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Palette.border;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Section { text: "SOUND SETUP"; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for s[i] in root.setups: Chip {
+                    text: s.name;
+                    active: s.active;
+                    clicked => { root.setup-clicked(i); }
+                }
+            }
+            if root.status != "": Text {
+                text: root.status;
+                wrap: word-wrap;
+                font-size: 12px;
+                color: #e8a33d;
+            }
+            Section { text: "VOLUME"; }
+            SliderRow {
+                label: root.output-name;
+                value: root.master * 100;
+                suffix: round(root.master * 100);
+                moved(v) => { root.master-moved(v / 100); }
+            }
+            for a in root.apps: SliderRow {
+                label: a.name;
+                value: a.volume * 100;
+                suffix: round(a.volume * 100);
+                moved(v) => { root.app-moved(a.pid, v / 100); }
+            }
+            Rectangle { height: 1px; background: Palette.border; }
+            Section { text: "BRIGHTNESS"; }
+            for m[i] in root.monitors: SliderRow {
+                label: m.name;
+                value: m.level;
+                suffix: m.level < 0 ? "—" : m.level + "%";
+                moved(v) => { root.monitor-moved(i, round(v)); }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                Switch {
+                    text: "Link";
+                    checked <=> root.link;
+                    toggled => { root.link-toggled(self.checked); }
+                }
+                Switch {
+                    text: "Keep Awake";
+                    checked <=> root.keep-awake;
+                    toggled => { root.keep-awake-toggled(self.checked); }
+                }
+            }
+            if root.batteries.length > 0: Rectangle { height: 1px; background: Palette.border; }
+            if root.batteries.length > 0: Section { text: "BATTERIES"; }
+            for b in root.batteries: HorizontalLayout {
+                Text { text: b.name; font-size: 13px; }
+                Text { text: b.text; horizontal-alignment: right; font-size: 13px; }
+            }
+        }
+    }
+}
+
+export struct SetupEdit { name: string, default-index: int, comms-index: int, release: bool }
+export struct CalibrationEdit { name: string, min: int, max: int }
+export struct BatteryPick { name: string, in-tray: bool }
+
+export component SettingsWindow inherits Window {
+    title: "LiteTray Settings";
+    preferred-width: 640px;
+    preferred-height: 720px;
+    background: Palette.background;
+
+    in property <[string]> devices;
+    in-out property <[SetupEdit]> setups;
+    in-out property <string> hotkey;
+    in property <string> hotkey-status;
+    in-out property <[CalibrationEdit]> calibrations;
+    in property <[string]> monitor-names;
+    in-out property <int> notice-monitor;
+    in-out property <bool> start-with-windows;
+    in-out property <[BatteryPick]> batteries;
+
+    callback add-from-current();
+    callback setup-changed(int, SetupEdit);
+    callback move-setup(int, int);
+    callback delete-setup(int);
+    callback apply-hotkey(string);
+    callback calibration-changed(int, int, int);
+    callback notice-monitor-changed(int);
+    callback start-with-windows-toggled(bool);
+    callback battery-toggled(int, bool);
+    callback open-tray-settings();
+
+    ScrollView {
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Section { text: "SOUND SETUPS (the hotkey cycles through them in this order)"; }
+            for s[i] in root.setups: Rectangle {
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text: s.name;
+                            edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
+                        }
+                        Button { text: "▲"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
+                        Button { text: "▼"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
+                        Button { text: "Delete"; clicked => { root.delete-setup(i); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "Default output"; width: 130px; vertical-alignment: center; }
+                        ComboBox {
+                            model: root.devices;
+                            current-index: s.default-index;
+                            selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: s.comms-index, release: s.release }); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "Communications"; width: 130px; vertical-alignment: center; }
+                        ComboBox {
+                            model: root.devices;
+                            current-index: s.comms-index;
+                            selected => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
+                        }
+                    }
+                    CheckBox {
+                        text: "Pin Release: save and release App Pins so every app follows this setup";
+                        checked: s.release;
+                        toggled => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); }
+                    }
+                }
+            }
+            Button { text: "Add setup from current state"; clicked => { root.add-from-current(); } }
+
+            Section { text: "CYCLE HOTKEY (e.g. Ctrl+Alt+S, F13)"; }
+            HorizontalLayout {
+                spacing: 6px;
+                hk := LineEdit { text: root.hotkey; }
+                Button { text: "Apply"; clicked => { root.apply-hotkey(hk.text); } }
+            }
+            if root.hotkey-status != "": Text { text: root.hotkey-status; color: #e8a33d; }
+
+            Section { text: "BRIGHTNESS CALIBRATION (monitor value at 0% and 100%)"; }
+            for c[i] in root.calibrations: HorizontalLayout {
+                spacing: 8px;
+                Text { text: c.name; width: 160px; vertical-alignment: center; }
+                Text { text: "Min"; vertical-alignment: center; }
+                SpinBox { minimum: 0; maximum: 100; value: c.min; edited(v) => { root.calibration-changed(i, v, c.max); } }
+                Text { text: "Max"; vertical-alignment: center; }
+                SpinBox { minimum: 0; maximum: 100; value: c.max; edited(v) => { root.calibration-changed(i, c.min, v); } }
+            }
+
+            Section { text: "ON-SCREEN NOTICES"; }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "Show on"; width: 130px; vertical-alignment: center; }
+                ComboBox {
+                    model: root.monitor-names;
+                    current-index <=> root.notice-monitor;
+                    selected => { root.notice-monitor-changed(self.current-index); }
+                }
+            }
+
+            if root.batteries.length > 0: Section { text: "BATTERY ICONS IN THE TRAY"; }
+            for b[i] in root.batteries: CheckBox {
+                text: b.name;
+                checked: b.in-tray;
+                toggled => { root.battery-toggled(i, self.checked); }
+            }
+
+            Section { text: "GENERAL"; }
+            CheckBox {
+                text: "Start with Windows";
+                checked <=> root.start-with-windows;
+                toggled => { root.start-with-windows-toggled(self.checked); }
+            }
+            Button { text: "Choose which tray icons Windows shows…"; clicked => { root.open-tray-settings(); } }
+        }
+    }
+}
