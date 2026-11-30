@@ -364,6 +364,15 @@ impl App {
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
                 let _ = SetWindowSubclass(hwnd, Some(flyout_subclass), 1, 0);
+                // Windows 11 rounded corners (8px) with the system border: the outer radius
+                // the flyout's inner elements are measured from.
+                let round: i32 = 2; // DWMWCP_ROUND
+                let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                    hwnd,
+                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &round as *const i32 as _,
+                    4,
+                );
             }
             self.flyout_hwnd = Some(hwnd);
         }

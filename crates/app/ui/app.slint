@@ -86,9 +86,11 @@ export component Flyout inherits Window {
     callback link-toggled(bool);
     callback keep-awake-toggled(bool);
 
+    // Outer shape: Windows 11 rounds this window at 8px and draws its 1px border
+    // (DWMWCP_ROUND, set in main.rs), so no square Slint border here.
+    // Concentric rule: chips sit 1px border + 16px padding = 17px in. That is at least
+    // 2 × 8px, so they keep their own pill radius (15px) instead of 8 - 17.
     Rectangle {
-        border-width: 1px;
-        border-color: Palette.border;
         VerticalLayout {
             padding: 16px;
             spacing: 10px;
@@ -191,7 +193,10 @@ export component SettingsWindow inherits Window {
             for s[i] in root.setups: Rectangle {
                 border-width: 1px;
                 border-color: Palette.border;
-                border-radius: 6px;
+                // Card radius 8px (Windows 11 card). Inner controls sit 1px border + 10px
+                // padding = 11px in: past 8/2 = 4, so they never go below 4px, and easing
+                // toward their own 4px radius gives 4px (concentric rule, large-gap case).
+                border-radius: 8px;
                 VerticalLayout {
                     padding: 10px;
                     spacing: 6px;
