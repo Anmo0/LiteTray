@@ -59,6 +59,16 @@ pub fn pids_for(raw: &[RawSession], pid: u32) -> Vec<u32> {
     v
 }
 
+/// Discord gets two rows: its call (the process that loads Discord's voice engine) and its app
+/// sounds (mute/deafen, notifications). Other apps keep their name.
+pub fn app_name(exe: &str, has_voice_engine: bool) -> String {
+    if exe.to_ascii_lowercase().starts_with("discord") {
+        format!("{exe} {}", if has_voice_engine { "call" } else { "sounds" })
+    } else {
+        exe.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +89,17 @@ mod tests {
             s(38884, "SteelSeriesGGClient", false, 1.0),
             s(10816, "SteelSeriesSonar", true, 1.0),
         ]
+    }
+
+    #[test]
+    fn discord_splits_into_call_and_sounds() {
+        assert_eq!(app_name("Discord", true), "Discord call");
+        assert_eq!(app_name("Discord", false), "Discord sounds");
+        assert_eq!(app_name("DiscordPTB", true), "DiscordPTB call");
+        assert_eq!(app_name("brave", true), "brave");
+        let raw = [s(25948, "Discord sounds", false, 1.0), s(52504, "Discord call", true, 0.6)];
+        assert_eq!(pids_for(&raw, 52504), [52504], "the call slider leaves the sounds alone");
+        assert_eq!(rows(&raw).len(), 2);
     }
 
     #[test]
