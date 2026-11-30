@@ -12,6 +12,7 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
+use litetray_core::mixer::{self, RawSession};
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 
 /// Undocumented IPolicyConfig (Windows 10+), used by every default-device switcher.
@@ -153,62 +154,65 @@ impl Audio {
         }
     }
 
-    fn session_controls(&self) -> Result<Vec<IAudioSessionControl2>> {
+    /// Live sessions on every active output, with their app name.
+    fn all_sessions(&self) -> Result<Vec<(IAudioSessionControl2, RawSession)>> {
+        let mut out = Vec::new();
         unsafe {
-            let mgr: IAudioSessionManager2 = self.default_device()?.Activate(CLSCTX_ALL, None)?;
-            let en = mgr.GetSessionEnumerator()?;
-            let mut out = Vec::new();
-            for i in 0..en.GetCount()? {
-                if let Ok(c) = en.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) {
-                    if c.GetState().map(|s| s != AudioSessionStateExpired).unwrap_or(false) {
-                        out.push(c);
-                    }
-                }
-            }
-            Ok(out)
-        }
-    }
-
-    /// App sessions on the default output, one per process (system sounds included).
-    pub fn sessions(&self) -> Result<Vec<AppSession>> {
-        let mut out: Vec<AppSession> = Vec::new();
-        for c in self.session_controls()? {
-            unsafe {
-                let pid = c.GetProcessId().unwrap_or(0);
-                if out.iter().any(|s| s.pid == pid) {
-                    continue;
-                }
-                let Ok(v) = c.cast::<ISimpleAudioVolume>() else { continue };
-                let name = if c.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK {
-                    "System sounds".to_string()
-                } else {
-                    // A session can outlive its process; skip it once the process is gone.
-                    let Some(n) = exe_path(pid)
-                        .or_else(|| process_name(pid))
-                        .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
-                    else {
+            let col = self.enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            for d in 0..col.GetCount()? {
+                let Ok(mgr) = col.Item(d).and_then(|dev| dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
+                let Ok(en) = mgr.GetSessionEnumerator() else { continue };
+                for i in 0..en.GetCount().unwrap_or(0) {
+                    let Ok(c) = en.GetSession(i).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
+                    let state = c.GetState().unwrap_or(AudioSessionStateExpired);
+                    if state == AudioSessionStateExpired {
                         continue;
+                    }
+                    let Ok(v) = c.cast::<ISimpleAudioVolume>() else { continue };
+                    let pid = c.GetProcessId().unwrap_or(0);
+                    let name = if c.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK {
+                        "System sounds".to_string()
+                    } else {
+                        // A session can outlive its process; skip it once the process is gone.
+                        let Some(n) = exe_path(pid)
+                            .or_else(|| process_name(pid))
+                            .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
+                        else {
+                            continue;
+                        };
+                        n
                     };
-                    n
-                };
-                out.push(AppSession {
-                    pid,
-                    name,
-                    volume: v.GetMasterVolume().unwrap_or(1.0),
-                    muted: v.GetMute().map(|b: BOOL| b.as_bool()).unwrap_or(false),
-                });
+                    let raw = RawSession {
+                        pid,
+                        name,
+                        active: state == AudioSessionStateActive,
+                        volume: v.GetMasterVolume().unwrap_or(1.0),
+                        muted: v.GetMute().map(|b: BOOL| b.as_bool()).unwrap_or(false),
+                    };
+                    out.push((c, raw));
+                }
             }
         }
-        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         Ok(out)
     }
 
-    /// Sets the volume of every session of a process on the default output.
+    /// One row per app, gathered from every output: with Sonar each app plays on its own Sonar
+    /// channel, not on the default output.
+    pub fn sessions(&self) -> Result<Vec<AppSession>> {
+        let raw: Vec<RawSession> = self.all_sessions()?.into_iter().map(|(_, r)| r).collect();
+        Ok(mixer::rows(&raw).into_iter().map(|r| AppSession { pid: r.pid, name: r.name, volume: r.volume, muted: r.muted }).collect())
+    }
+
+    /// Sets the volume of every session of the app that `pid` belongs to, on every output.
     pub fn set_app_volume(&self, pid: u32, volume: f32) -> Result<()> {
-        for c in self.session_controls()? {
-            unsafe {
-                if c.GetProcessId().unwrap_or(u32::MAX) == pid {
-                    c.cast::<ISimpleAudioVolume>()?.SetMasterVolume(volume.clamp(0.0, 1.0), std::ptr::null())?;
+        let all = self.all_sessions()?;
+        let raw: Vec<RawSession> = all.iter().map(|(_, r)| r.clone()).collect();
+        let pids = mixer::pids_for(&raw, pid);
+        let name = raw.iter().find(|r| r.pid == pid).map(|r| r.name.clone());
+        for (c, r) in &all {
+            if pids.contains(&r.pid) && name.as_deref().is_none_or(|n| r.name.eq_ignore_ascii_case(n)) && !mixer::is_internal(&r.name) {
+                unsafe {
+                    let _ = c.cast::<ISimpleAudioVolume>()?.SetMasterVolume(volume.clamp(0.0, 1.0), std::ptr::null());
                 }
             }
         }
