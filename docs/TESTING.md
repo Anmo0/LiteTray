@@ -99,3 +99,11 @@ Owner: keep TranslucentTB running (option B of `docs/research/translucenttb.md`)
 Capture notes: PrintWindow/BitBlt give black for Wallpaper Engine's DirectX windows; `wallpaper64 -control screenshot` produced nothing; WGC refuses the child windows (WPEDesktopDX11Window, WorkerW, E_INVALIDARG) and accepts only top-level Progman, which includes the icons, hence the brief hide. The snapshot runs in a child process so Direct3D never loads into the tray process.
 
 **Found on the way, fixed:** Claude Code runs as a packaged (MSIX) app, so every file written under `%APPDATA%` from its shells went to `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\LiteTray`, and the Run key into its private registry. The real `%APPDATA%\LiteTray` didn't exist and LiteTray wasn't set to start with Windows; Explorer also couldn't read the wallpaper files (0x80070002). Settings and the Run key were copied to the real places from a process started through WMI (outside the package), the shadow copy removed, and LiteTray relaunched the same way. Future tests: start LiteTray with `Invoke-CimMethod Win32_Process Create`, not from the shell directly.
+## App sliders with Sonar (2026-12-01, 01:55)
+Owner: the app sliders (Brave, Claude, Discord) did nothing. Cause: LiteTray read sessions only from the default output (Sonar Gaming), but with Sonar each app plays on its own channel (Brave on Sonar Media, Discord on Sonar Chat from a second process), so the slider moved an idle session. Now rows come from every active output, one per app name (`core::mixer`), and a slider sets every session of that app; Sonar's own streams (audiodg, SteelSeries*) get no row.
+
+| Check (through LiteTray's mixer code, `app_volume_probe`) | Result |
+|---|---|
+| Brave to 0.5 | Playing session on Sonar Media 0.50 (plus its idle ones on Gaming and Voicemeeter); restored to 1.0 |
+| Discord to 0.5 | Both processes (Sonar Gaming pid 25948, Sonar Chat pid 52504) 0.50; restored |
+| audiodg / SteelSeries sessions | Untouched |
