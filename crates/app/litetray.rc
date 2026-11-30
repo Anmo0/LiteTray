@@ -1,2 +1,5 @@
 #define RT_MANIFEST 24
 1 RT_MANIFEST "litetray.manifest"
+// App and tray icon ("light over the tray"); 2 = with the Keep Awake dot.
+1 ICON "../../assets/litetray.ico"
+2 ICON "../../assets/litetray_awake.ico"
