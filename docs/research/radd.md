@@ -40,3 +40,6 @@ Yes, inside the budget. The whole feature is a hotkey, the clipboard, SendInput 
 | **Mixed** (`hgsghl` + Arabic-layout `hello`) | did nothing |
 | **Clipboard** | left holding the converted text; what was there before is lost |
 | Shortcut sent by `SendInput` | works (it's a RegisterHotKey) |
+
+## Removed
+Uninstalled on 2026-11-30 at the owner's request (`Remove-AppxPackage Raadx.radd_0.2.0.0_x64__z36yz27ffc8k0`). The package, its startup task and its `%LOCALAPPDATA%\Packages\Raadx.radd_*` data are gone. Afterwards Ctrl+K, Ctrl+Alt+A, Ctrl+Alt+E and Ctrl+Shift+Z still could not be registered by another process (error 1409), so LiteTray holds them.
