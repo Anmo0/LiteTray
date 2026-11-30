@@ -35,6 +35,12 @@ One native Windows 11 tray app replacing EarTrumpet and Twinkle Tray (and batter
    - On first run, open the Settings page where the owner pins tray icons (apps can't force this).
    - AirPods Pro and MX-EP115: out of v1.
 
+## Gaming screen (owner, 2026-11-30)
+- The owner plays on the ASUS VG27AQ3A (primary, `\\.\DISPLAY1`, 2560x1440 at 0,0). The ZOWIE XL (`\\.\DISPLAY2`, BNQ7F32, 1920x1080 at -1920,200) is the side screen.
+- Every on-screen notice (sound setup, brightness) appears on the ZOWIE, found by its EDID ID (BNQ7F32), not by its position. Fall back to the primary only if the ZOWIE is missing.
+- Notices never take focus or activate (WS_EX_NOACTIVATE, SWP_NOACTIVATE, no SetForegroundWindow), so a full-screen game is never minimised.
+- During development, test windows also go on the ZOWIE and never take focus.
+
 ## UI
 - Layout A: one stacked flyout above the tray (sound setup chips, app sliders, monitor sliders with Link and Keep Awake, battery section).
 - Right-click menu: Settings, Start with Windows, Exit.
