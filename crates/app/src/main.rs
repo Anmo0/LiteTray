@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{ddc, icon, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, osd::Osd, paths, sys, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -61,6 +61,12 @@ struct App {
     settings_win: Option<SettingsWindow>,
     status: String,
     hotkey_status: String,
+    batteries: Vec<batteries::Status>,
+    battery_tx: Sender<batteries::Cmd>,
+    /// Battery Icons in the tray, by device key.
+    battery_icons: Vec<(&'static str, TrayIcon)>,
+    /// Low-battery alert state per device key (see core::battery::low_battery_alert).
+    low_armed: Vec<(&'static str, bool)>,
 }
 
 thread_local! {
@@ -323,6 +329,8 @@ impl App {
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
         f.set_status(self.status.as_str().into());
+        let bats: Vec<BatteryRow> = self.batteries.iter().map(|b| BatteryRow { name: b.name.into(), text: b.text().into() }).collect();
+        f.set_batteries(ModelRc::new(VecModel::from(bats)));
     }
 
     fn toggle_flyout(&mut self) {
@@ -335,6 +343,7 @@ impl App {
             return;
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
         self.reread_monitors();
         self.update_flyout();
         self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
@@ -426,6 +435,11 @@ impl App {
         w.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
         w.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
         w.set_start_with_windows(sys::starts_with_windows());
+        let picks: Vec<BatteryPick> = batteries::DEVICES
+            .iter()
+            .map(|d| BatteryPick { name: d.name.into(), in_tray: self.settings.tray_batteries.iter().any(|t| t == d.key) })
+            .collect();
+        w.set_batteries(ModelRc::new(VecModel::from(picks)));
     }
 
     fn open_settings(&mut self) {
@@ -447,6 +461,54 @@ impl App {
         Some(DeviceRef { id, name: name.trim_end_matches(" (missing)").to_string() })
     }
 
+    // ---------- batteries ----------
+
+    fn on_batteries(&mut self, v: Vec<batteries::Status>) {
+        for s in &v {
+            if let batteries::Level::Battery(r) = s.level {
+                let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
+                    Some(slot) => slot,
+                    None => {
+                        self.low_armed.push((s.key, true));
+                        self.low_armed.last_mut().unwrap()
+                    }
+                };
+                if litetray_core::battery::low_battery_alert(&mut slot.1, r) {
+                    self.tray.notify("Low battery", &format!("{}: {}%", s.name, r.percent));
+                }
+            }
+        }
+        self.batteries = v;
+        self.refresh_battery_icons();
+        self.update_flyout();
+        self.update_settings_window();
+    }
+
+    fn refresh_battery_icons(&mut self) {
+        let wanted: Vec<&'static str> = batteries::DEVICES.iter().map(|d| d.key).filter(|k| self.settings.tray_batteries.iter().any(|t| t == k)).collect();
+        self.battery_icons.retain(|(k, _)| wanted.contains(k));
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
+        let size = icon::tray_size(dpi);
+        for k in wanted {
+            let pos = batteries::DEVICES.iter().position(|d| d.key == k).unwrap_or(0);
+            if !self.battery_icons.iter().any(|(kk, _)| *kk == k) {
+                self.battery_icons.push((k, TrayIcon::new(self.hwnd, 10 + pos as u32)));
+            }
+            let status = self.batteries.iter().find(|s| s.key == k);
+            let name = batteries::DEVICES[pos].name;
+            let (text, tint) = match status.map(|s| &s.level) {
+                Some(batteries::Level::Battery(r)) => (r.percent.to_string(), if r.percent < litetray_core::battery::LOW_PERCENT { 0xFF6B6B } else { 0xFFFFFF }),
+                Some(batteries::Level::Connected) => ("•".to_string(), 0xFFFFFF),
+                _ => ("—".to_string(), 0xFFFFFF),
+            };
+            let tip = format!("{name}: {}", status.map(|s| s.text()).unwrap_or_else(|| "—".into()));
+            let ic = icon::make(size, icon::Glyph::Text(&text), tint, None);
+            if let Some((_, t)) = self.battery_icons.iter_mut().find(|(kk, _)| *kk == k) {
+                t.set(ic, &tip);
+            }
+        }
+    }
+
     fn set_keep_awake(&mut self, on: bool) {
         self.keep_awake = on;
         sys::keep_awake(on);
@@ -456,8 +518,10 @@ impl App {
 
     fn exit(&mut self) {
         let _ = self.audio.send(audio_thread::Cmd::Quit);
+        let _ = self.battery_tx.send(batteries::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
+        self.battery_icons.clear();
         let _ = slint::quit_event_loop();
     }
 
@@ -502,6 +566,10 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         with_app(|a| {
             a.tray.mark_lost();
             a.refresh_tray();
+            for (_, t) in a.battery_icons.iter_mut() {
+                t.mark_lost();
+            }
+            a.refresh_battery_icons();
         });
         return LRESULT(0);
     }
@@ -664,7 +732,15 @@ fn wire_settings(w: &SettingsWindow) {
     w.on_start_with_windows_toggled(|on| {
         let _ = sys::set_start_with_windows(on);
     });
-    w.on_battery_toggled(|_, _| {});
+    w.on_battery_toggled(|i, on| with_app(move |a| {
+        let Some(d) = batteries::DEVICES.get(i as usize) else { return };
+        a.settings.tray_batteries.retain(|k| k != d.key);
+        if on {
+            a.settings.tray_batteries.push(d.key.to_string());
+        }
+        save_settings(&a.settings);
+        a.refresh_battery_icons();
+    }));
     w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
     let _ = w.as_weak();
 }
@@ -710,6 +786,10 @@ fn main() {
         settings_win: None,
         status: String::new(),
         hotkey_status: String::new(),
+        batteries: Vec::new(),
+        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
+        battery_icons: Vec::new(),
+        low_armed: Vec::new(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
