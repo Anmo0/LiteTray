@@ -14,9 +14,11 @@ const TTB_FAMILY: &str = "28017CharlesMilette.TranslucentTB_v826wp6bftszj";
 const TICK: Duration = Duration::from_secs(10);
 /// TranslucentTB starts itself at sign-in; give it time before stepping in.
 const STARTUP_GRACE: Duration = Duration::from_secs(45);
+/// While Wallpaper Engine runs, look more often so a new pick is caught within a couple of seconds.
+const TICK_WE: Duration = Duration::from_secs(2);
 /// A new wallpaper needs a moment to load before it's photographed.
-const SETTLE: Duration = Duration::from_secs(10);
-const RETRY: Duration = Duration::from_secs(60);
+const SETTLE: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_secs(15);
 
 pub enum Cmd {
     /// New on/off switches (TranslucentTB, wallpaper).
@@ -46,9 +48,10 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             let born = Instant::now();
             let mut guard = RestartGuard::default();
             let mut ttb_up_since: Option<Instant> = None;
-            let mut wp = WallpaperState::load();
+            let mut wp = WallpaperState::default();
+            let mut last_full = Instant::now();
             loop {
-                match rx.recv_timeout(TICK) {
+                match rx.recv_timeout(if wallpaper { TICK_WE } else { TICK }) {
                     Ok(Cmd::Set { ttb: t, wallpaper: w }) => {
                         ttb = t;
                         wallpaper = w;
@@ -57,8 +60,16 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                     Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
                 }
-                let procs = processes();
-                if ttb && born.elapsed() > STARTUP_GRACE && ttb_installed() {
+                // The full process list every 10 s; Wallpaper Engine is spotted by its window,
+                // a cheap lookup, on every 2 s wake.
+                let full = last_full.elapsed() >= TICK;
+                let procs = if full {
+                    last_full = Instant::now();
+                    processes()
+                } else {
+                    Vec::new()
+                };
+                if full && ttb && born.elapsed() > STARTUP_GRACE && ttb_installed() {
                     if procs.iter().any(|(n, _)| n == "translucenttb.exe") {
                         // Running steadily for a while: forget earlier restarts.
                         let since = *ttb_up_since.get_or_insert_with(Instant::now);
@@ -78,11 +89,10 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                         }
                     }
                 }
-                if wallpaper {
-                    if let Some(&(_, pid)) = procs.iter().find(|(n, _)| n == "wallpaper64.exe" || n == "wallpaper32.exe") {
-                        if wp.tick(pid) {
-                            on(Event::WallpaperSaved);
-                        }
+                let we = if wallpaper { we_pid() } else { None };
+                if let (true, Some(pid)) = (wallpaper, we) {
+                    if wp.tick(pid) {
+                        on(Event::WallpaperSaved);
                     }
                 }
             }
@@ -91,9 +101,11 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
     tx
 }
 
-/// Wallpaper Engine selection tracking: photograph a selection once, after it settles.
+/// Wallpaper Engine tracking: photograph once each time it starts and each time its config
+/// changes (a new pick, or a property such as colour), after the wallpaper settles.
+#[derive(Default)]
 struct WallpaperState {
-    /// The selection last photographed (kept on disk so a restart doesn't redo it).
+    /// What was last photographed: "pid|config modified time|selection".
     done: Option<String>,
     pending: Option<(String, Instant)>,
     retry_at: Option<Instant>,
@@ -101,29 +113,22 @@ struct WallpaperState {
 }
 
 impl WallpaperState {
-    fn state_file() -> PathBuf {
-        crate::wallpaper::dir().join("selection.txt")
-    }
-
-    fn load() -> Self {
-        let done = std::fs::read_to_string(Self::state_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        Self { done, pending: None, retry_at: None, tries: 0 }
-    }
-
     /// True when a snapshot was taken and set.
     fn tick(&mut self, pid: u32) -> bool {
         let Some(cfg) = exe_dir(pid).map(|d| d.join("config.json")) else { return false };
-        let Some(sel) = std::fs::read_to_string(cfg).ok().and_then(|t| we_selection(&t, &std::env::var("USERNAME").unwrap_or_default())) else {
+        let modified = std::fs::metadata(&cfg).and_then(|m| m.modified()).ok();
+        let Some(sel) = std::fs::read_to_string(&cfg).ok().and_then(|t| we_selection(&t, &std::env::var("USERNAME").unwrap_or_default())) else {
             return false;
         };
-        if self.done.as_deref() == Some(sel.as_str()) {
+        let key = format!("{pid}|{modified:?}|{sel}");
+        if self.done.as_deref() == Some(key.as_str()) {
             self.pending = None;
             return false;
         }
         match &self.pending {
-            Some((p, _)) if *p == sel => {}
+            Some((p, _)) if *p == key => {}
             _ => {
-                self.pending = Some((sel, Instant::now()));
+                self.pending = Some((key, Instant::now()));
                 self.retry_at = None;
                 self.tries = 0;
                 return false;
@@ -139,15 +144,23 @@ impl WallpaperState {
             std::process::Command::new(exe).arg("--wallpaper-snapshot").creation_flags(0x0800_0000).status().ok()
         });
         if code.and_then(|c| c.code()) == Some(crate::wallpaper::OK) {
-            let _ = crate::paths::write_atomic(&Self::state_file(), &sel);
-            self.done = Some(sel);
-            self.pending = None;
+            self.done = self.pending.take().map(|(k, _)| k);
             true
         } else {
-            crate::paths::log(&format!("keeper: wallpaper snapshot not taken ({code:?}), retrying later"));
+            crate::paths::log(&format!("keeper: wallpaper snapshot not taken ({code:?}), retrying soon"));
             self.retry_at = Some(Instant::now() + RETRY);
             false
         }
+    }
+}
+/// Wallpaper Engine's process, found through its (hidden) tray window.
+fn we_pid() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    unsafe {
+        let h = FindWindowW(windows::core::w!("WPETrayWindow"), windows::core::PCWSTR::null()).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (pid != 0).then_some(pid)
     }
 }
 
