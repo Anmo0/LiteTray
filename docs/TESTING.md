@@ -14,6 +14,6 @@ These change the PC and need the owner's go-ahead:
 3. **Cycle hotkey** Ctrl+Alt+S: the notice shows on the ZOWIE without taking focus, and the outputs and pins switch both ways.
 4. **Brightness**: DDC read and write on both monitors (the ZOWIE's DDC/CI is unverified), calibration, Link, Ctrl+Alt+Up/Down.
 5. **Keep Awake**: the dot appears on the tray icon; `powercfg /requests` shows LiteTray.
-6. **Batteries**: Viper V3 Pro, Arctis Nova 7 (22A1), DualShock 4. MonsGeek and the GAMING DONGLE show "connected".
+6. **Batteries**: Viper V3 Pro, Arctis Nova 7 (22A1), DualShock 4. The GAMING DONGLE shows "connected".
 7. **Idle budget**: `prototypes\measure.ps1 -AttachPid <pid>` after 1 minute idle: under 15 MB private working set, ~0% CPU.
 8. **Start with Windows**: right-click menu → Start with Windows, then sign out and in.

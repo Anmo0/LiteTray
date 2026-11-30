@@ -16,14 +16,13 @@ pub const DEVICES: &[Tracked] = &[
     Tracked { key: "viper", name: "Viper V3 Pro", ids: &[(0x1532, 0x00C1), (0x1532, 0x00C0)] },
     Tracked { key: "nova7", name: "Arctis Nova 7", ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
     Tracked { key: "ds4", name: "DualShock 4", ids: &[(0x054C, 0x09CC), (0x054C, 0x05C4)] },
-    Tracked { key: "monsgeek", name: "MonsGeek keyboard", ids: &[(0x3151, 0x5029)] },
     Tracked { key: "dongle", name: "GAMING DONGLE headset", ids: &[(0x0124, 0x0C21)] },
 ];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Level {
     Battery(Reading),
-    /// Present, but no battery level can be read (the dongle headset; MonsGeek for now).
+    /// Present, but no battery level can be read (the dongle headset).
     Connected,
     /// Present but the read failed, or not present.
     Unknown,
@@ -123,7 +122,7 @@ pub fn read_all() -> Vec<Status> {
                 };
                 match (r, t.key) {
                     (Some(r), _) => Level::Battery(r),
-                    (None, "dongle" | "monsgeek") => Level::Connected,
+                    (None, "dongle") => Level::Connected,
                     (None, _) => Level::Unknown,
                 }
             };
