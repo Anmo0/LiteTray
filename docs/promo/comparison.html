@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>LiteTray comparison</title>
+<style>
+  html,body{margin:0;width:1200px;height:675px;overflow:hidden}
+  body{font-family:"Segoe UI","Segoe UI Variable Display",Tahoma,sans-serif;color:#eceaff;
+    background:radial-gradient(800px 500px at 85% 0%,#33306a 0%,transparent 70%),radial-gradient(600px 400px at 0% 100%,#1b3442 0%,transparent 70%),#12121c}
+  .wrap{padding:44px 64px 0}
+  .head{display:flex;align-items:center;gap:20px}
+  .head img{width:64px;height:64px}
+  h1{font-size:44px;margin:0;font-weight:700}
+  .sub{font-size:22px;color:#b9b6de;margin:6px 0 0}
+  table{width:100%;border-collapse:separate;border-spacing:0 10px;margin-top:26px;font-size:22px}
+  th{color:#9d9ac8;font-weight:600;font-size:17px;text-align:right;padding:0 18px}
+  td{background:rgba(255,255,255,.045);padding:15px 18px;vertical-align:middle}
+  td:first-child{border-radius:0 12px 12px 0}
+  td:last-child{border-radius:12px 0 0 12px}
+  .name{font-weight:650;direction:ltr;text-align:right}
+  .what{color:#c3c0e6}
+  .mem{direction:ltr;text-align:left;font-weight:650;white-space:nowrap;width:150px}
+  .barcell{width:330px}
+  .bar{height:12px;border-radius:6px;background:#8a86c9;opacity:.55}
+  tr.total td{background:rgba(255,255,255,.07)}
+  tr.lite td{background:rgba(184,181,240,.18);border-top:1px solid rgba(184,181,240,.45);border-bottom:1px solid rgba(184,181,240,.45)}
+  tr.lite .bar{background:#9fe0a8;opacity:1}
+  .badge{position:absolute;left:64px;top:52px;text-align:center;background:#9fe0a8;color:#11301a;border-radius:18px;padding:12px 22px}
+  .badge b{display:block;font-size:40px;line-height:1.05;direction:ltr}
+  .badge span{font-size:17px;font-weight:600}
+  .foot{position:absolute;bottom:20px;right:64px;left:64px;font-size:15px;color:#8f8cba;display:flex;justify-content:space-between}
+  .foot .url{direction:ltr}
+</style></head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <img src="../../assets/litetray_512.png" alt="">
+      <div><h1>برنامج واحد بدل ثلاثة</h1><p class="sub">استهلاك الذاكرة وهي شغالة بالخلفية</p></div>
+    </div>
+    <div class="badge"><b>93–96%</b><span>ذاكرة أقل</span></div>
+    <table>
+      <tr><th>البرنامج</th><th>وظيفته</th><th></th><th style="text-align:left">الذاكرة</th></tr>
+      <tr><td class="name">EarTrumpet</td><td class="what">صوت كل برنامج</td><td class="barcell"><div class="bar" style="width:15%"></div></td><td class="mem">88 MB</td></tr>
+      <tr><td class="name">Twinkle Tray</td><td class="what">سطوع الشاشات</td><td class="barcell"><div class="bar" style="width:74.5%"></div></td><td class="mem">444 MB</td></tr>
+      <tr><td class="name">radd</td><td class="what">تصحيح لغة الكتابة</td><td class="barcell"><div class="bar" style="width:11%"></div></td><td class="mem">64 MB</td></tr>
+      <tr class="total"><td>المجموع</td><td class="what">3 برامج، 14 عملية</td><td class="barcell"><div class="bar" style="width:100%;background:#8a86c9"></div></td><td class="mem">596+ MB</td></tr>
+      <tr class="lite"><td class="name">LiteTray</td><td class="what">كلها + البطاريات وأكثر</td><td class="barcell"><div class="bar" style="width:7%"></div></td><td class="mem">24–44 MB</td></tr>
+    </table>
+  </div>
+  <div class="foot"><span>قياس على جهازي والبرامج خاملة. لـ radd: الذاكرة الخاصة.</span><span class="url">github.com/Anmo0/LiteTray</span></div>
+</body></html>
