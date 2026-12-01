@@ -3,3 +3,34 @@
 // App and tray icon ("light over the tray"); 2 = with the Keep Awake dot.
 1 ICON "../../assets/litetray.ico"
 2 ICON "../../assets/litetray_awake.ico"
+
+// Version details shown in the exe's Properties (written by build.rs from Cargo.toml).
+#include "version.h"
+1 VERSIONINFO
+FILEVERSION LT_VER_NUM
+PRODUCTVERSION LT_VER_NUM
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Anmo0"
+      VALUE "FileDescription", "LiteTray"
+      VALUE "FileVersion", LT_VER_STR
+      VALUE "InternalName", "litetray"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Anmo0. MIT License."
+      VALUE "OriginalFilename", "litetray.exe"
+      VALUE "ProductName", "LiteTray"
+      VALUE "ProductVersion", LT_VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
