@@ -66,8 +66,28 @@ fn main() {
     f.set_sonar_rows(chips(&[("Headset", true), ("Monitor speakers", false), ("Desk speakers", false)]));
     f.set_output_name("Sonar master".into());
     f.set_master(0.8);
-    let apps = [("Browser", 0.7), ("Discord call", 1.0), ("Discord sounds", 0.4), ("Game", 0.9), ("Music", 0.55), ("System sounds", 0.6)];
-    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v }).collect()));
+    // Icons of well-known apps (looked up on this PC; a missing one just shows no icon).
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let discord = std::fs::read_dir(format!(r"{local}\Discord"))
+        .ok()
+        .and_then(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("app-"))).max())
+        .map(|p| p.join("Discord.exe").to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let root = std::env::var("SystemRoot").unwrap_or_default();
+    let apps = [
+        ("Browser", 0.7, r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".to_string()),
+        ("Discord call", 1.0, discord.clone()),
+        ("Discord sounds", 0.4, discord),
+        ("Game", 0.9, r"C:\Program Files (x86)\Steam\steam.exe".to_string()),
+        ("Music", 0.55, r"C:\Program Files\Windows Media Player\wmplayer.exe".to_string()),
+        ("System sounds", 0.6, format!(r"{root}\System32\SndVol.exe")),
+    ];
+    let icon = |p: &str| {
+        litetray::appicon::exe_icon(p, 32)
+            .map(|(w, h, px)| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
+            .unwrap_or_default()
+    };
+    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v, p))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v, icon: icon(p) }).collect()));
     f.set_monitors(model(vec![MonitorRow { name: "Main monitor".into(), level: 60 }, MonitorRow { name: "Side monitor".into(), level: 45 }]));
     f.set_link(false);
     f.set_keep_awake(true);

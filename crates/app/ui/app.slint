@@ -3,7 +3,7 @@ import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckB
 export struct SetupChip { name: string, active: bool, index: int }
 /// One line of chips; Rust wraps chips into lines that fit the flyout width.
 export struct ChipRow { chips: [SetupChip] }
-export struct AppRow { pid: int, name: string, volume: float }
+export struct AppRow { pid: int, name: string, volume: float, icon: image }
 export struct MonitorRow { name: string, level: int }
 export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color }
 
@@ -37,13 +37,23 @@ component Chip inherits Rectangle {
 
 component SliderRow inherits HorizontalLayout {
     in property <string> label;
+    // The app's own icon beside its name (volume rows); none for master and monitors.
+    in property <image> icon;
     in property <float> value;
     in property <string> suffix;
     callback moved(float);
     spacing: 8px;
+    if root.icon.width > 0: Image {
+        source: root.icon;
+        width: 18px;
+        height: 18px;
+        y: (parent.height - self.height) / 2;
+        image-rendering: smooth;
+    }
     Text {
         text: root.label;
-        width: 108px;
+        // Rows without an icon get its space too, so every slider starts at the same x.
+        width: root.icon.width > 0 ? 100px : 126px;
         vertical-alignment: center;
         overflow: elide;
         font-size: 13px;
@@ -193,6 +203,7 @@ export component Flyout inherits Window {
             }
             for a in root.apps: SliderRow {
                 label: a.name;
+                icon: a.icon;
                 value: a.volume * 100;
                 suffix: round(a.volume * 100);
                 moved(v) => { root.app-moved(a.pid, v / 100); }
