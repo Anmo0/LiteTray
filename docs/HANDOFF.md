@@ -56,7 +56,7 @@ Taskbar transparency (TranslucentTB stays), memory cleaning (PC Manager stays), 
 
 ## Retiring the old apps
 Keep EarTrumpet and Twinkle Tray until LiteTray has run for a week without problems.
-The owner chose to retire them early: EarTrumpet 2.3.0 and Twinkle Tray (Store packages) were uninstalled on 2026-11-30. No separate battery reader was installed. Screenshots of LiteTray's UI are in `docs/screenshots/`.
+The owner chose to retire them early: EarTrumpet 2.3.0 and Twinkle Tray (Store packages) were uninstalled on 2026-11-30. No separate battery reader was installed. Screenshots of LiteTray's UI (sample data) are in `docs/images/`.
 
 ## Environment status at handoff
 - git available. No Rust or MSVC yet. Installs were started from the planning session, with the owner's approval:

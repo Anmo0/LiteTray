@@ -41,9 +41,30 @@ It's written in Rust with native Windows APIs and stays out of the way: **about 
 |---|---|
 | <img src="docs/images/flyout.png" width="300" alt="LiteTray flyout with sound setups, Sonar output, volume, brightness and batteries"> | <img src="docs/images/battery_card.png" width="300" alt="Battery card opened from the taskbar"> |
 
-**Taskbar batteries** (main and second monitor)
+**Batteries on the taskbar** (the readout sits left of Start; click it for the card)
 
-<img src="docs/images/taskbars.png" alt="Battery readout on the taskbar" width="100%">
+<img src="docs/images/taskbar.png" alt="Battery readout at the left of the taskbar with the battery card open" width="100%">
+
+The flyout, card and settings shots are LiteTray's real windows filled with sample data (`crates/app/examples/demo_shots.rs`); the taskbar around the readout is drawn to keep personal desktops out of the pictures.
+
+## Resource use compared
+
+LiteTray replaced three apps on the PC it was built for. Each was measured idle on that PC, and LiteTray is shown on the same measure, both right after it starts and after its panel has been opened (Windows keeps the panel's memory around).
+
+| Replaced app | What it did | Built with | Processes | Memory | LiteTray, same measure | Less memory |
+|---|---|---|---|---|---|---|
+| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB working set | 24-44 MB | **50-73%** |
+| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB working set | 24-44 MB | **90-95%** |
+| radd | Layout fix | WebView2 | 8 | 64 MB private (Task Manager) | 3.2-9.9 MB | **85-95%** |
+| **All three** | | | **13-14** | **at least 596 MB** working set | **24-44 MB, 1 process** | **93-96%** |
+
+CPU at idle is about 0% for all of them, LiteTray included (0.01% over a 30 s sample). The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
+
+LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
+
+## License
+
+[MIT](LICENSE)
 
 **Settings**
 
@@ -101,4 +122,6 @@ LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB 
 - **OBS وVoicemeeter:** OBS يغيّر المشهد مع إعداد الصوت، وVoicemeeter يشتغل لحاله لما تختاره.
 - **TranslucentTB وWallpaper Engine:** يرجّع TranslucentTB لو انقفل، ويخلي صورة Wallpaper Engine خلفية ثابتة لما تطفيه.
 
-كل هذا وهو ياخذ **تقريباً ٣ ميقا رام وصفر معالج** وهو شغال بالخلفية.
+كل هذا وهو ياخذ **تقريباً ٣ ميقا رام وصفر معالج** وهو شغال بالخلفية، يعني ذاكرة أقل بـ **٩٣-٩٦٪** من البرامج الثلاثة اللي استبدلها مع بعض (جدول المقارنة فوق).
+
+الرخصة: MIT.
