@@ -145,4 +145,6 @@ LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB 
 
 كل هذا وهو ياخذ **تقريباً ٣ ميقا رام وصفر معالج** وهو شغال بالخلفية، يعني ذاكرة أقل بـ **٩٣-٩٦٪** من البرامج الثلاثة اللي استبدلها مع بعض (جدول المقارنة فوق).
 
+<p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
+
 الرخصة: MIT.
