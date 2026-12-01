@@ -14,7 +14,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -27,7 +27,7 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p litetray
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: litetray-exe
           path: target/release/litetray.exe
