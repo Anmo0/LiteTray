@@ -89,6 +89,8 @@ struct App {
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
     low_armed: Vec<(&'static str, bool)>,
     keeper_tx: Sender<keeper::Cmd>,
+    /// App icons for the volume rows.
+    icons: IconCache,
     /// TranslucentTB keeps closing; the tray menu offers to restart Explorer.
     ttb_stuck: bool,
 }
@@ -404,7 +406,7 @@ impl App {
         let f = &self.flyout;
         let master = if self.master_is_sonar() { self.sonar.as_ref().and_then(|s| s.master).unwrap_or(self.snap.master) } else { self.snap.master };
         f.set_master(master);
-        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume }).collect();
+        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name) }).collect();
         sync(f.get_apps(), apps, |m| f.set_apps(m));
         let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
         sync(f.get_monitors(), mons, |m| f.set_monitors(m));
@@ -1147,6 +1149,7 @@ fn main() {
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
         keeper_tx: keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))),
         ttb_stuck: false,
+        icons: IconCache::default(),
         sonar: None,
         master_dragged_until: Instant::now(),
         card: BatteryCard::new().expect("battery card"),
@@ -1187,6 +1190,41 @@ fn main() {
     let _ = slint::run_event_loop_until_quit();
     paths::log("event loop ended");
     APP.with(|a| a.borrow_mut().take());
+}
+
+/// App icons for the volume rows, read once per exe (pid -> exe path -> image). The UI thread
+/// is a COM STA, which the Shell's image factory needs.
+#[derive(Default)]
+struct IconCache {
+    paths: RefCell<std::collections::HashMap<u32, Option<String>>>,
+    images: RefCell<std::collections::HashMap<String, slint::Image>>,
+}
+
+impl IconCache {
+    fn get(&self, pid: u32, name: &str) -> slint::Image {
+        let path = self
+            .paths
+            .borrow_mut()
+            .entry(pid)
+            .or_insert_with(|| {
+                if name == "System sounds" {
+                    std::env::var("SystemRoot").ok().map(|r| format!(r"{r}\System32\SndVol.exe"))
+                } else {
+                    litetray::audio::exe_path(pid)
+                }
+            })
+            .clone();
+        let Some(path) = path else { return slint::Image::default() };
+        self.images
+            .borrow_mut()
+            .entry(path.clone())
+            .or_insert_with(|| {
+                litetray::appicon::exe_icon(&path, 32)
+                    .map(|(w, h, px)| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
+                    .unwrap_or_default()
+            })
+            .clone()
+    }
 }
 
 /// Segoe Fluent Icons glyph for a tracked device.

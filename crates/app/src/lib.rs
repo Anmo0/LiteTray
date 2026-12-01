@@ -18,3 +18,4 @@ pub mod layout_fix;
 pub mod capture;
 pub mod keeper;
 pub mod wallpaper;
+pub mod appicon;
