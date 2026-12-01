@@ -62,6 +62,25 @@ CPU at idle is about 0% for all of them, LiteTray included (0.01% over a 30 s sa
 
 LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until it is granted, release builds are unsigned).
+
+- Releases are built only by GitHub Actions from this repository's public source (`.github/workflows/release.yml`); nothing built on a personal PC is signed.
+- Committer and reviewer: [Anmo0](https://github.com/Anmo0). Approver: [Anmo0](https://github.com/Anmo0) approves every signing request.
+- Every release has a SHA-256 checksum next to the exe.
+
+## Privacy
+
+LiteTray doesn't collect, send or share any data. It makes no network connections except to programs on your own PC that you use with it: SteelSeries GG/Sonar's local API and OBS's local WebSocket server (both on `127.0.0.1`). Its settings stay in `%APPDATA%\LiteTray`.
+
+## Uninstall
+
+1. Right-click the tray icon, untick *Start with Windows*, then choose *Exit*.
+2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins and kept wallpaper pictures).
+
+If the wallpaper keeper set your wallpaper, pick another one in Windows Settings first, since the pictures live in that folder. LiteTray installs nothing else.
+
 ## License
 
 [MIT](LICENSE)
