@@ -83,6 +83,8 @@ LiteTray is for **Windows 11** (x64).
 
   The exe is `target\release\litetray.exe`. `cargo test --workspace` runs the tests for the pure logic in `crates/core`.
 
+**Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.1.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`).
+
 On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window.
 
 ## Settings
