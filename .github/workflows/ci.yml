@@ -1,0 +1,34 @@
+# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p litetray
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litetray-exe
+          path: target/release/litetray.exe
+          if-no-files-found: error
