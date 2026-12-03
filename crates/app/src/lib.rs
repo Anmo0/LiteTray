@@ -19,3 +19,5 @@ pub mod capture;
 pub mod keeper;
 pub mod wallpaper;
 pub mod appicon;
+pub mod net;
+pub mod updater;

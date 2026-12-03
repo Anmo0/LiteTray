@@ -116,3 +116,13 @@ Owner: give Discord two sliders, one for the call and one for its app sounds (mu
 | "Discord sounds" to 0.5 | Only pid 25948 (both its sessions) 0.50; call stayed 1.00; restored |
 ## Snapshot timing reverted (2026-12-01, 02:15)
 Owner preferred the earlier behaviour (snapshot only when the selection changes, 10 s wakes, lower cost); the 2 s / every-start version (425d98a) was reverted. To refresh the kept picture: pick a different wallpaper in Wallpaper Engine.
+
+## Updates and integrations, v1.2.0 (2026-12-03)
+Owner: one-click updates from GitHub (check every 3 days), and a general edition where Sonar, Voicemeeter and the rest are optional integrations, off for a new install, while the owner's own install stays as it is.
+
+| Check | Result |
+|---|---|
+| Owner's settings.ini (no integration keys, first_run_done = true) | Read as Sonar, Voicemeeter and OBS on; TranslucentTB and wallpaper keepers kept on; notices stay on the ASUS (core test `owners_old_settings_keep_their_integrations`) |
+| New user (blank settings, integrations off), run with its own APPDATA | No Sonar row in the panel; master slider is the Windows endpoint; batteries show only connected devices; four setups made, one per output, duplicate "Headphones" named from the brackets (GAMING DONGLE, Arctis Nova 7) |
+| Update from a 1.0.5 build with `--update-now` (real GitHub, release v1.1.0) | Found v1.1.0, downloaded it and its checksum, hash matched, litetray.exe swapped within ~1 s, old copy kept as litetray.old.exe and the new exe started (1.1.0 itself exits at once because it predates the wait-for-old-process step) |
+| Core | 66 tests: version comparison, release JSON (refused without a checksum or as a pre-release), checksum file, 3-day timing, settings migration |

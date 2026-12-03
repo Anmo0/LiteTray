@@ -126,7 +126,18 @@ fn main() {
         BatteryPick { name: "USB headset".into(), in_tray: false },
     ]));
     s.set_layout_fix(true);
-    s.window().set_position(slint::PhysicalPosition::new(1150, 60));
+    let integ = |name: &str, detail: &str, found: bool, enabled: bool| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled };
+    s.set_integrations(model(vec![
+        integ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", true, true),
+        integ("Voicemeeter", "Started in the background when a Sound Setup outputs to it.", true, false),
+        integ("OBS Studio", "Switches scene and audio inputs with the Sound Setup ([obs] rules in settings.ini).", false, false),
+        integ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", true, true),
+        integ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", false, false),
+    ]));
+    s.set_check_updates(true);
+    s.set_update_status("You have the latest version.".into());
+    s.window().set_size(slint::PhysicalSize::new(642, 1100));
+    s.window().set_position(slint::PhysicalPosition::new(1150, 20));
     s.show().unwrap();
 
     let (fw, cw, sw) = (f.as_weak(), card.as_weak(), s.as_weak());
