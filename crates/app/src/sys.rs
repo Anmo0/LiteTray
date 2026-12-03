@@ -222,3 +222,57 @@ pub fn restart_explorer() {
         }
     });
 }
+/// A string value from the registry, if present.
+fn reg_string(root: HKEY, subkey: &str, value: &str) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = (buf.len() * 2) as u32;
+    unsafe {
+        RegGetValueW(root, &windows::core::HSTRING::from(subkey), &windows::core::HSTRING::from(value), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut len)).ok().ok()?;
+    }
+    Some(String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]))
+}
+
+/// The optional integrations LiteTray can work with, and whether each is installed here.
+pub mod installed {
+    use super::*;
+    use std::path::Path;
+
+    fn env_path(var: &str, rest: &str) -> bool {
+        std::env::var(var).map(|v| Path::new(&v).join(rest).exists()).unwrap_or(false)
+    }
+
+    /// SteelSeries GG with Sonar (GG writes coreProps.json for its local API).
+    pub fn sonar() -> bool {
+        env_path("ProgramData", r"SteelSeries\GG\coreProps.json")
+    }
+
+    pub fn voicemeeter() -> bool {
+        reg_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\VB:Voicemeeter {17359A74-1236-5467}", "UninstallString").is_some()
+    }
+
+    pub fn obs() -> bool {
+        env_path("ProgramFiles", r"obs-studio\bin\64bit\obs64.exe") || env_path("APPDATA", r"obs-studio\plugin_config\obs-websocket")
+    }
+
+    /// TranslucentTB from the Microsoft Store.
+    pub fn translucenttb() -> bool {
+        crate::keeper::ttb_installed()
+    }
+
+    /// Wallpaper Engine from Steam (app 431960).
+    pub fn wallpaper_engine() -> bool {
+        [r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 431960", r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 431960"]
+            .iter()
+            .any(|k| reg_string(HKEY_LOCAL_MACHINE, k, "InstallLocation").is_some())
+    }
+}
+
+/// True when an Arabic keyboard layout is installed (the layout fix is for Arabic/English).
+pub fn has_arabic_layout() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
+    unsafe {
+        let mut list = [HKL::default(); 32];
+        let n = GetKeyboardLayoutList(Some(&mut list)) as usize;
+        list[..n.min(32)].iter().any(|h| (h.0 as usize & 0x3FF) == 0x01)
+    }
+}

@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, keeper, layout_fix, obs, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{batteries, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -38,6 +38,7 @@ const MENU_SETTINGS: usize = 1;
 const MENU_STARTUP: usize = 2;
 const MENU_EXIT: usize = 3;
 const MENU_RESTART_EXPLORER: usize = 4;
+const MENU_UPDATE: usize = 5;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
 
 struct Mon {
@@ -91,6 +92,14 @@ struct App {
     keeper_tx: Sender<keeper::Cmd>,
     /// App icons for the volume rows.
     icons: IconCache,
+    updater_tx: Sender<updater::Cmd>,
+    /// A newer release found on GitHub.
+    update: Option<litetray_core::update::Release>,
+    update_status: String,
+    /// The version the user was last told about (one notification per version).
+    update_told: Option<String>,
+    /// Started with --update-now: check at once and install whatever is newer.
+    update_now: bool,
     /// TranslucentTB keeps closing; the tray menu offers to restart Explorer.
     ttb_stuck: bool,
 }
@@ -235,7 +244,7 @@ impl App {
     fn apply(&mut self, i: usize, notify: bool) {
         if let Some(s) = self.settings.setups.get(i) {
             // The Voicemeeter setup needs the Voicemeeter app running (owner, 2026-11-30).
-            if s.default_output.name.contains("Voicemeeter") || s.comms_output.name.contains("Voicemeeter") {
+            if self.settings.voicemeeter && (s.default_output.name.contains("Voicemeeter") || s.comms_output.name.contains("Voicemeeter")) {
                 sys::ensure_voicemeeter();
             }
             let _ = self.audio.send(audio_thread::Cmd::Apply { setup: s.clone(), notify });
@@ -293,23 +302,56 @@ impl App {
         }
     }
 
-    /// First run: create the Sonar and Voicemeeter setups if their devices exist.
+    /// When there are no setups yet: the Sonar and Voicemeeter setups if those integrations are
+    /// on and their devices exist; otherwise one setup per output, so the hotkey switches
+    /// between your speakers and headphones out of the box.
     fn ensure_default_setups(&mut self) {
         if !self.settings.setups.is_empty() || self.snap.outputs.is_empty() {
             return;
         }
-        let find = |needle: &str| self.snap.outputs.iter().find(|d| d.name.contains(needle)).map(|d| DeviceRef { id: d.id.clone(), name: d.name.clone() });
-        if let (Some(g), Some(c)) = (find("Sonar - Gaming"), find("Sonar - Chat")) {
-            self.settings.setups.push(SoundSetup { name: "Sonar".into(), default_output: g, comms_output: c, pins: PinPolicy::Keep });
-        }
-        if let Some(v) = find("Voicemeeter VAIO") {
-            self.settings.setups.push(SoundSetup { name: "Voicemeeter".into(), default_output: v.clone(), comms_output: v, pins: PinPolicy::Release });
+        self.add_integration_setup(0);
+        self.add_integration_setup(1);
+        if self.settings.setups.is_empty() {
+            let plain: Vec<_> = self.snap.outputs.iter().filter(|d| !is_virtual_output(&d.name)).take(4).cloned().collect();
+            if plain.len() >= 2 {
+                let short = |n: &str| n.split(" (").next().unwrap_or(n).to_string();
+                for d in &plain {
+                    // "Headphones (2- Arctis Nova 7)": the short name, or the part in brackets
+                    // when another output has the same short name.
+                    let mut name = short(&d.name);
+                    if plain.iter().filter(|o| short(&o.name) == name).count() > 1 {
+                        if let Some(inner) = d.name.split_once(" (").map(|(_, r)| r.trim_end_matches(')')) {
+                            name = inner.split_once("- ").filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit())).map(|(_, r)| r).unwrap_or(inner).to_string();
+                        }
+                    }
+                    let dev = DeviceRef { id: d.id.clone(), name: d.name.clone() };
+                    self.settings.setups.push(SoundSetup { name, default_output: dev.clone(), comms_output: dev, pins: PinPolicy::Keep });
+                }
+            }
         }
         if !self.settings.setups.is_empty() {
             save_settings(&self.settings);
         }
     }
 
+    /// Adds the Sonar (0) or Voicemeeter (1) setup when that integration is on, its devices
+    /// exist and no setup by that name is there yet.
+    fn add_integration_setup(&mut self, which: usize) {
+        let find = |needle: &str| self.snap.outputs.iter().find(|d| d.name.contains(needle)).map(|d| DeviceRef { id: d.id.clone(), name: d.name.clone() });
+        let setup = match which {
+            0 if self.settings.sonar => match (find("Sonar - Gaming"), find("Sonar - Chat")) {
+                (Some(g), Some(c)) => Some(SoundSetup { name: "Sonar".into(), default_output: g, comms_output: c, pins: PinPolicy::Keep }),
+                _ => None,
+            },
+            1 if self.settings.voicemeeter => find("Voicemeeter VAIO").map(|v| SoundSetup { name: "Voicemeeter".into(), default_output: v.clone(), comms_output: v, pins: PinPolicy::Release }),
+            _ => None,
+        };
+        if let Some(s) = setup {
+            if !self.settings.setups.iter().any(|x| x.name == s.name) {
+                self.settings.setups.push(s);
+            }
+        }
+    }
     fn setup_from_current(&self) -> Option<SoundSetup> {
         let name_of = |id: &str| self.snap.outputs.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
         if self.snap.default_output.is_empty() {
@@ -398,7 +440,7 @@ impl App {
     /// slider then drives Sonar's own master volume.
     fn master_is_sonar(&self) -> bool {
         let default_name = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("");
-        default_name.contains("SteelSeries Sonar") && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
+        self.settings.sonar && default_name.contains("SteelSeries Sonar") && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
     }
 
     /// Only the slider rows (master, apps, monitors): cheap enough to run on every drag step.
@@ -451,7 +493,9 @@ impl App {
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
-        let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+        if self.settings.sonar {
+            let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+        }
         self.reread_monitors();
         self.update_flyout();
         self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
@@ -559,6 +603,10 @@ impl App {
             .map(|d| BatteryPick { name: d.name.into(), in_tray: self.settings.tray_batteries.iter().any(|t| t == d.key) })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
+        w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
+        w.set_check_updates(self.settings.check_updates);
+        w.set_update_status(self.update_status.as_str().into());
+        w.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
 
     fn open_settings(&mut self) {
@@ -607,8 +655,10 @@ impl App {
 
     /// Rows for the battery card and the flyout.
     fn battery_rows(&self) -> Vec<BatteryRow> {
+        // Only devices that are here: a new user doesn't see a list of someone else's hardware.
         self.batteries
             .iter()
+            .filter(|s| !matches!(s.level, batteries::Level::Unknown))
             .map(|s| {
                 let (percent, battery, status, tint) = match &s.level {
                     batteries::Level::Battery(r) => (
@@ -705,6 +755,9 @@ impl App {
     /// OBS follows the Sound Setup: its scene, and each named audio input on the right device
     /// (owner, 2026-11-30: Voicemeeter = scene "2p", Sonar = scene "Record").
     fn sync_obs(&mut self, setup: &str) {
+        if !self.settings.obs_sync {
+            return;
+        }
         let Some(rule) = self.settings.obs_rule(setup).cloned() else { return };
         let mut audio = Vec::new();
         for (input, device) in &rule.audio {
@@ -729,7 +782,7 @@ impl App {
     fn on_sonar(&mut self, s: Option<sonar::State>) {
         paths::log(&format!("sonar {s:?}"));
         let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
-        let mut s = s;
+        let mut s = if self.settings.sonar { s } else { None };
         // While the master slider is being dragged, keep its value rather than an older reading.
         if Instant::now() < self.master_dragged_until {
             if let (Some(new), Some(old)) = (s.as_mut(), self.sonar.as_ref()) {
@@ -769,6 +822,7 @@ impl App {
         let _ = self.sonar_tx.send(sonar::Cmd::Quit);
         let _ = self.obs_tx.send(obs::Cmd::Quit);
         let _ = self.keeper_tx.send(keeper::Cmd::Quit);
+        let _ = self.updater_tx.send(updater::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
         let _ = slint::quit_event_loop();
@@ -791,12 +845,118 @@ impl App {
         }
     }
 
-    fn context_menu(&mut self) {
-        unsafe {
+    // ---------- updates ----------
+
+    /// Asks GitHub when the last check is 3 days old (or never ran), if checks are on.
+    fn maybe_check_updates(&mut self) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if self.settings.check_updates && litetray_core::update::check_due(now, self.settings.last_update_check) {
+            let _ = self.updater_tx.send(updater::Cmd::Check);
+        }
+    }
+
+    fn install_update(&mut self) {
+        if let Some(r) = self.update.clone() {
+            let _ = self.updater_tx.send(updater::Cmd::Install(r));
+        }
+    }
+
+    fn on_updater(&mut self, e: updater::Event) {
+        paths::log(&format!("updater {e:?}"));
+        match e {
+            updater::Event::Checked { at } => {
+                self.settings.last_update_check = at;
+                save_settings(&self.settings);
+            }
+            updater::Event::Available(r) => {
+                self.update_status = format!("LiteTray {} is available (you have {}).", r.version, env!("CARGO_PKG_VERSION"));
+                if self.update_told.as_deref() != Some(r.version.as_str()) {
+                    self.update_told = Some(r.version.clone());
+                    self.tray.notify("LiteTray update", &format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version));
+                }
+                self.update = Some(r);
+                if self.update_now {
+                    self.install_update();
+                }
+            }
+            updater::Event::UpToDate => {
+                self.update = None;
+                self.update_status = format!("You have the latest version ({}).", env!("CARGO_PKG_VERSION"));
+            }
+            updater::Event::CheckFailed(e) => self.update_status = format!("Couldn't check for updates: {e}"),
+            updater::Event::Downloading(v) => {
+                self.update_status = format!("Downloading {v}\u{2026}");
+                self.notice(&format!("Updating to {v}\u{2026}"));
+            }
+            updater::Event::Restarting(_) => {
+                self.exit();
+                return;
+            }
+            updater::Event::InstallFailed(e) => {
+                self.update_status = format!("Update failed: {e}");
+                self.notice("Update failed");
+            }
+        }
+        self.update_settings_window();
+    }
+
+    // ---------- integrations ----------
+
+    /// (name, what it does, installed here, turned on), in the Settings order.
+    fn integration_rows(&self) -> Vec<IntegrationRow> {
+        use sys::installed;
+        let s = &self.settings;
+        [
+            ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", installed::sonar(), s.sonar),
+            ("Voicemeeter", "Started in the background when a Sound Setup outputs to it.", installed::voicemeeter(), s.voicemeeter),
+            ("OBS Studio", "Switches scene and audio inputs with the Sound Setup ([obs] rules in settings.ini).", installed::obs(), s.obs_sync),
+            ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", installed::translucenttb(), s.keep_translucenttb),
+            ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", installed::wallpaper_engine(), s.keep_wallpaper),
+        ]
+        .into_iter()
+        .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })
+        .collect()
+    }
+
+    fn set_integration(&mut self, i: usize, on: bool) {
+        match i {
+            0 => {
+                self.settings.sonar = on;
+                if on {
+                    let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+                    self.add_integration_setup(0);
+                } else {
+                    self.sonar = None;
+                }
+            }
+            1 => {
+                self.settings.voicemeeter = on;
+                if on {
+                    self.add_integration_setup(1);
+                }
+            }
+            2 => self.settings.obs_sync = on,
+            3 => self.settings.keep_translucenttb = on,
+            4 => self.settings.keep_wallpaper = on,
+            _ => return,
+        }
+        if i >= 3 {
+            let _ = self.keeper_tx.send(keeper::Cmd::Set { ttb: self.settings.keep_translucenttb, wallpaper: self.settings.keep_wallpaper });
+        }
+        save_settings(&self.settings);
+        self.update_flyout();
+        self.update_settings_window();
+    }
+
+    fn context_menu(&mut self) {        unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
             let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, w!("Settings"));
             let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
             let _ = AppendMenuW(m, flags, MENU_STARTUP, w!("Start with Windows"));
+            if let Some(r) = &self.update {
+                let label = windows::core::HSTRING::from(format!("Update to {}", r.version));
+                let _ = AppendMenuW(m, MF_STRING, MENU_UPDATE, &label);
+            }
             if self.ttb_stuck {
                 let _ = AppendMenuW(m, MF_STRING, MENU_RESTART_EXPLORER, w!("Restart Explorer (clear the taskbar again)"));
             }
@@ -813,6 +973,7 @@ impl App {
                     let _ = sys::set_start_with_windows(!sys::starts_with_windows());
                 }
                 MENU_EXIT => self.exit(),
+                MENU_UPDATE => self.install_update(),
                 MENU_RESTART_EXPLORER => {
                     self.ttb_stuck = false;
                     sys::restart_explorer();
@@ -1058,6 +1219,18 @@ fn wire_settings(w: &SettingsWindow) {
         a.update_settings_window();
     }));
     w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
+    w.on_integration_toggled(|i, on| with_app(move |a| a.set_integration(i as usize, on)));
+    w.on_check_updates_toggled(|on| with_app(move |a| {
+        a.settings.check_updates = on;
+        save_settings(&a.settings);
+        a.maybe_check_updates();
+    }));
+    w.on_check_now(|| with_app(|a| {
+        a.update_status = "Checking\u{2026}".into();
+        a.update_settings_window();
+        let _ = a.updater_tx.send(updater::Cmd::Check);
+    }));
+    w.on_install_update(|| with_app(|a| a.install_update()));
     let _ = w.as_weak();
 }
 
@@ -1071,6 +1244,8 @@ fn main() {
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     }
+    // After an update the new exe waits here for the old process to exit (it holds the mutex).
+    updater::finish_update(&std::env::args().collect::<Vec<_>>());
     let Some(_mutex) = sys::single_instance() else {
         unsafe {
             if let Ok(h) = FindWindowW(w!("LiteTrayMsg"), PCWSTR::null()) {
@@ -1079,7 +1254,11 @@ fn main() {
         }
         return;
     };
-    let settings = std::fs::read_to_string(paths::settings_file()).map(|t| Settings::from_text(&t)).unwrap_or_default();
+    let mut settings = std::fs::read_to_string(paths::settings_file()).map(|t| Settings::from_text(&t)).unwrap_or_default();
+    // A new install: the layout fix only for people who type Arabic.
+    if !settings.first_run_done {
+        settings.layout_fix = sys::has_arabic_layout();
+    }
 
     // The flyout and the battery card must never get a taskbar button. Winit re-applies its own
     // styles on every show (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at
@@ -1150,6 +1329,11 @@ fn main() {
         keeper_tx: keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))),
         ttb_stuck: false,
         icons: IconCache::default(),
+        updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
+        update: None,
+        update_status: String::new(),
+        update_told: None,
+        update_now: std::env::args().any(|a| a == "--update-now"),
         sonar: None,
         master_dragged_until: Instant::now(),
         card: BatteryCard::new().expect("battery card"),
@@ -1185,6 +1369,16 @@ fn main() {
             post(|a| a.open_settings());
         }
     });
+
+    // Update check: a minute after start, then hourly (it only asks GitHub every 3 days).
+    with_app(|a| {
+        if a.update_now {
+            let _ = a.updater_tx.send(updater::Cmd::Check);
+        }
+    });
+    slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
+    let hourly = slint::Timer::default();
+    hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 
     paths::log("start: event loop");
     let _ = slint::run_event_loop_until_quit();
@@ -1225,6 +1419,11 @@ impl IconCache {
             })
             .clone()
     }
+}
+
+/// Sonar's and Voicemeeter's virtual devices: not offered as plain setups for a new user.
+fn is_virtual_output(name: &str) -> bool {
+    ["SteelSeries Sonar", "Voicemeeter", "VB-Audio"].iter().any(|n| name.contains(n))
 }
 
 /// Segoe Fluent Icons glyph for a tracked device.

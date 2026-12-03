@@ -151,7 +151,7 @@ impl WallpaperState {
     }
 }
 
-fn ttb_installed() -> bool {
+pub fn ttb_installed() -> bool {
     std::env::var("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Packages").join(TTB_FAMILY).is_dir()).unwrap_or(false)
 }
 

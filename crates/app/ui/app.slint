@@ -239,6 +239,8 @@ export component Flyout inherits Window {
 export struct SetupEdit { name: string, default-index: int, comms-index: int, release: bool }
 export struct CalibrationEdit { name: string, min: int, max: int }
 export struct BatteryPick { name: string, in-tray: bool }
+// An optional integration: found on this PC or not, and turned on or not.
+export struct IntegrationRow { name: string, detail: string, found: bool, enabled: bool }
 
 export component SettingsWindow inherits Window {
     title: "LiteTray Settings";
@@ -258,8 +260,17 @@ export component SettingsWindow inherits Window {
     in-out property <[BatteryPick]> batteries;
     in-out property <bool> layout-fix;
     in property <string> fix-status;
+    in property <[IntegrationRow]> integrations;
+    in-out property <bool> check-updates;
+    in property <string> update-status;
+    // The version of an available update, or empty.
+    in property <string> update-version;
 
     callback add-from-current();
+    callback integration-toggled(int, bool);
+    callback check-updates-toggled(bool);
+    callback check-now();
+    callback install-update();
     callback setup-changed(int, SetupEdit);
     callback move-setup(int, int);
     callback delete-setup(int);
@@ -331,6 +342,24 @@ export component SettingsWindow inherits Window {
             }
             if root.hotkey-status != "": Text { text: root.hotkey-status; color: #e8a33d; }
 
+            Section { text: "INTEGRATIONS (apps LiteTray can work with, found on this PC)"; }
+            for g[i] in root.integrations: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: g.name; font-weight: 600; }
+                    Text { text: g.detail; font-size: 12px; color: Palette.foreground.with-alpha(0.65); wrap: word-wrap; }
+                }
+                Switch {
+                    width: 150px;
+                    text: g.found ? (g.enabled ? "On" : "Off") : "Not installed";
+                    enabled: g.found;
+                    checked: g.enabled && g.found;
+                    toggled => { root.integration-toggled(i, self.checked); }
+                }
+            }
+
             Section { text: "BRIGHTNESS CALIBRATION (monitor value at 0% and 100%)"; }
             for c[i] in root.calibrations: HorizontalLayout {
                 spacing: 8px;
@@ -374,6 +403,20 @@ export component SettingsWindow inherits Window {
                 toggled => { root.start-with-windows-toggled(self.checked); }
             }
             Button { text: "Choose which tray icons Windows shows\u{2026}"; clicked => { root.open-tray-settings(); } }
+
+            Section { text: "UPDATES"; }
+            CheckBox {
+                text: "Check GitHub for a new version every 3 days";
+                checked <=> root.check-updates;
+                toggled => { root.check-updates-toggled(self.checked); }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Button { text: "Check now"; clicked => { root.check-now(); } }
+                if root.update-version != "": Button { text: "Update to " + root.update-version; primary: true; clicked => { root.install-update(); } }
+            }
+            if root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Palette.foreground.with-alpha(0.7); wrap: word-wrap; }
         }
     }
 }

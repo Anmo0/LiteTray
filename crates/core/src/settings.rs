@@ -17,7 +17,7 @@ pub struct ObsRule {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub cycle_hotkey: String,
-    /// EDID ID of the monitor that shows on-screen notices (the ZOWIE).
+    /// EDID ID of the monitor that shows on-screen notices; empty = the primary monitor.
     pub notice_monitor: String,
     pub brightness_link: bool,
     pub first_run_done: bool,
@@ -36,6 +36,18 @@ pub struct Settings {
     pub keep_translucenttb: bool,
     /// Keep Wallpaper Engine's wallpaper as the Windows wallpaper (shown when it's off).
     pub keep_wallpaper: bool,
+    /// Integrations, off for a new install and turned on from Settings (an install from
+    /// before they existed keeps them on, see from_text).
+    /// SteelSeries Sonar: output picker, Sonar master volume.
+    pub sonar: bool,
+    /// Voicemeeter: started in the background when a setup outputs to it.
+    pub voicemeeter: bool,
+    /// OBS: scene and audio inputs follow the Sound Setup (`[obs SETUP]` rules).
+    pub obs_sync: bool,
+    /// Look for a newer release on GitHub every few days.
+    pub check_updates: bool,
+    /// When the last update check ran (Unix seconds; 0 = never).
+    pub last_update_check: u64,
     /// Layout fix hotkeys: smart, to Arabic, to English, undo (radd's defaults).
     pub fix_hotkeys: [String; 4],
     /// OBS rules per Sound Setup (`[obs SETUP]` sections).
@@ -46,7 +58,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             cycle_hotkey: "Ctrl+Alt+S".into(),
-            notice_monitor: "AUS27EF".into(),
+            notice_monitor: String::new(),
             brightness_link: false,
             first_run_done: false,
             last_setup: None,
@@ -55,8 +67,13 @@ impl Default for Settings {
             monitors: Vec::new(),
             tray_batteries: Vec::new(),
             layout_fix: true,
-            keep_translucenttb: true,
-            keep_wallpaper: true,
+            keep_translucenttb: false,
+            keep_wallpaper: false,
+            sonar: false,
+            voicemeeter: false,
+            obs_sync: false,
+            check_updates: true,
+            last_update_check: 0,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
             obs: Vec::new(),
         }
@@ -89,6 +106,8 @@ impl Settings {
         o += &format!("layout_fix = {}\n", self.layout_fix);
         o += &format!("keep_translucenttb = {}\n", self.keep_translucenttb);
         o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
+        o += &format!("sonar = {}\nvoicemeeter = {}\nobs_sync = {}\n", self.sonar, self.voicemeeter, self.obs_sync);
+        o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
             o += &format!("{k} = {v}\n");
         }
@@ -138,6 +157,7 @@ impl Settings {
         }
         let mut s = Settings::default();
         let mut sec = Sec::None;
+        let mut saw_integrations = false;
         for line in text.lines().map(str::trim) {
             if let Some(h) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 flush(std::mem::replace(&mut sec, Sec::None), &mut s);
@@ -165,8 +185,19 @@ impl Settings {
                     "last_setup" if !v.is_empty() => s.last_setup = Some(v),
                     "pins_released" => s.pins_released = v == "true",
                     "layout_fix" => s.layout_fix = v == "true",
-                    "keep_translucenttb" => s.keep_translucenttb = v != "false",
-                    "keep_wallpaper" => s.keep_wallpaper = v != "false",
+                    "keep_translucenttb" => s.keep_translucenttb = v == "true",
+                    "keep_wallpaper" => s.keep_wallpaper = v == "true",
+                    "sonar" | "voicemeeter" | "obs_sync" => {
+                        saw_integrations = true;
+                        let on = v == "true";
+                        match k {
+                            "sonar" => s.sonar = on,
+                            "voicemeeter" => s.voicemeeter = on,
+                            _ => s.obs_sync = on,
+                        }
+                    }
+                    "check_updates" => s.check_updates = v != "false",
+                    "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -211,6 +242,13 @@ impl Settings {
             }
         }
         flush(sec, &mut s);
+        // A settings file from before integrations existed belongs to the owner's own install,
+        // which used Sonar, Voicemeeter and OBS: keep them on so nothing changes for it.
+        if !saw_integrations && s.first_run_done {
+            s.sonar = true;
+            s.voicemeeter = true;
+            s.obs_sync = true;
+        }
         s
     }
 }
@@ -276,6 +314,11 @@ mod tests {
             layout_fix: false,
             keep_translucenttb: false,
             keep_wallpaper: false,
+            sonar: true,
+            voicemeeter: false,
+            obs_sync: true,
+            check_updates: false,
+            last_update_check: 1_796_000_000,
             fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
             obs: vec![
                 ObsRule {
@@ -300,13 +343,26 @@ mod tests {
     }
 
     #[test]
-    fn keepers_default_on_and_parse_off() {
+    fn new_install_starts_plain() {
         let d = Settings::default();
-        assert!(d.keep_translucenttb && d.keep_wallpaper);
-        let s = Settings::from_text("[general]\nkeep_translucenttb = false\nkeep_wallpaper = false\n");
-        assert!(!s.keep_translucenttb && !s.keep_wallpaper);
+        assert!(!d.keep_translucenttb && !d.keep_wallpaper && !d.sonar && !d.voicemeeter && !d.obs_sync);
+        assert!(d.check_updates, "update checks are on by default");
+        assert_eq!(d.notice_monitor, "", "notices go to the primary monitor");
     }
 
+    #[test]
+    fn owners_old_settings_keep_their_integrations() {
+        // A file written before integrations existed, by an install that had run before.
+        let old = "[general]\nfirst_run_done = true\nkeep_translucenttb = true\nkeep_wallpaper = true\n";
+        let s = Settings::from_text(old);
+        assert!(s.sonar && s.voicemeeter && s.obs_sync, "the owner's install keeps Sonar, Voicemeeter and OBS");
+        assert!(s.keep_translucenttb && s.keep_wallpaper);
+        // Once written with the switches, they are taken as they are.
+        let s = Settings::from_text("[general]\nfirst_run_done = true\nsonar = false\nvoicemeeter = true\nobs_sync = false\n");
+        assert!(!s.sonar && s.voicemeeter && !s.obs_sync);
+        // A brand-new install never gets them switched on by this rule.
+        assert!(!Settings::from_text("[general]\nfirst_run_done = false\n").sonar);
+    }
     #[test]
     fn round_trip_keeps_everything_in_order() {
         let s = sample();
