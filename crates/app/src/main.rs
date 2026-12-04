@@ -803,6 +803,8 @@ impl App {
         let Some(s) = self.sonar.as_mut() else { return };
         let Some(d) = s.outputs.get(i).cloned() else { return };
         s.current = Some(d.id.clone());
+        // Sonar plays through this device: make sure Windows doesn't have it muted.
+        let _ = self.audio.send(audio_thread::Cmd::Unmute(d.id.clone()));
         let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
         self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)));
         self.update_flyout();
