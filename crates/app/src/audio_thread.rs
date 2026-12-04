@@ -19,6 +19,8 @@ pub enum Cmd {
     Apply { setup: SoundSetup, notify: bool },
     SetMaster(f32),
     SetApp(u32, f32),
+    /// Unmute an output (by id) that sound is being sent to.
+    Unmute(String),
     /// From the session notification: a process opened an audio session.
     NewSession(u32),
     Quit,
@@ -133,7 +135,10 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
                                     DefaultRole::Output => &[eConsole, eMultimedia],
                                     DefaultRole::Communications => &[eCommunications],
                                 };
-                                audio.set_default_output(device_id, roles).map_err(|e| e.message())
+                                let r = audio.set_default_output(device_id, roles).map_err(|e| e.message());
+                                // Switching to a device means wanting to hear it.
+                                let _ = audio.unmute(device_id);
+                                r
                             }
                         }
                         Action::RestorePins => match pins.as_mut() {
@@ -157,6 +162,9 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
             }
             Cmd::SetMaster(v) => {
                 let _ = audio.set_master(v);
+            }
+            Cmd::Unmute(id) => {
+                let _ = audio.unmute(&id);
             }
             Cmd::SetApp(pid, v) => {
                 let _ = audio.set_app_volume(pid, v);

@@ -184,6 +184,20 @@ impl Audio {
         }
     }
 
+    /// Unmutes an output in Windows. Sending sound to a muted device (Sonar's output picker, a
+    /// Sound Setup) otherwise plays nothing (2026-12-04: the monitor speaker was muted).
+    pub fn unmute(&self, id: &str) -> Result<()> {
+        unsafe {
+            let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+            let dev = self.enumerator.GetDevice(PCWSTR(wide.as_ptr()))?;
+            let ev: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None)?;
+            if ev.GetMute()?.as_bool() {
+                ev.SetMute(false, std::ptr::null())?;
+            }
+            Ok(())
+        }
+    }
+
     pub fn set_master(&self, volume: f32) -> Result<()> {
         unsafe {
             let ev: IAudioEndpointVolume = self.default_device()?.Activate(CLSCTX_ALL, None)?;
