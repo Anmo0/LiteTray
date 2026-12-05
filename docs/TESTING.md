@@ -128,3 +128,6 @@ Owner: one-click updates from GitHub (check every 3 days), and a general edition
 | Core | 66 tests: version comparison, release JSON (refused without a checksum or as a pre-release), checksum file, 3-day timing, settings migration |
 ## No sound on the monitor speaker (2026-12-04)
 Owner switched Sonar's output to the VG27AQ3A and heard nothing. Sonar routed all four channels there correctly; the monitor's Windows endpoint was muted. LiteTray now unmutes a device when it sends sound to it: the Sonar output picker and a Sound Setup's default output. Tested: muted the endpoint, LiteTray's `Audio::unmute` brought it back.
+
+## Start with Windows came up late (2026-12-05, v1.2.2)
+Owner: LiteTray didn't start at power-on. The Shell-Core log showed it did, but Windows started the Run-key apps in batches: sign-in at 6:20:19, LiteTray at 6:22:04. *Start with Windows* now creates a Task Scheduler task with a sign-in trigger (no admin needed), which runs right at sign-in; the Run key is the fallback if the task can't be created, and an install that used the Run key moves to the task on its next start. Tested: the owner's install moved over (task created, Run entry removed), and `schtasks /run /tn LiteTray` started it.

@@ -23,8 +23,90 @@ fn exe_command() -> String {
     format!("\"{exe}\"")
 }
 
-/// Whether the HKCU Run entry exists and points at this exe.
+/// "Start with Windows" uses a Task Scheduler task with a sign-in trigger: Windows runs it as
+/// soon as you sign in, while Run-key apps are held back and started in batches (2026-12-05:
+/// LiteTray came up 1 min 45 s after sign-in). The Run key stays as the fallback when the task
+/// can't be created.
+const TASK_NAME: &str = "LiteTray";
+
 pub fn starts_with_windows() -> bool {
+    logon_task_present() || run_key_present()
+}
+
+pub fn set_start_with_windows(on: bool) -> windows::core::Result<()> {
+    if on {
+        match create_logon_task() {
+            Ok(()) => {
+                // Only one starter: a second start would open the panel at sign-in.
+                let _ = run_key_set(false);
+                Ok(())
+            }
+            Err(e) => {
+                crate::paths::log(&format!("startup task: {e}; using the Run key"));
+                run_key_set(true)
+            }
+        }
+    } else {
+        let _ = delete_logon_task();
+        run_key_set(false)
+    }
+}
+
+/// Moves an install that starts through the Run key over to the sign-in task.
+pub fn upgrade_startup() {
+    if run_key_present() && !logon_task_present() && create_logon_task().is_ok() {
+        let _ = run_key_set(false);
+    }
+}
+
+fn schtasks(args: &[&str]) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("schtasks").args(args).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    if out.status.success() { Ok(text) } else { Err(text.trim().to_string()) }
+}
+
+/// The task exists and starts this exe (a moved exe doesn't count).
+fn logon_task_present() -> bool {
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    schtasks(&["/query", "/tn", TASK_NAME, "/xml"]).map(|x| x.to_lowercase().contains(&xml_escape(&exe).to_lowercase())).unwrap_or(false)
+}
+
+fn create_logon_task() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+    let user = format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default());
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts LiteTray when you sign in.</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>
+  <Actions Context="Author"><Exec><Command>{exe}</Command></Exec></Actions>
+</Task>
+"#,
+        user = xml_escape(&user),
+        exe = xml_escape(&exe)
+    );
+    let path = std::env::temp_dir().join("litetray-task.xml");
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(xml.encode_utf16().flat_map(|u| u.to_le_bytes()));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    let r = schtasks(&["/create", "/tn", TASK_NAME, "/xml", &path.display().to_string(), "/f"]).map(|_| ());
+    let _ = std::fs::remove_file(&path);
+    r
+}
+
+fn delete_logon_task() -> Result<(), String> {
+    schtasks(&["/delete", "/tn", TASK_NAME, "/f"]).map(|_| ())
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Whether the HKCU Run entry exists and points at this exe.
+fn run_key_present() -> bool {
     let mut buf = [0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut len)) };
@@ -35,7 +117,7 @@ pub fn starts_with_windows() -> bool {
     s.eq_ignore_ascii_case(&exe_command())
 }
 
-pub fn set_start_with_windows(on: bool) -> windows::core::Result<()> {
+fn run_key_set(on: bool) -> windows::core::Result<()> {
     unsafe {
         let mut key = HKEY::default();
         RegCreateKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, None, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut key, None).ok()?;
@@ -51,7 +133,6 @@ pub fn set_start_with_windows(on: bool) -> windows::core::Result<()> {
         r.ok()
     }
 }
-
 /// Holds the single-instance mutex; None means another LiteTray is already running.
 pub fn single_instance() -> Option<HANDLE> {
     unsafe {
