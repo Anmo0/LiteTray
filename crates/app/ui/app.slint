@@ -127,6 +127,159 @@ export component BatteryCard inherits Window {
     }
 }
 
+// One line of today's times in the prayer card; `next` marks the prayer coming up.
+export struct PrayerRow { name: string, adhan: string, iqama: string, next: bool }
+
+// Islamic geometric palette for the prayer card: deep green, gold and ivory.
+global Islamic {
+    out property <color> gold: #d4af37;
+    out property <color> gold-soft: #d4af3740;
+    out property <color> ivory: #f3ead3;
+    out property <color> muted: #f3ead3a0;
+    out property <color> green: #0f3b30;
+    out property <color> green-deep: #07211b;
+    out property <color> panel: #ffffff0d;
+}
+
+// The eight-pointed star (Rub el Hizb): two squares, one turned 45 degrees.
+component Star inherits Rectangle {
+    in property <color> tint: Islamic.gold;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; fill: root.tint; commands: "M 15 15 L 85 15 L 85 85 L 15 85 Z"; }
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; fill: root.tint; commands: "M 50 0 L 100 50 L 50 100 L 0 50 Z"; }
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; fill: Islamic.green-deep; commands: "M 50 34 L 66 50 L 50 66 L 34 50 Z"; }
+}
+
+// A thin gold rule with a star in the middle.
+component Ornament inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: stretch;
+    Rectangle { height: 1px; y: (parent.height - 1px) / 2; background: @linear-gradient(90deg, #d4af3700 0%, Islamic.gold 100%); horizontal-stretch: 1; }
+    Star { size: 10px; }
+    Rectangle { height: 1px; y: (parent.height - 1px) / 2; background: @linear-gradient(90deg, Islamic.gold 0%, #d4af3700 100%); horizontal-stretch: 1; }
+}
+
+// One countdown: "Adhan in" over the big value over the clock time.
+component Countdown inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> at;
+    in property <color> tint: Islamic.ivory;
+    in property <bool> rtl;
+    horizontal-stretch: 1;
+    spacing: 2px;
+    Text { text: root.label; font-size: 17px; color: Islamic.muted; horizontal-alignment: center; }
+    Text { text: root.value; font-size: 36px; font-weight: 700; color: root.tint; horizontal-alignment: center; }
+    Text { text: root.at; font-size: 17px; color: Islamic.muted; horizontal-alignment: center; }
+}
+
+// Opened from the prayer readout on the taskbar: the next prayer with countdowns to its adhan
+// and iqama, then today's times, in an Islamic style. Arabic lays out right to left.
+export component PrayerCard inherits Window {
+    title: "LiteTray Prayer Times";
+    no-frame: true;
+    always-on-top: true;
+    width: 420px;
+    default-font-family: root.face;
+    background: @linear-gradient(165deg, Islamic.green 0%, Islamic.green-deep 100%);
+    /// Font for the card: an elegant Arabic face (Amiri, else Sakkal Majalla) or Segoe UI.
+    in property <string> face: "Segoe UI Variable Text";
+    in property <bool> rtl;
+    in property <string> title-text: "Prayer Times";
+    in property <string> hijri;
+    in property <string> city;
+    in property <string> next-name;
+    in property <string> adhan-label: "Adhan in";
+    in property <string> iqama-label: "Iqama in";
+    in property <string> adhan-in;
+    in property <string> adhan-at;
+    in property <string> iqama-in;
+    in property <string> iqama-at;
+    in property <string> col-today: "Today";
+    in property <string> col-adhan: "Adhan";
+    in property <string> col-iqama: "Iqama";
+    in property <[PrayerRow]> rows;
+
+    // A faint band of stars across the top, like a tile frieze.
+    Rectangle {
+        x: 0; y: 0; width: 100%; height: 26px;
+        clip: true;
+        opacity: 0.16;
+        HorizontalLayout {
+            spacing: 6px;
+            padding-left: 4px;
+            for i in 26: Star { size: 14px; y: 6px; }
+        }
+    }
+
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 32px;
+        spacing: 8px;
+        // Header: star, title and Hijri date on the reading side, city on the other.
+        HorizontalLayout {
+            spacing: 10px;
+            if !root.rtl: Star { size: 28px; y: (parent.height - 28px) / 2; }
+            if root.rtl: Text { text: root.city; font-size: 15px; color: Islamic.gold; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: root.title-text; font-size: 22px; font-weight: 700; color: Islamic.ivory; horizontal-alignment: root.rtl ? right : left; }
+                Text { text: root.hijri; font-size: 14px; color: Islamic.gold; horizontal-alignment: root.rtl ? right : left; }
+            }
+            if root.rtl: Star { size: 28px; y: (parent.height - 28px) / 2; }
+            if !root.rtl: Text { text: root.city; font-size: 15px; color: Islamic.gold; vertical-alignment: center; }
+        }
+        Ornament { }
+        // The next prayer: an arch-topped panel with a gold edge.
+        Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Islamic.gold-soft;
+            background: Islamic.panel;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text { text: root.next-name; font-size: 40px; font-weight: 700; color: Islamic.gold; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    // Adhan comes first in reading order: on the left in English, on the right in Arabic.
+                    Countdown { label: root.rtl ? root.iqama-label : root.adhan-label; value: root.rtl ? root.iqama-in : root.adhan-in; at: root.rtl ? root.iqama-at : root.adhan-at; tint: root.rtl ? Islamic.gold : Islamic.ivory; rtl: root.rtl; }
+                    Rectangle { width: 1px; background: Islamic.gold-soft; }
+                    Countdown { label: root.rtl ? root.adhan-label : root.iqama-label; value: root.rtl ? root.adhan-in : root.iqama-in; at: root.rtl ? root.adhan-at : root.iqama-at; tint: root.rtl ? Islamic.ivory : Islamic.gold; rtl: root.rtl; }
+                }
+            }
+        }
+        // Column heads, then today's times: three equal, centred columns. Arabic mirrors the
+        // order (names on the right).
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            Text { text: root.rtl ? root.col-iqama : root.col-today; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
+            Text { text: root.col-adhan; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
+            Text { text: root.rtl ? root.col-today : root.col-iqama; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
+        }
+        Rectangle { height: 1px; background: Islamic.gold-soft; }
+        for r in root.rows: Rectangle {
+            height: 44px;
+            border-radius: 8px;
+            background: r.next ? #d4af3726 : transparent;
+            border-width: r.next ? 1px : 0px;
+            border-color: Islamic.gold-soft;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text { text: root.rtl ? r.iqama : r.name; font-size: 19px; font-weight: (!root.rtl && r.next) ? 700 : 400; color: root.rtl ? Islamic.muted : (r.next ? Islamic.gold : Islamic.ivory); vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
+                Text { text: r.adhan; font-size: 19px; color: Islamic.ivory; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
+                Text { text: root.rtl ? r.name : r.iqama; font-size: 19px; font-weight: (root.rtl && r.next) ? 700 : 400; color: root.rtl ? (r.next ? Islamic.gold : Islamic.ivory) : Islamic.muted; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
+            }
+        }
+        Ornament { }
+    }
+}
+
 export component Flyout inherits Window {
     title: "LiteTray";
     no-frame: true;
@@ -143,6 +296,9 @@ export component Flyout inherits Window {
     in property <[MonitorRow]> monitors;
     in-out property <bool> link;
     in-out property <bool> keep-awake;
+    /// The Apollo integration is on: show its switch.
+    in property <bool> apollo-shown;
+    in-out property <bool> apollo;
     in property <[BatteryRow]> batteries;
     in property <string> status;
 
@@ -153,6 +309,7 @@ export component Flyout inherits Window {
     callback monitor-moved(int, int);
     callback link-toggled(bool);
     callback keep-awake-toggled(bool);
+    callback apollo-toggled(bool);
 
     // Outer shape: Windows 11 rounds this window at 8px and draws its 1px border
     // (DWMWCP_ROUND, set in main.rs), so no square Slint border here.
@@ -228,6 +385,11 @@ export component Flyout inherits Window {
                     checked <=> root.keep-awake;
                     toggled => { root.keep-awake-toggled(self.checked); }
                 }
+                if root.apollo-shown: Switch {
+                    text: "Apollo";
+                    checked <=> root.apollo;
+                    toggled => { root.apollo-toggled(self.checked); }
+                }
             }
             if root.batteries.length > 0: Rectangle { height: 1px; background: Palette.border; }
             if root.batteries.length > 0: Section { text: "BATTERIES"; }
@@ -281,6 +443,14 @@ export component SettingsWindow inherits Window {
     callback battery-toggled(int, bool);
     callback open-tray-settings();
     callback layout-fix-toggled(bool);
+    in-out property <bool> prayer;
+    in property <[string]> prayer-cities;
+    in-out property <int> prayer-city;
+    callback prayer-toggled(bool);
+    callback prayer-city-changed(int);
+    // 0 = Arabic, 1 = English.
+    in-out property <int> prayer-lang;
+    callback prayer-lang-changed(int);
 
     ScrollView {
         VerticalLayout {
@@ -386,6 +556,31 @@ export component SettingsWindow inherits Window {
                 text: b.name;
                 checked: b.in-tray;
                 toggled => { root.battery-toggled(i, self.checked); }
+            }
+
+            Section { text: "PRAYER TIMES (Umm al-Qura)"; }
+            CheckBox {
+                text: "Show the next prayer on the taskbar";
+                checked <=> root.prayer;
+                toggled => { root.prayer-toggled(self.checked); }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "City"; width: 130px; vertical-alignment: center; }
+                ComboBox {
+                    model: root.prayer-cities;
+                    current-index <=> root.prayer-city;
+                    selected => { root.prayer-city-changed(self.current-index); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "Language"; width: 130px; vertical-alignment: center; }
+                ComboBox {
+                    model: ["العربية", "English"];
+                    current-index <=> root.prayer-lang;
+                    selected => { root.prayer-lang-changed(self.current-index); }
+                }
             }
 
             Section { text: "WRONG KEYBOARD LAYOUT FIX"; }

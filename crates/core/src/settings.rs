@@ -44,6 +44,16 @@ pub struct Settings {
     pub voicemeeter: bool,
     /// OBS: scene and audio inputs follow the Sound Setup (`[obs SETUP]` rules).
     pub obs_sync: bool,
+    /// Apollo (game streaming): a panel switch starts and stops its service.
+    pub apollo: bool,
+    /// Prayer times on the taskbar, with a card of today's times.
+    pub prayer: bool,
+    /// City for prayer times (see prayer::CITIES).
+    pub prayer_city: String,
+    /// Language of the prayer card and readout: "ar" (default) or "en".
+    pub prayer_lang: String,
+    /// Minutes from adhan to iqama: Fajr, Dhuhr, Asr, Maghrib, Isha.
+    pub iqama: [u32; 5],
     /// Look for a newer release on GitHub every few days.
     pub check_updates: bool,
     /// When the last update check ran (Unix seconds; 0 = never).
@@ -72,6 +82,11 @@ impl Default for Settings {
             sonar: false,
             voicemeeter: false,
             obs_sync: false,
+            apollo: false,
+            prayer: true,
+            prayer_city: "Riyadh".into(),
+            prayer_lang: "ar".into(),
+            iqama: crate::prayer::DEFAULT_IQAMA,
             check_updates: true,
             last_update_check: 0,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
@@ -107,6 +122,9 @@ impl Settings {
         o += &format!("keep_translucenttb = {}\n", self.keep_translucenttb);
         o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
         o += &format!("sonar = {}\nvoicemeeter = {}\nobs_sync = {}\n", self.sonar, self.voicemeeter, self.obs_sync);
+        o += &format!("apollo = {}\n", self.apollo);
+        let iq: Vec<String> = self.iqama.iter().map(u32::to_string).collect();
+        o += &format!("prayer = {}\nprayer_city = {}\nprayer_lang = {}\niqama = {}\n", self.prayer, self.prayer_city, self.prayer_lang, iq.join(","));
         o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
             o += &format!("{k} = {v}\n");
@@ -194,6 +212,16 @@ impl Settings {
                             "sonar" => s.sonar = on,
                             "voicemeeter" => s.voicemeeter = on,
                             _ => s.obs_sync = on,
+                        }
+                    }
+                    "apollo" => s.apollo = v == "true",
+                    "prayer" => s.prayer = v != "false",
+                    "prayer_city" if !v.is_empty() => s.prayer_city = v,
+                    "prayer_lang" if !v.is_empty() => s.prayer_lang = v,
+                    "iqama" => {
+                        let n: Vec<u32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        if let Ok(a) = <[u32; 5]>::try_from(n) {
+                            s.iqama = a;
                         }
                     }
                     "check_updates" => s.check_updates = v != "false",
@@ -317,6 +345,11 @@ mod tests {
             sonar: true,
             voicemeeter: false,
             obs_sync: true,
+            apollo: true,
+            prayer: false,
+            prayer_city: "Jazan".into(),
+            prayer_lang: "en".into(),
+            iqama: [20, 15, 15, 5, 15],
             check_updates: false,
             last_update_check: 1_796_000_000,
             fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
