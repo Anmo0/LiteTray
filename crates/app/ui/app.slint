@@ -254,12 +254,11 @@ export component PrayerCard inherits Window {
         // Column heads, then today's times: three equal, centred columns. Arabic mirrors the
         // order (names on the right).
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
+            alignment: center;
             padding-top: 4px;
-            Text { text: root.rtl ? root.col-iqama : root.col-today; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
-            Text { text: root.col-adhan; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
-            Text { text: root.rtl ? root.col-today : root.col-iqama; font-size: 15px; color: Islamic.gold; horizontal-stretch: 1; horizontal-alignment: center; }
+            Text { text: root.rtl ? root.col-iqama : root.col-today; font-size: 15px; color: Islamic.gold; width: 122px; horizontal-alignment: center; }
+            Text { text: root.col-adhan; font-size: 15px; color: Islamic.gold; width: 122px; horizontal-alignment: center; }
+            Text { text: root.rtl ? root.col-today : root.col-iqama; font-size: 15px; color: Islamic.gold; width: 122px; horizontal-alignment: center; }
         }
         Rectangle { height: 1px; background: Islamic.gold-soft; }
         for r in root.rows: Rectangle {
@@ -269,11 +268,10 @@ export component PrayerCard inherits Window {
             border-width: r.next ? 1px : 0px;
             border-color: Islamic.gold-soft;
             HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                Text { text: root.rtl ? r.iqama : r.name; font-size: 19px; font-weight: (!root.rtl && r.next) ? 700 : 400; color: root.rtl ? Islamic.muted : (r.next ? Islamic.gold : Islamic.ivory); vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
-                Text { text: r.adhan; font-size: 19px; color: Islamic.ivory; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
-                Text { text: root.rtl ? r.name : r.iqama; font-size: 19px; font-weight: (root.rtl && r.next) ? 700 : 400; color: root.rtl ? (r.next ? Islamic.gold : Islamic.ivory) : Islamic.muted; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: center; }
+                alignment: center;
+                Text { text: root.rtl ? r.iqama : r.name; font-size: 19px; font-weight: (!root.rtl && r.next) ? 700 : 400; color: root.rtl ? Islamic.muted : (r.next ? Islamic.gold : Islamic.ivory); vertical-alignment: center; width: 122px; horizontal-alignment: center; }
+                Text { text: r.adhan; font-size: 19px; color: Islamic.ivory; vertical-alignment: center; width: 122px; horizontal-alignment: center; }
+                Text { text: root.rtl ? r.name : r.iqama; font-size: 19px; font-weight: (root.rtl && r.next) ? 700 : 400; color: root.rtl ? (r.next ? Islamic.gold : Islamic.ivory) : Islamic.muted; vertical-alignment: center; width: 122px; horizontal-alignment: center; }
             }
         }
         Ornament { }

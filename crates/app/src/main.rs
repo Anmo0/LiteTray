@@ -89,6 +89,9 @@ struct App {
     card_anchor: Option<RECT>,
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
     low_armed: Vec<(&'static str, bool)>,
+    /// Last good battery reading per device and when it came. A failed read (Synapse or GG
+    /// busy) keeps it for a while, so a device doesn't blink off the strip and shift it.
+    battery_last: Vec<(&'static str, Instant, batteries::Level)>,
     keeper_tx: Sender<keeper::Cmd>,
     /// App icons for the volume rows.
     icons: IconCache,
@@ -650,8 +653,24 @@ impl App {
 
     // ---------- batteries ----------
 
-    fn on_batteries(&mut self, v: Vec<batteries::Status>) {
+    fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
         paths::log(&format!("on_batteries {v:?}"));
+        // Reads come every 15 s and the odd one fails: hold the last good level for 3 minutes.
+        for s in v.iter_mut() {
+            match s.level {
+                batteries::Level::Battery(_) => {
+                    self.battery_last.retain(|(k, _, _)| *k != s.key);
+                    self.battery_last.push((s.key, Instant::now(), s.level.clone()));
+                }
+                _ => {
+                    if let Some((_, at, l)) = self.battery_last.iter().find(|(k, _, _)| *k == s.key) {
+                        if at.elapsed() < Duration::from_secs(180) {
+                            s.level = l.clone();
+                        }
+                    }
+                }
+            }
+        }
         for s in &v {
             if let batteries::Level::Battery(r) = s.level {
                 let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
@@ -803,8 +822,6 @@ impl App {
         }
         if self.prayer_card.window().is_visible() {
             let c = &self.prayer_card;
-            // Slint lays a line out left to right: mixed Arabic and numbers go in visual order.
-            let v = |s: String| if ar { p::visual_rtl(&s) } else { s };
             c.set_rtl(ar);
             c.set_face(if ar { sys::arabic_face() } else { "Segoe UI Variable Text" }.into());
             c.set_title_text(if ar { "مواقيت الصلاة" } else { "Prayer Times" }.into());
@@ -821,11 +838,11 @@ impl App {
             c.set_col_today(if ar { "اليوم" } else { "Today" }.into());
             c.set_col_adhan(if ar { "الأذان" } else { "Adhan" }.into());
             c.set_col_iqama(if ar { "الإقامة" } else { "Iqama" }.into());
-            c.set_hijri(hijri.map(|h| v(p::hijri_text(h, lang))).unwrap_or_default().into());
+            c.set_hijri(hijri.map(|h| p::hijri_text(h, lang)).unwrap_or_default().into());
             c.set_city(if ar { city.ar } else { city.name }.into());
             let tomorrow = n.prayer == 0 && n.adhan >= 86_400;
             c.set_next_name(if tomorrow { if ar { format!("{name} غدًا") } else { format!("{name} (tomorrow)") } } else { name.to_string() }.into());
-            let at = |secs: u32| v(p::clock_in(secs / 60, lang));
+            let at = |secs: u32| p::clock_in(secs / 60, lang);
             c.set_adhan_in(p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang).into());
             c.set_adhan_at(at(n.adhan).into());
             c.set_iqama_in(p::countdown_in(n.iqama.saturating_sub(now), lang).into());
@@ -833,14 +850,15 @@ impl App {
             let mut k = 0;
             let rows: Vec<PrayerRow> = (0..6)
                 .map(|i| {
+                    // Sunrise has no iqama: its column shows when the sunrise time ends instead.
                     let iqama = if i == 1 {
-                        String::new()
+                        p::clock_in(today[1] + p::SUNRISE_ENDS, lang)
                     } else {
-                        let s = v(p::clock_in(today[i] + self.settings.iqama[k], lang));
+                        let s = p::clock_in(today[i] + self.settings.iqama[k], lang);
                         k += 1;
                         s
                     };
-                    PrayerRow { name: lang.name(i).into(), adhan: v(p::clock_in(today[i], lang)).into(), iqama: iqama.into(), next: i == n.prayer && n.adhan < 86_400 }
+                    PrayerRow { name: lang.name(i).into(), adhan: p::clock_in(today[i], lang).into(), iqama: iqama.into(), next: i == n.prayer && n.adhan < 86_400 }
                 })
                 .collect();
             sync(c.get_rows(), rows, |m| c.set_rows(m));
@@ -1620,6 +1638,7 @@ fn main() {
         card_hidden_at: Instant::now() - Duration::from_secs(1),
         card_anchor: None,
         low_armed: Vec::new(),
+        battery_last: Vec::new(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
