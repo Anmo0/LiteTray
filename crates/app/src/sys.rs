@@ -357,3 +357,56 @@ pub fn has_arabic_layout() -> bool {
         list[..n.min(32)].iter().any(|h| (h.0 as usize & 0x3FF) == 0x01)
     }
 }
+/// The Hijri date (year, month, day) of a Gregorian date by Windows' Umm al-Qura calendar,
+/// the default calendar of the ar-SA locale. This is the app's only Hijri source.
+pub fn umm_al_qura(y: i32, m: u32, d: u32) -> Option<(i32, u32, u32)> {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Globalization::{GetDateFormatEx, GetLocaleInfoEx, ENUM_DATE_FORMATS_FLAGS, LOCALE_ICALENDARTYPE};
+    // Only the Umm al-Qura calendar (CAL_UMALQURA = 23), never another Hijri reckoning.
+    let mut cal = [0u16; 8];
+    let n = unsafe { GetLocaleInfoEx(w!("ar-SA"), LOCALE_ICALENDARTYPE, Some(&mut cal)) };
+    if n <= 1 || String::from_utf16_lossy(&cal[..n as usize - 1]).trim() != "23" {
+        return None;
+    }
+    let st = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDay: d as u16, ..Default::default() };
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetDateFormatEx(w!("ar-SA"), ENUM_DATE_FORMATS_FLAGS(0), Some(&st), w!("d/M/yyyy"), Some(&mut buf), PCWSTR::null()) };
+    if n <= 1 {
+        return None;
+    }
+    // Arabic-Indic digits, in case the locale uses them, become ASCII.
+    let s: String = String::from_utf16_lossy(&buf[..n as usize - 1])
+        .chars()
+        .filter_map(|c| match c {
+            '\u{0660}'..='\u{0669}' => char::from_digit(c as u32 - 0x0660, 10),
+            '0'..='9' | '/' => Some(c),
+            _ => None,
+        })
+        .collect();
+    let mut it = s.split('/').map(|p| p.parse::<u32>().ok());
+    let (hd, hm, hy) = (it.next()??, it.next()??, it.next()??);
+    (hy > 1300 && (1..=12).contains(&hm)).then_some((hy as i32, hm, hd))
+}
+
+/// An elegant Arabic face for the prayer card: Amiri where installed, else Sakkal Majalla,
+/// which ships with Windows. Looked up once.
+pub fn arabic_face() -> &'static str {
+    static FACE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    FACE.get_or_init(|| if font_installed("Amiri") { "Amiri" } else { "Sakkal Majalla" })
+}
+
+/// GDI substitutes another face for one that's missing: ask for it and compare the name.
+fn font_installed(name: &str) -> bool {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let font = CreateFontW(-16, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, 0, &HSTRING::from(name));
+        let old = SelectObject(dc, font.into());
+        let mut buf = [0u16; 64];
+        let n = GetTextFaceW(dc, Some(&mut buf));
+        SelectObject(dc, old);
+        let _ = DeleteObject(font.into());
+        let _ = DeleteDC(dc);
+        n > 1 && String::from_utf16_lossy(&buf[..n as usize - 1]).eq_ignore_ascii_case(name)
+    }
+}

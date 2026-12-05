@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{batteries, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -102,6 +102,16 @@ struct App {
     update_now: bool,
     /// TranslucentTB keeps closing; the tray menu offers to restart Explorer.
     ttb_stuck: bool,
+    /// Apollo's service is running (read when the panel opens and after each switch).
+    apollo_on: bool,
+    /// A start, stop or setup of Apollo is in progress.
+    apollo_busy: bool,
+    prayer_card: PrayerCard,
+    prayer_hwnd: Option<HWND>,
+    prayer_hidden_at: Instant,
+    prayer_anchor: Option<RECT>,
+    /// The prayer readout last sent to the taskbar strip (it is redrawn only when it changes).
+    prayer_item: Option<taskbar::Item>,
 }
 
 thread_local! {
@@ -476,6 +486,8 @@ impl App {
         sync(f.get_monitors(), mons, |m| f.set_monitors(m));
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
+        f.set_apollo_shown(self.settings.apollo);
+        f.set_apollo(self.apollo_on);
         f.set_status(self.status.as_str().into());
         let bats = self.battery_rows();
         sync(f.get_batteries(), bats.clone(), |m| f.set_batteries(m));
@@ -495,6 +507,9 @@ impl App {
         let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
         if self.settings.sonar {
             let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+        }
+        if self.settings.apollo && !self.apollo_busy {
+            self.apollo_on = apollo::running();
         }
         self.reread_monitors();
         self.update_flyout();
@@ -597,6 +612,10 @@ impl App {
         w.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
         w.set_start_with_windows(sys::starts_with_windows());
         w.set_layout_fix(self.settings.layout_fix);
+        w.set_prayer(self.settings.prayer);
+        w.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
+        w.set_prayer_cities(ModelRc::new(VecModel::from(litetray_core::prayer::CITIES.iter().map(|c| SharedString::from(format!("{} ({})", c.ar, c.name))).collect::<Vec<_>>())));
+        w.set_prayer_city(litetray_core::prayer::CITIES.iter().position(|c| c.name == litetray_core::prayer::city_by_name(&self.settings.prayer_city).name).unwrap_or(0) as i32);
         w.set_fix_status(if self.fix_status.is_empty() { format!("Smart {} · Arabic {} · English {} · Undo {}", self.settings.fix_hotkeys[0], self.settings.fix_hotkeys[1], self.settings.fix_hotkeys[2], self.settings.fix_hotkeys[3]).into() } else { self.fix_status.as_str().into() });
         let picks: Vec<BatteryPick> = batteries::DEVICES
             .iter()
@@ -643,9 +662,18 @@ impl App {
                     }
                 };
                 if litetray_core::battery::low_battery_alert(&mut slot.1, r) {
-                    self.tray.notify("Low battery", &format!("{}: {}%", s.name, r.percent));
+                    // "Charge your mouse" with the device's own glyph, not a warning sign.
+                    let kind = if s.key == "viper" { "mouse" } else { "headset" };
+                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.key)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false)));
+                    self.tray.notify_with(&format!("Charge your {kind}"), &format!("{} is at {}%.", s.name, r.percent), pic);
                 }
             }
+        }
+        // Reads come every 15 s: only redraw when something changed (and never reset Settings
+        // while it's being edited).
+        let same = self.batteries.len() == v.len() && self.batteries.iter().zip(&v).all(|(a, b)| a.key == b.key && a.level == b.level);
+        if same {
+            return;
         }
         self.batteries = v;
         self.refresh_battery_icons();
@@ -690,13 +718,16 @@ impl App {
             .filter_map(|d| match self.batteries.iter().find(|s| s.key == d.key).map(|s| &s.level) {
                 Some(batteries::Level::Battery(r)) => Some(taskbar::Item {
                     device: device_glyph(d.key),
-                    battery: taskbar::battery_glyph(r.percent as u32, r.charging),
+                    battery: Some(taskbar::battery_glyph(r.percent as u32, r.charging)),
                     text: format!("{}%", r.percent),
                     tint: battery_tint(r.percent as u32, r.charging),
+                    group: taskbar::GROUP_BATTERIES,
                 }),
                 _ => None,
             })
             .collect();
+        let mut items = items;
+        items.extend(self.prayer_item.clone());
         self.strip.set(items);
     }
 
@@ -733,6 +764,129 @@ impl App {
             }
         }
         post(|a| a.place_card());
+    }
+
+    // ---------- prayer times ----------
+
+    /// Runs every second: the taskbar readout (redrawn when its text changes) and, while open,
+    /// the prayer card's countdowns.
+    fn tick_prayer(&mut self) {
+        use litetray_core::prayer as p;
+        if !self.settings.prayer {
+            if self.prayer_item.take().is_some() {
+                self.refresh_battery_icons();
+            }
+            if self.prayer_card.window().is_visible() {
+                let _ = self.prayer_card.hide();
+            }
+            return;
+        }
+        let city = p::city_by_name(&self.settings.prayer_city);
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let (y, m, d, now) = p::local(unix, city.tz);
+        let lang = p::Lang::from_code(&self.settings.prayer_lang);
+        let ar = lang == p::Lang::Ar;
+        // Hijri dates only from Windows' Umm al-Qura calendar (owner, 2026-12-05).
+        let hijri = sys::umm_al_qura(y, m, d);
+        let today = p::day_minutes(y, m, d, city, hijri.is_some_and(|h| h.1 == 9));
+        let (ty, tm, td) = p::tomorrow(y, m, d);
+        let fajr_tomorrow = p::day_minutes(ty, tm, td, city, sys::umm_al_qura(ty, tm, td).is_some_and(|h| h.1 == 9))[0];
+        let n = p::next(now, &today, fajr_tomorrow, &self.settings.iqama);
+        let name = lang.name(n.prayer);
+        // Before the adhan: "العصر 1س 05د"; between adhan and iqama: "الإقامة 12د" in green.
+        let iqama_word = if ar { "الإقامة" } else { "Iqama" };
+        let (text, tint) = if now < n.adhan { (format!("{name} {}", p::short_in(n.adhan - now, lang)), 0xFFFFFF) } else { (format!("{iqama_word} {}", p::short_in(n.iqama - now, lang)), 0x6CCB5F) };
+        let item = taskbar::Item { device: taskbar::MINARET, battery: None, text, tint, group: taskbar::GROUP_PRAYER };
+        if self.prayer_item.as_ref() != Some(&item) {
+            self.prayer_item = Some(item);
+            self.refresh_battery_icons();
+        }
+        if self.prayer_card.window().is_visible() {
+            let c = &self.prayer_card;
+            // Slint lays a line out left to right: mixed Arabic and numbers go in visual order.
+            let v = |s: String| if ar { p::visual_rtl(&s) } else { s };
+            c.set_rtl(ar);
+            c.set_face(if ar { sys::arabic_face() } else { "Segoe UI Variable Text" }.into());
+            c.set_title_text(if ar { "مواقيت الصلاة" } else { "Prayer Times" }.into());
+            // Once the adhan has gone, count the time since it (owner, 2026-12-05: not "Now").
+            let passed = now >= n.adhan;
+            c.set_adhan_label(match (ar, passed) {
+                (true, false) => "الأذان بعد",
+                (true, true) => "مضى على الأذان",
+                (false, false) => "Adhan in",
+                (false, true) => "Since the adhan",
+            }
+            .into());
+            c.set_iqama_label(if ar { "الإقامة بعد" } else { "Iqama in" }.into());
+            c.set_col_today(if ar { "اليوم" } else { "Today" }.into());
+            c.set_col_adhan(if ar { "الأذان" } else { "Adhan" }.into());
+            c.set_col_iqama(if ar { "الإقامة" } else { "Iqama" }.into());
+            c.set_hijri(hijri.map(|h| v(p::hijri_text(h, lang))).unwrap_or_default().into());
+            c.set_city(if ar { city.ar } else { city.name }.into());
+            let tomorrow = n.prayer == 0 && n.adhan >= 86_400;
+            c.set_next_name(if tomorrow { if ar { format!("{name} غدًا") } else { format!("{name} (tomorrow)") } } else { name.to_string() }.into());
+            let at = |secs: u32| v(p::clock_in(secs / 60, lang));
+            c.set_adhan_in(p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang).into());
+            c.set_adhan_at(at(n.adhan).into());
+            c.set_iqama_in(p::countdown_in(n.iqama.saturating_sub(now), lang).into());
+            c.set_iqama_at(at(n.iqama).into());
+            let mut k = 0;
+            let rows: Vec<PrayerRow> = (0..6)
+                .map(|i| {
+                    let iqama = if i == 1 {
+                        String::new()
+                    } else {
+                        let s = v(p::clock_in(today[i] + self.settings.iqama[k], lang));
+                        k += 1;
+                        s
+                    };
+                    PrayerRow { name: lang.name(i).into(), adhan: v(p::clock_in(today[i], lang)).into(), iqama: iqama.into(), next: i == n.prayer && n.adhan < 86_400 }
+                })
+                .collect();
+            sync(c.get_rows(), rows, |m| c.set_rows(m));
+        }
+    }
+
+    fn toggle_prayer(&mut self, strip: HWND) {
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
+            self.prayer_anchor = Some(r);
+        }
+        if self.prayer_card.window().is_visible() {
+            let _ = self.prayer_card.hide();
+            return;
+        }
+        if self.prayer_hidden_at.elapsed() < Duration::from_millis(300) {
+            return;
+        }
+        self.prayer_card.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
+        let _ = self.prayer_card.show();
+        self.tick_prayer();
+        if self.prayer_hwnd.is_none() {
+            self.prayer_hwnd = popup_setup(self.prayer_card.window(), POPUP_PRAYER);
+        }
+        // The rows arrive with the first tick and the window grows after its next layout:
+        // place it now and again once the size is final, so it never hangs off the screen.
+        post(|a| a.place_prayer());
+        slint::Timer::single_shot(Duration::from_millis(60), || with_app(|a| a.place_prayer()));
+    }
+
+    /// Above the taskbar strip, its right edge at the strip's right end (where the prayer
+    /// readout is), inside the monitor's work area.
+    fn place_prayer(&mut self) {
+        let size = self.prayer_card.window().size();
+        let anchor = self.prayer_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
+        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let gap = 12;
+        let (w, h) = (size.width as i32, size.height as i32);
+        let x = (anchor.right - w).max(anchor.left).clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let y = (work.bottom - h - gap).max(work.top);
+        self.prayer_card.window().set_position(slint::PhysicalPosition::new(x, y));
+        if let Some(hwnd) = self.prayer_hwnd {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
     }
 
     /// Above the battery strip, left edges aligned (the strip sits at the taskbar's far left),
@@ -816,6 +970,69 @@ impl App {
         sys::keep_awake(on);
         self.refresh_tray();
         self.update_flyout();
+    }
+
+    /// The panel's Apollo switch: start or stop its service off the UI thread.
+    fn set_apollo(&mut self, on: bool) {
+        if self.apollo_busy {
+            self.update_flyout();
+            return;
+        }
+        paths::log(&format!("apollo {on}"));
+        self.apollo_busy = true;
+        self.apollo_on = on;
+        self.notice(if on { "Starting Apollo\u{2026}" } else { "Stopping Apollo\u{2026}" });
+        std::thread::spawn(move || {
+            let r = apollo::set_running(on);
+            post(move |a| a.on_apollo(on, r));
+        });
+    }
+
+    fn on_apollo(&mut self, wanted: bool, r: Result<bool, String>) {
+        self.apollo_busy = false;
+        match r {
+            Ok(running) => {
+                self.apollo_on = running;
+                let text = match (wanted, running) {
+                    (true, true) => "Apollo is on",
+                    (false, false) => "Apollo is off",
+                    (true, false) => "Apollo didn't start",
+                    (false, true) => "Apollo is still running",
+                };
+                self.notice(text);
+            }
+            Err(e) => {
+                paths::log(&format!("apollo: {e}"));
+                self.apollo_on = apollo::running();
+                self.notice(&format!("Apollo: {e}"));
+            }
+        }
+        self.update_flyout();
+    }
+
+    /// The one-time elevated step (UAC) that lets the switch control Apollo's service.
+    fn apollo_setup(&mut self) {
+        self.apollo_busy = true;
+        std::thread::spawn(|| {
+            let r = apollo::setup();
+            post(move |a| {
+                a.apollo_busy = false;
+                match r {
+                    Ok(()) => {
+                        a.apollo_on = apollo::running();
+                        a.notice("Apollo: use the switch in the panel to start and stop it");
+                    }
+                    Err(e) => {
+                        paths::log(&format!("apollo setup: {e}"));
+                        a.settings.apollo = false;
+                        save_settings(&a.settings);
+                        a.notice(&format!("Apollo not set up: {e}"));
+                    }
+                }
+                a.update_flyout();
+                a.update_settings_window();
+            });
+        });
     }
 
     fn exit(&mut self) {
@@ -914,6 +1131,7 @@ impl App {
             ("OBS Studio", "Switches scene and audio inputs with the Sound Setup ([obs] rules in settings.ini).", installed::obs(), s.obs_sync),
             ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", installed::translucenttb(), s.keep_translucenttb),
             ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", installed::wallpaper_engine(), s.keep_wallpaper),
+            ("Apollo", "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once).", apollo::installed(), s.apollo),
         ]
         .into_iter()
         .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })
@@ -940,6 +1158,12 @@ impl App {
             2 => self.settings.obs_sync = on,
             3 => self.settings.keep_translucenttb = on,
             4 => self.settings.keep_wallpaper = on,
+            5 => {
+                self.settings.apollo = on;
+                if on && !apollo::ready() {
+                    self.apollo_setup();
+                }
+            }
             _ => return,
         }
         if i >= 3 {
@@ -988,13 +1212,33 @@ impl App {
 
 const POPUP_FLYOUT: usize = 1;
 const POPUP_CARD: usize = 2;
+const POPUP_PRAYER: usize = 3;
+
+/// A card window as a popup: no taskbar button, hides when it loses focus, rounded corners.
+fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
+    let wh = win.window_handle();
+    let h = wh.window_handle().ok()?;
+    let RawWindowHandle::Win32(w) = h.as_raw() else { return None };
+    let hwnd = HWND(w.hwnd.get() as _);
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+        let _ = SetWindowSubclass(hwnd, Some(popup_subclass), which, which);
+        let round: i32 = 2; // DWMWCP_ROUND
+        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as _, 4);
+    }
+    Some(hwnd)
+}
 
 /// The flyout and the battery card hide when they lose focus, like Windows' own flyouts.
 unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, which: usize) -> LRESULT {
     // LITETRAY_KEEP_FLYOUT keeps them open for screenshots during testing.
     if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && std::env::var_os("LITETRAY_KEEP_FLYOUT").is_none() {
         post(move |a| {
-            if which == POPUP_CARD {
+            if which == POPUP_PRAYER {
+                a.prayer_hidden_at = Instant::now();
+                let _ = a.prayer_card.hide();
+            } else if which == POPUP_CARD {
                 a.card_hidden_at = Instant::now();
                 let _ = a.card.hide();
             } else {
@@ -1038,7 +1282,11 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_STRIP_CLICK => {
             let strip = HWND(wp.0 as _);
-            with_app(move |a| a.toggle_card(strip));
+            if lp.0 as u8 == taskbar::GROUP_PRAYER {
+                with_app(move |a| a.toggle_prayer(strip));
+            } else {
+                with_app(move |a| a.toggle_card(strip));
+            }
             LRESULT(0)
         }
         WM_HOTKEY => {
@@ -1073,6 +1321,8 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let _ = KillTimer(Some(hwnd), wp.0);
             match wp.0 {
                 TIMER_DISPLAY => with_app(|a| {
+                    // A charging cable plugged in or out is a device change too.
+                    let _ = a.battery_tx.send(batteries::Cmd::ReadNow);
                     a.load_monitors();
                     a.update_flyout();
                 }),
@@ -1125,6 +1375,7 @@ fn wire_flyout(f: &Flyout) {
         }
     }));
     f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
+    f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
 }
 
 fn wire_settings(w: &SettingsWindow) {
@@ -1219,6 +1470,25 @@ fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.register_fix_hotkeys();
         a.update_settings_window();
+    }));
+    w.on_prayer_toggled(|on| with_app(move |a| {
+        a.settings.prayer = on;
+        save_settings(&a.settings);
+        a.tick_prayer();
+    }));
+    w.on_prayer_lang_changed(|i| with_app(move |a| {
+        a.settings.prayer_lang = if i == 1 { "en" } else { "ar" }.into();
+        save_settings(&a.settings);
+        a.prayer_item = None;
+        a.tick_prayer();
+    }));
+    w.on_prayer_city_changed(|i| with_app(move |a| {
+        if let Some(c) = litetray_core::prayer::CITIES.get(i as usize) {
+            a.settings.prayer_city = c.name.to_string();
+            save_settings(&a.settings);
+            a.prayer_item = None;
+            a.tick_prayer();
+        }
     }));
     w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
     w.on_integration_toggled(|i, on| with_app(move |a| a.set_integration(i as usize, on)));
@@ -1330,6 +1600,13 @@ fn main() {
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
         keeper_tx: keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))),
         ttb_stuck: false,
+        apollo_on: false,
+        apollo_busy: false,
+        prayer_card: PrayerCard::new().expect("prayer card"),
+        prayer_hwnd: None,
+        prayer_hidden_at: Instant::now() - Duration::from_secs(1),
+        prayer_anchor: None,
+        prayer_item: None,
         icons: IconCache::default(),
         updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
         update: None,
@@ -1379,6 +1656,10 @@ fn main() {
         }
     });
     slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
+    // Prayer readout and card countdowns.
+    with_app(|a| a.tick_prayer());
+    let prayer_tick = slint::Timer::default();
+    prayer_tick.start(slint::TimerMode::Repeated, Duration::from_secs(1), || with_app(|a| a.tick_prayer()));
     let hourly = slint::Timer::default();
     hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 

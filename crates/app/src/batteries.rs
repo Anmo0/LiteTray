@@ -1,4 +1,6 @@
-//! Tracked Devices: reads battery levels every 5 minutes and when the flyout opens.
+//! Tracked Devices: reads battery levels every 15 seconds (so plugging in a charger shows within
+//! seconds; it used to wait for a 5-minute read), when a device is plugged in, and when the
+//! flyout or card opens.
 //! Synapse and SteelSeries GG keep running; when a read fails the level shows as "—".
 
 use crate::hid::{self, Dev, Info};
@@ -117,14 +119,14 @@ pub enum Cmd {
     Quit,
 }
 
-/// Reads every 5 minutes and on `ReadNow`; `emit` gets each round's results.
+/// Reads every 15 s and on `ReadNow`; `emit` gets each round's results.
 pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("batteries".into())
         .spawn(move || loop {
             emit(read_all());
-            match rx.recv_timeout(Duration::from_secs(300)) {
+            match rx.recv_timeout(Duration::from_secs(15)) {
                 Ok(Cmd::ReadNow) | Err(RecvTimeoutError::Timeout) => {
                     // Several flyout opens in a row only cause one read.
                     while let Ok(c) = rx.try_recv() {

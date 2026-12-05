@@ -1,7 +1,8 @@
 //! Battery strip inside the taskbars (the primary one and each secondary one, e.g. on the
 //! ZOWIE), at their far left, left of Start: per device a device glyph, a battery glyph and the
-//! percentage, like Windows' own battery readout. The strip is one button (one hover
-//! highlight); a click opens the battery card above the strip that was clicked.
+//! percentage, like Windows' own battery readout; then the next prayer and the time left to
+//! it. Batteries and prayer are two buttons (each with its own hover highlight); a click opens
+//! the battery card or the prayer card above the strip that was clicked.
 //!
 //! Each strip is a layered child of its taskbar window, so it hides with the taskbar (a
 //! full-screen game) and needs no topmost fight. A child of another process's window shares
@@ -22,11 +23,33 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Item {
     /// Segoe Fluent Icons code point for the device (mouse, headphones).
     pub device: char,
-    /// Segoe Fluent Icons battery glyph.
-    pub battery: char,
+    /// Segoe Fluent Icons battery glyph (none for the prayer readout).
+    pub battery: Option<char>,
     pub text: String,
     /// 0xRRGGBB for the battery glyph (white, red when low, green when charging).
     pub tint: u32,
+    /// Items of one group share a hover highlight and a click.
+    pub group: u8,
+}
+
+pub const GROUP_BATTERIES: u8 = 0;
+pub const GROUP_PRAYER: u8 = 1;
+/// `device` value that draws a minaret (Segoe Fluent Icons has none) instead of a glyph.
+pub const MINARET: char = '\0';
+
+/// Is (u, v) inside the minaret? u: 0..1 across, v: 0..1 top to bottom.
+fn minaret_at(u: f32, v: f32) -> bool {
+    let dx = (u - 0.5).abs();
+    let circle = |cx: f32, cy: f32, r: f32| (u - cx).powi(2) + (v - cy).powi(2) <= r * r;
+    // Crescent on the finial.
+    let crescent = circle(0.5, 0.075, 0.075) && !circle(0.56, 0.05, 0.065);
+    let pole = dx < 0.035 && (0.13..0.22).contains(&v);
+    let cone = (0.2..0.38).contains(&v) && dx < 0.05 + (v - 0.2) / 0.18 * 0.17;
+    let balcony = (0.38..0.45).contains(&v) && dx < 0.34;
+    let shaft = (0.45..0.93).contains(&v) && dx < 0.19;
+    let ring = (0.63..0.68).contains(&v) && dx < 0.27;
+    let base = (0.92..1.0).contains(&v) && dx < 0.32;
+    crescent || pole || cone || balcony || shaft || ring || base
 }
 
 /// Fluent battery glyph for a level, in steps of 10%.
@@ -71,8 +94,16 @@ pub fn spawn(notify: HWND, click_msg: u32) -> Strip {
 struct One {
     parent: HWND,
     hwnd: HWND,
-    /// Mouse over this strip: one highlight behind all devices.
-    hover: bool,
+    /// The group under the mouse: one highlight behind all of its items.
+    hover: Option<u8>,
+    /// (group, left, right) of each group as last drawn, for hover and clicks.
+    ranges: Vec<(u8, i32, i32)>,
+}
+
+impl One {
+    fn group_at(&self, x: i32) -> Option<u8> {
+        self.ranges.iter().find(|(_, l, r)| x >= *l && x < *r).map(|g| g.0)
+    }
 }
 
 struct State {
@@ -168,7 +199,7 @@ unsafe fn ensure(st: &mut State) -> bool {
             continue;
         }
         if let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w!("LiteTrayStrip"), w!("LiteTray batteries"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, Some(p), None, Some(st.hinst), None) {
-            st.strips.push(One { parent: p, hwnd: h, hover: false });
+            st.strips.push(One { parent: p, hwnd: h, hover: None, ranges: Vec::new() });
             created = true;
         }
     }
@@ -192,7 +223,7 @@ unsafe fn place(one: &One) {
 }
 
 /// Draws the items for strip `idx` and pushes them with UpdateLayeredWindow.
-unsafe fn render(st: &State, idx: usize) {
+unsafe fn render(st: &mut State, idx: usize) {
     let Some(one) = st.strips.get(idx) else { return };
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
     let s = |v: i32| v * dpi / 96;
@@ -215,19 +246,34 @@ unsafe fn render(st: &State, idx: usize) {
         SelectObject(dc, old);
         sz.cx
     };
-    let mut width = pad;
+    // Groups are drawn as separate buttons: each gets its own padding and hover highlight.
+    let mut width = 0;
     let mut parts = Vec::new();
+    let mut ranges: Vec<(u8, i32, i32)> = Vec::new();
     for (i, it) in st.items.iter().enumerate() {
-        if i > 0 {
+        let new_group = i == 0 || st.items[i - 1].group != it.group;
+        if new_group {
+            if let Some(last) = ranges.last_mut() {
+                width += pad;
+                last.2 = width;
+                width += s(2);
+            }
+            ranges.push((it.group, width, 0));
+            width += pad;
+        } else {
             width += between;
         }
-        let dw = measure(icon_font, &it.device.to_string());
-        let bw = measure(icon_font, &it.battery.to_string());
+        let dw = if it.device == MINARET { s(13) } else { measure(icon_font, &it.device.to_string()) };
+        let bw = it.battery.map(|b| measure(icon_font, &b.to_string()) + gap).unwrap_or(0);
         let tw = measure(text_font, &it.text);
         parts.push((width, dw, bw, tw));
-        width += dw + gap + bw + gap + tw;
+        width += dw + gap + bw + tw;
     }
     width += pad;
+    if let Some(last) = ranges.last_mut() {
+        last.2 = width;
+    }
+    let hover = one.hover.and_then(|g| ranges.iter().find(|r| r.0 == g)).map(|r| (r.1, r.2));
 
     // White glyphs/text on black; luminance becomes alpha, coloured per part.
     let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
@@ -244,6 +290,7 @@ unsafe fn render(st: &State, idx: usize) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, COLORREF(0x00FFFFFF));
     let mut tints: Vec<(i32, i32, u32)> = Vec::new();
+    let mut minarets: Vec<(i32, i32)> = Vec::new();
     let text_col = 0xFFFFFF;
     for (it, (x, dw, bw, tw)) in st.items.iter().zip(&parts) {
         let draw = |font: HFONT, t: &str, x: i32, w: i32| {
@@ -253,20 +300,51 @@ unsafe fn render(st: &State, idx: usize) {
             DrawTextW(dc, &mut buf, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, old);
         };
-        draw(icon_font, &it.device.to_string(), *x, *dw);
-        tints.push((*x, *x + dw, text_col));
+        if it.device == MINARET {
+            minarets.push((*x, *dw));
+        } else {
+            draw(icon_font, &it.device.to_string(), *x, *dw);
+        }
+        tints.push((*x, *x + dw, if it.battery.is_some() { text_col } else { it.tint }));
         let bx = x + dw + gap;
-        draw(icon_font, &it.battery.to_string(), bx, *bw);
-        tints.push((bx, bx + bw, it.tint));
-        let tx = bx + bw + gap;
+        if let Some(b) = it.battery {
+            draw(icon_font, &b.to_string(), bx, bw - gap);
+            tints.push((bx, bx + bw - gap, it.tint));
+        }
+        let tx = bx + bw;
         draw(text_font, &it.text, tx, *tw);
         tints.push((tx, tx + tw, text_col));
     }
     let _ = GdiFlush();
+    // Minarets: 4x4 supersampled coverage, white like the glyphs (alpha comes from luminance).
+    let mh = s(18).min(h);
+    for (mx, mw) in minarets {
+        let top = (h - mh) / 2;
+        for y in top..top + mh {
+            for x in mx..mx + mw {
+                let mut hits = 0u32;
+                for sy in 0..4 {
+                    for sx in 0..4 {
+                        let u = (x - mx) as f32 + (sx as f32 + 0.5) / 4.0;
+                        let v = (y - top) as f32 + (sy as f32 + 0.5) / 4.0;
+                        if minaret_at(u / mw as f32, v / mh as f32) {
+                            hits += 1;
+                        }
+                    }
+                }
+                let g = hits * 255 / 16;
+                let i = (y * width + x) as usize;
+                if g > 0 && i < px.len() {
+                    px[i] = px[i].max((g << 16) | (g << 8) | g);
+                }
+            }
+        }
+    }
     // Hover highlight: a rounded rectangle like a taskbar button's (inset 4px top and bottom).
     let (inset, radius) = (s(4) as f32, s(4) as f32);
+    let (hl, hr) = hover.unwrap_or((0, 0));
     let bg_cover = |x: i32, y: i32| -> f32 {
-        let (l, t, r, b) = (0.0f32, inset, width as f32, h as f32 - inset);
+        let (l, t, r, b) = (hl as f32, inset, hr as f32, h as f32 - inset);
         let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
         if fx < l || fx > r || fy < t || fy > b {
             return 0.0;
@@ -283,7 +361,7 @@ unsafe fn render(st: &State, idx: usize) {
             let c = tints.iter().find(|(l, r, _)| x >= *l && x < *r).map(|t| t.2).unwrap_or(text_col);
             let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
             let (mut oa, mut or, mut og, mut ob) = (a, r * a / 255, g * a / 255, b * a / 255);
-            if one.hover {
+            if hover.is_some() {
                 // White at ~8% under the glyphs (premultiplied "over").
                 let bc = (bg_cover(x, y) * 21.0) as u32 * (255 - a) / 255;
                 oa += bc;
@@ -298,6 +376,8 @@ unsafe fn render(st: &State, idx: usize) {
     }
 
     let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), origin(one.parent), 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    st.strips[idx].ranges = ranges;
+    let one = &st.strips[idx];
     let size = SIZE { cx: width, cy: h };
     let src = POINT::default();
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -309,15 +389,18 @@ unsafe fn render(st: &State, idx: usize) {
     let _ = DeleteDC(dc);
 }
 
-unsafe fn set_hover(hwnd: HWND, on: bool) {
+/// `x` is the mouse's client x, or None when it left the strip.
+unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
     #[allow(static_mut_refs)]
     let Some(st) = STATE.as_mut() else { return };
     let Some(i) = st.strips.iter().position(|o| o.hwnd == hwnd) else { return };
-    if st.strips[i].hover == on {
+    let g = x.and_then(|x| st.strips[i].group_at(x));
+    if st.strips[i].hover == g {
         return;
     }
-    st.strips[i].hover = on;
-    if on {
+    let was = st.strips[i].hover;
+    st.strips[i].hover = g;
+    if was.is_none() {
         let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
         let _ = TrackMouseEvent(&mut tme);
     }
@@ -329,16 +412,20 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         WM_LBUTTONUP => {
             #[allow(static_mut_refs)]
             if let Some(st) = STATE.as_ref() {
-                let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(0));
+                let x = (lp.0 & 0xFFFF) as i16 as i32;
+                let g = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.group_at(x));
+                if let Some(g) = g {
+                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize));
+                }
             }
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            set_hover(hwnd, true);
+            set_hover(hwnd, Some((lp.0 & 0xFFFF) as i16 as i32));
             LRESULT(0)
         }
         0x02A3 /* WM_MOUSELEAVE */ => {
-            set_hover(hwnd, false);
+            set_hover(hwnd, None);
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),

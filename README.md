@@ -24,7 +24,13 @@ Everything here works with plain Windows: no other app needed.
 - **Keep Awake** toggle (a dot appears on the tray icon while it's on).
 
 ### Batteries
-- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. A Windows notification fires below 15%. Only devices that are connected show up.
+- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. Levels are read every 15 seconds and when a cable is plugged in, so charging shows almost at once. Below 15% a Windows notification asks you to charge that device ("Charge your mouse"), with the device's own icon. Only devices that are connected show up.
+
+### Prayer times
+- **Next prayer on the taskbar,** beside the batteries, with a minaret: `العصر 1س 05د` until the adhan, then `الإقامة 12د` in green until the iqama. Click it for the prayer card: deep green and gold with an eight-pointed-star frieze, the Umm al-Qura Hijri date, a countdown to the adhan (then the time since it) and to the iqama, and today's times.
+- **Arabic by default,** laid out right to left in an elegant Naskh face (Amiri where installed, else Sakkal Majalla, which ships with Windows). English is one switch away in Settings.
+- Umm al-Qura method (Fajr at 18.5°, Isha 90 minutes after Maghrib, 120 in Ramadan), computed on the PC with no internet. Within a minute of the published Umm al-Qura times for Riyadh and Jazan. The Hijri date (and so Ramadan) comes only from Windows' own Umm al-Qura calendar.
+- Pick the city and language in Settings → **Prayer times** (Riyadh by default; 19 Saudi cities). Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
 - Supported now: Razer Viper V3 Pro, SteelSeries Arctis Nova 7, and a "GAMING DONGLE" headset (shown as connected). These are read straight over HID, since Windows exposes no battery level for them. More devices need their protocol added in `crates/app/src/batteries.rs`.
 
 ### Typing
@@ -43,6 +49,7 @@ For apps you may already use. Settings → **Integrations** lists them, shows wh
 | **Voicemeeter** | Picking a setup that outputs to Voicemeeter starts Voicemeeter in the background (minimised, About box closed). Turning it on adds a "Voicemeeter" Sound Setup. |
 | **OBS Studio** | Each setup can switch OBS to a scene and make sure each audio source captures the right device, through OBS's built-in WebSocket server (rules in `settings.ini`, below). |
 | **TranslucentTB** | Started again if it stops; the tray menu offers *Restart Explorer*, since TranslucentTB's helper can stay stuck inside Explorer after a crash. |
+| **Apollo** | A switch in the panel (next to Keep Awake) starts and stops Apollo's game-streaming service with Apollo's own settings. Turning the integration on asks for admin once: Apollo then stops starting with Windows, and your account may start and stop it without another prompt. |
 | **Wallpaper Engine** | When you pick a wallpaper, LiteTray photographs it on each monitor and sets the picture as the Windows wallpaper, so turning Wallpaper Engine off keeps the picture instead of a black desktop. |
 
 ## Screenshots
