@@ -1231,6 +1231,8 @@ impl App {
 const POPUP_FLYOUT: usize = 1;
 const POPUP_CARD: usize = 2;
 const POPUP_PRAYER: usize = 3;
+/// How many Slint windows are created at startup as popups (flyout, prayer card, battery card).
+const POPUP_WINDOWS: usize = 3;
 
 /// A card window as a popup: no taskbar button, hides when it loses focus, rounded corners.
 fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
@@ -1553,7 +1555,8 @@ fn main() {
     // The flyout and the battery card must never get a taskbar button. Winit re-applies its own
     // styles on every show (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at
     // creation instead: Windows never gives owned windows a taskbar button. They are the first
-    // two Slint windows created (flyout here, card in App below); Settings stays a normal window.
+    // three Slint windows created (flyout here, then the prayer and battery cards in App below);
+    // Settings, created later on demand, stays a normal window.
     {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static CREATED: AtomicUsize = AtomicUsize::new(0);
@@ -1562,7 +1565,7 @@ fn main() {
         let _ = slint::BackendSelector::new()
             .with_winit_window_attributes_hook(move |a| {
                 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
-                if CREATED.fetch_add(1, Ordering::Relaxed) < 2 {
+                if CREATED.fetch_add(1, Ordering::Relaxed) < POPUP_WINDOWS {
                     a.with_owner_window(owner)
                 } else {
                     a
