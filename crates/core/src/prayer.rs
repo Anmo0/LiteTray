@@ -106,25 +106,6 @@ pub fn countdown_in(secs: u32, lang: Lang) -> String {
     }
 }
 
-fn is_arabic(c: char) -> bool {
-    matches!(c, '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-}
-
-/// Puts a right-to-left line that mixes Arabic words and numbers into visual order for a
-/// renderer that lays the line out left to right (Slint shapes Arabic words but doesn't
-/// reorder runs): words stay together, the runs are reversed.
-/// "7:05 م" becomes "م 7:05", which shows with the number on the right.
-pub fn visual_rtl(s: &str) -> String {
-    let mut runs: Vec<(bool, Vec<&str>)> = Vec::new();
-    for w in s.split_whitespace() {
-        let ar = w.chars().any(is_arabic);
-        match runs.last_mut() {
-            Some((a, ws)) if *a && ar => ws.push(w),
-            _ => runs.push((ar, vec![w])),
-        }
-    }
-    runs.iter().rev().map(|(_, ws)| ws.join(" ")).collect::<Vec<_>>().join(" ")
-}
 
 /// Taskbar form: "1h 05m" / "1س 05د".
 pub fn short_in(secs: u32, lang: Lang) -> String {
@@ -149,6 +130,10 @@ pub fn clock_in(minutes: u32, lang: Lang) -> String {
         }
     }
 }
+
+/// Minutes after sunrise when the sunrise time ends (the sun a spear's length up), shown
+/// in the iqama column of the Sunrise row.
+pub const SUNRISE_ENDS: u32 = 15;
 
 /// Minutes from adhan to iqama in Saudi mosques: Fajr, Dhuhr, Asr, Maghrib, Isha.
 pub const DEFAULT_IQAMA: [u32; 5] = [25, 20, 20, 10, 20];
@@ -372,9 +357,6 @@ mod tests {
         assert_eq!(clock_in(1145, Lang::Ar), "7:05 م");
         assert_eq!(short_in(3900, Lang::Ar), "1س 05د");
         assert_eq!(countdown_in(309, Lang::Ar), "5:09");
-        assert_eq!(visual_rtl("7:05 م"), "م 7:05");
-        assert_eq!(visual_rtl("25 جمادى الآخرة 1448 هـ"), "هـ 1448 جمادى الآخرة 25");
-        assert_eq!(visual_rtl("مواقيت الصلاة"), "مواقيت الصلاة");
         assert_eq!(Lang::from_code(""), Lang::Ar);
         assert_eq!(Lang::from_code("en"), Lang::En);
         assert_eq!(tomorrow(2028, 2, 28), (2028, 2, 29));
