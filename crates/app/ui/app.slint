@@ -446,6 +446,12 @@ export component SettingsWindow inherits Window {
     in-out property <int> prayer-city;
     callback prayer-toggled(bool);
     callback prayer-city-changed(int);
+    // Online city search: results to pick from and a status line.
+    in-out property <string> city-query;
+    in property <[string]> city-results;
+    in property <string> city-search-status;
+    callback city-search(string);
+    callback city-pick(int);
     // 0 = Arabic, 1 = English.
     in-out property <int> prayer-lang;
     callback prayer-lang-changed(int);
@@ -570,6 +576,32 @@ export component SettingsWindow inherits Window {
                     current-index <=> root.prayer-city;
                     selected => { root.prayer-city-changed(self.current-index); }
                 }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "Other city"; width: 130px; vertical-alignment: center; }
+                LineEdit {
+                    placeholder-text: "Any city in the world (Cairo, القاهرة)";
+                    text <=> root.city-query;
+                    accepted => { root.city-search(self.text); }
+                }
+                Button { text: "Search"; clicked => { root.city-search(root.city-query); } }
+            }
+            if root.city-search-status != "": Text {
+                text: root.city-search-status;
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.7);
+                wrap: word-wrap;
+            }
+            for r[i] in root.city-results: Button {
+                text: r;
+                clicked => { root.city-pick(i); }
+            }
+            if root.city-results.length == 0 && root.city-search-status == "": Text {
+                text: "Searching sends only the typed name to open-meteo.com. Cities found this way use this PC's time zone.";
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.6);
+                wrap: word-wrap;
             }
             HorizontalLayout {
                 spacing: 6px;

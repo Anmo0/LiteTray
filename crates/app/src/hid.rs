@@ -59,6 +59,26 @@ fn describe(path: &str) -> Option<Info> {
     info
 }
 
+/// The device's product name ("Razer DeathAdder V3 Pro"), asked only when needed: it's a round
+/// trip to the device.
+pub fn product(path: &str) -> Option<String> {
+    let h = open(path, 0, false)?;
+    let mut buf = [0u16; 128];
+    let ok = unsafe { HidD_GetProductString(h, buf.as_mut_ptr() as _, (buf.len() * 2) as u32) };
+    unsafe {
+        let _ = CloseHandle(h);
+    }
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let s = String::from_utf16_lossy(&buf[..n]).trim().to_string();
+    (ok && !s.is_empty()).then_some(s)
+}
+
+/// A Bluetooth HID interface: those batteries come from Windows (bluetooth.rs) instead.
+pub fn is_bluetooth(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.contains("{00001124-") || p.contains("{00001812-") || p.contains("bthle")
+}
+
 /// Every present HID interface.
 pub fn list() -> Vec<Info> {
     let mut out = Vec::new();
@@ -128,6 +148,36 @@ impl Dev {
     /// `buf[0]` is the report ID.
     pub fn set_output(&self, buf: &[u8]) -> bool {
         unsafe { HidD_SetOutputReport(self.0, buf.as_ptr() as _, buf.len() as u32) }
+    }
+
+    /// Writes an output report over the interrupt pipe (what most vendor tools use); `buf[0]` is
+    /// the report ID and `buf` is padded to the report length. Falls back to a control transfer.
+    pub fn write(&self, buf: &[u8], report_len: usize) -> bool {
+        let mut b = buf.to_vec();
+        if b.len() < report_len {
+            b.resize(report_len, 0);
+        }
+        let sent = unsafe {
+            let Ok(ev) = CreateEventW(None, true, false, PCWSTR::null()) else { return false };
+            let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
+            let mut n = 0u32;
+            let ok = match WriteFile(self.0, Some(&b), None, Some(&mut ov)) {
+                Ok(()) => true,
+                Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+                    if WaitForSingleObject(ev, 500) == WAIT_OBJECT_0 {
+                        GetOverlappedResult(self.0, &ov, &mut n, false).is_ok()
+                    } else {
+                        let _ = CancelIoEx(self.0, Some(&ov));
+                        let _ = GetOverlappedResult(self.0, &ov, &mut n, true);
+                        false
+                    }
+                }
+                Err(_) => false,
+            };
+            let _ = CloseHandle(ev);
+            ok
+        };
+        sent || self.set_output(&b)
     }
 
     /// One input report (report ID first), or None after `timeout`.

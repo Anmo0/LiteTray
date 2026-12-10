@@ -410,3 +410,13 @@ fn font_installed(name: &str) -> bool {
         n > 1 && String::from_utf16_lossy(&buf[..n as usize - 1]).eq_ignore_ascii_case(name)
     }
 }
+
+/// The PC's current offset from UTC in hours, daylight saving included.
+pub fn utc_offset_hours() -> f64 {
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut tz = TIME_ZONE_INFORMATION::default();
+    // 2 = TIME_ZONE_ID_DAYLIGHT; 0 and 1 use the standard bias.
+    let id = unsafe { GetTimeZoneInformation(&mut tz) };
+    let bias = tz.Bias + if id == 2 { tz.DaylightBias } else { tz.StandardBias };
+    -(bias as f64) / 60.0
+}

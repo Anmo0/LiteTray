@@ -3,22 +3,24 @@
 //! at sunset, and Isha 90 minutes after Maghrib (120 in Ramadan). The sun's position follows
 //! the usual low-precision formulas (a minute or so of error), as in praytimes.org.
 
+use std::borrow::Cow;
+
 /// A city to compute prayer times for: latitude, longitude (east positive) and UTC offset.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct City {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// The city's Arabic name.
-    pub ar: &'static str,
+    pub ar: Cow<'static, str>,
     pub lat: f64,
     pub lon: f64,
     pub tz: f64,
 }
 
 const fn city(name: &'static str, ar: &'static str, lat: f64, lon: f64) -> City {
-    City { name, ar, lat, lon, tz: 3.0 }
+    City { name: Cow::Borrowed(name), ar: Cow::Borrowed(ar), lat, lon, tz: 3.0 }
 }
 
-/// Saudi cities; the first is the default.
+/// Saudi cities and towns; the first is the default. Coordinates from GeoNames (CC BY 4.0).
 pub const CITIES: &[City] = &[
     city("Riyadh", "الرياض", 24.7136, 46.6753),
     city("Jazan", "جازان", 16.8892, 42.5511),
@@ -39,10 +41,192 @@ pub const CITIES: &[City] = &[
     city("Arar", "عرعر", 30.9753, 41.0381),
     city("Al Bahah", "الباحة", 20.0129, 41.4677),
     city("Yanbu", "ينبع", 24.0895, 38.0618),
+    // Riyadh region
+    city("Al Kharj", "الخرج", 24.1554, 47.3346),
+    city("Ad Diriyah", "الدرعية", 24.7519, 46.5387),
+    city("Ad Dawadimi", "الدوادمي", 24.5077, 44.3924),
+    city("Az Zulfi", "الزلفي", 26.2995, 44.8154),
+    city("Al Majmaah", "المجمعة", 25.9110, 45.3567),
+    city("Shaqra", "شقراء", 25.2402, 45.2510),
+    city("Afif", "عفيف", 23.9065, 42.9172),
+    city("Al Aflaj", "الأفلاج", 22.2921, 46.7238),
+    city("As Sulayyil", "السليل", 20.4607, 45.5779),
+    city("Wadi ad Dawasir", "وادي الدواسر", 20.4923, 44.7490),
+    city("Ad Dilam", "الدلم", 23.9910, 47.1618),
+    city("Hawtat Bani Tamim", "حوطة بني تميم", 23.4960, 46.8780),
+    city("Al Hariq", "الحريق", 23.6355, 46.5064),
+    city("Al Muzahimiyah", "المزاحمية", 24.4695, 46.2810),
+    city("Rumah", "رماح", 25.5639, 47.1641),
+    city("Hawtat Sudayr", "حوطة سدير", 25.5967, 45.6274),
+    city("Thadiq", "ثادق", 25.2968, 45.8698),
+    city("Huraymila", "حريملاء", 25.1258, 46.1286),
+    city("Marat", "مرات", 25.0706, 45.4577),
+    city("Al Uyaynah", "العيينة", 24.9074, 46.3846),
+    city("Tumayr", "تمير", 25.7035, 45.8683),
+    city("Al Artawiyah", "الأرطاوية", 26.5039, 45.3481),
+    // Makkah region
+    city("Rabigh", "رابغ", 22.7986, 39.0349),
+    city("Al Lith", "الليث", 20.1480, 40.2722),
+    city("Al Qunfudhah", "القنفذة", 19.1264, 41.0789),
+    city("Al Jumum", "الجموم", 21.6195, 39.6966),
+    city("Al Kamil", "الكامل", 22.2606, 39.7969),
+    city("Khulays", "خليص", 22.1555, 39.3201),
+    city("Thuwal", "ثول", 22.2827, 39.1125),
+    city("Ranyah", "رنية", 21.2504, 42.8475),
+    city("Turabah", "تربة", 21.2141, 41.6331),
+    city("Al Khurmah", "الخرمة", 21.9115, 42.0309),
+    city("Al Muwayh", "المويه", 22.4333, 41.7583),
+    city("Ash Shafa", "الشفا", 21.0727, 40.3184),
+    city("Al Hada", "الهدا", 21.3590, 40.2803),
+    // Madinah region
+    city("Al Ula", "العلا", 26.6085, 37.9232),
+    city("Badr", "بدر", 23.7829, 38.7905),
+    city("Khaybar", "خيبر", 25.7134, 39.2803),
+    city("Al Hanakiyah", "الحناكية", 24.8838, 40.5440),
+    city("Mahd adh Dhahab", "مهد الذهب", 23.4997, 40.8841),
+    city("Masturah", "مستورة", 23.1161, 38.8414),
+    // Eastern Province
+    city("Dhahran", "الظهران", 26.2886, 50.1140),
+    city("Al Qatif", "القطيف", 26.5654, 50.0089),
+    city("Al Jubail", "الجبيل", 27.0174, 49.6225),
+    city("Al Mubarraz", "المبرز", 25.4077, 49.5903),
+    city("Hafar Al Batin", "حفر الباطن", 28.4328, 45.9708),
+    city("Al Khafji", "الخفجي", 28.4391, 48.4913),
+    city("Abqaiq", "بقيق", 25.9340, 49.6688),
+    city("Ras Tanura", "رأس تنورة", 26.7074, 50.0673),
+    city("Sayhat", "سيهات", 26.4835, 50.0485),
+    city("Safwa", "صفوى", 26.6497, 49.9552),
+    city("Qaisumah", "القيصومة", 28.3112, 46.1273),
+    city("An Nuayriyah", "النعيرية", 27.4732, 48.4748),
+    city("As Saffaniyah", "السفانية", 27.9708, 48.7300),
+    city("At Taraf", "الطرف", 25.3623, 49.7276),
+    // Qassim region
+    city("Unaizah", "عنيزة", 26.1000, 44.0000),
+    city("Ar Rass", "الرس", 25.8694, 43.4973),
+    city("Al Bukayriyah", "البكيرية", 26.1392, 43.6578),
+    city("Al Badai", "البدائع", 25.9855, 43.7366),
+    city("Al Mithnab", "المذنب", 25.8601, 44.2223),
+    city("Riyadh Al Khabra", "رياض الخبراء", 26.0667, 43.5534),
+    city("Uyun Al Jiwa", "عيون الجواء", 26.4983, 43.6312),
+    city("Ash Shimasiyah", "الشماسية", 26.3261, 44.2587),
+    city("An Nabhaniyah", "النبهانية", 25.8608, 43.0647),
+    city("Uqlat As Suqur", "عقلة الصقور", 25.8292, 42.2012),
+    // Asir region
+    city("Bishah", "بيشة", 20.0005, 42.6052),
+    city("An Namas", "النماص", 19.1455, 42.1201),
+    city("Muhayil", "محايل عسير", 18.5464, 42.0489),
+    city("Bariq", "بارق", 18.9297, 41.9295),
+    city("Sarat Abidah", "سراة عبيدة", 18.0890, 43.1320),
+    city("Tathlith", "تثليث", 19.5319, 43.5197),
+    city("Al Majaridah", "المجاردة", 19.1320, 41.9240),
+    city("Tanomah", "تنومة", 18.9535, 42.1703),
+    // Jazan region
+    city("Sabya", "صبيا", 17.1495, 42.6254),
+    city("Abu Arish", "أبو عريش", 16.9689, 42.8325),
+    city("Samtah", "صامطة", 16.5960, 42.9444),
+    city("Ad Darb", "الدرب", 17.7229, 42.2526),
+    city("Baysh", "بيش", 17.3760, 42.5387),
+    city("Damad", "ضمد", 17.1043, 42.7816),
+    city("Farasan", "فرسان", 16.7022, 42.1183),
+    city("Fayfa", "فيفاء", 17.2806, 43.1373),
+    city("Al Ahad Al Masarihah", "أحد المسارحة", 16.7099, 42.9550),
+    city("Al Aridah", "العارضة", 17.0394, 43.0859),
+    city("Ad Dair", "الداير", 17.3375, 43.1364),
+    // Najran region
+    city("Sharurah", "شرورة", 17.4908, 47.1126),
+    city("Habuna", "حبونا", 17.8472, 44.0208),
+    city("Yadamah", "يدمة", 18.5292, 44.2031),
+    // Al Bahah region
+    city("Baljurashi", "بلجرشي", 19.8594, 41.5572),
+    city("Al Mikhwah", "المخواة", 19.7794, 41.4356),
+    city("Al Aqiq", "العقيق", 20.2736, 41.6643),
+    // Tabuk region
+    city("Umluj", "أملج", 25.0213, 37.2685),
+    city("Al Wajh", "الوجه", 26.2309, 36.4649),
+    city("Duba", "ضباء", 27.3513, 35.6901),
+    city("Haql", "حقل", 29.2863, 34.9469),
+    city("Tayma", "تيماء", 27.6223, 38.5388),
+    // Hail region
+    city("Baqaa", "بقعاء", 27.9065, 42.3890),
+    city("Ash Shinan", "الشنان", 27.1748, 42.4449),
+    city("Mawqaq", "موقق", 27.3840, 41.1764),
+    city("Al Hait", "الحائط", 25.9861, 40.4721),
+    // Northern regions and Al Jouf
+    city("Rafha", "رفحاء", 29.6343, 43.5194),
+    city("Turaif", "طريف", 31.6725, 38.6637),
+    city("Al Uwayqilah", "العويقيلة", 30.3628, 42.2394),
+    city("Al Qurayyat", "القريات", 31.3318, 37.3428),
+    city("Tabarjal", "طبرجل", 30.4999, 38.2160),
+    city("Dumat Al Jandal", "دومة الجندل", 29.8148, 39.8572),
 ];
 
+/// A city as stored in settings: a name from `CITIES`, or a city found online as
+/// `name|arabic name|latitude|longitude`. Found cities use the PC's own UTC offset (`local_tz`),
+/// which follows daylight saving: they're the city the PC is in.
+pub fn city_from_setting(s: &str, local_tz: f64) -> City {
+    let parts: Vec<&str> = s.split('|').map(str::trim).collect();
+    if let [name, ar, lat, lon] = parts[..] {
+        if let (Ok(lat), Ok(lon)) = (lat.parse::<f64>(), lon.parse::<f64>()) {
+            if !name.is_empty() && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
+                let ar = if ar.is_empty() { name } else { ar };
+                return City { name: Cow::Owned(name.into()), ar: Cow::Owned(ar.into()), lat, lon, tz: local_tz };
+            }
+        }
+    }
+    city_by_name(s)
+}
+
+/// How a found city is written to settings (see `city_from_setting`).
+pub fn city_setting(name: &str, ar: &str, lat: f64, lon: f64) -> String {
+    let clean = |s: &str| s.replace(['|', '\n', '\r'], " ").trim().to_string();
+    format!("{}|{}|{lat:.4}|{lon:.4}", clean(name), clean(ar))
+}
+
 pub fn city_by_name(name: &str) -> City {
-    CITIES.iter().copied().find(|c| c.name.eq_ignore_ascii_case(name.trim())).unwrap_or(CITIES[0])
+    CITIES.iter().find(|c| c.name.eq_ignore_ascii_case(name.trim())).cloned().unwrap_or_else(|| CITIES[0].clone())
+}
+
+/// The order cities are listed in Settings: Riyadh, then alphabetical by Arabic name
+/// (ignoring the article "ال" and hamza forms of alif).
+pub fn cities_in_menu_order() -> Vec<&'static City> {
+    let key = |c: &City| -> String {
+        let s = c.ar.strip_prefix("ال").unwrap_or(&c.ar);
+        s.chars().map(|ch| if matches!(ch, 'أ' | 'إ' | 'آ') { 'ا' } else { ch }).collect()
+    };
+    let mut rest: Vec<&City> = CITIES[1..].iter().collect();
+    rest.sort_by_key(|c| key(c));
+    std::iter::once(&CITIES[0]).chain(rest).collect()
+}
+
+/// A place from an online search (Open-Meteo's geocoding, built on GeoNames).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub id: u64,
+    pub name: String,
+    /// Region and country, for telling same-named places apart.
+    pub area: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// Parses an Open-Meteo geocoding reply (`{"results": [{"id", "name", "latitude", ...}]}`).
+/// `sep` joins region and country: ", " in English, "، " in Arabic.
+pub fn parse_found(json: &str, sep: &str) -> Vec<Found> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    let Some(list) = v.get("results").and_then(|r| r.as_array()) else { return Vec::new() };
+    list.iter()
+        .filter_map(|r| {
+            let s = |k: &str| r.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let area = [s("admin1"), s("country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(sep);
+            Some(Found { id: r.get("id")?.as_u64()?, name: s("name"), area, lat: r.get("latitude")?.as_f64()?, lon: r.get("longitude")?.as_f64()? })
+        })
+        .filter(|f| !f.name.is_empty())
+        .collect()
+}
+
+/// Percent-encodes text for a URL query.
+pub fn url_encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// The five prayers (Sunrise is shown but has no adhan or iqama).
@@ -177,7 +361,7 @@ fn sun(jd: f64) -> (f64, f64) {
 }
 
 /// Today's times in hours after local midnight: Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha.
-pub fn times(y: i32, m: u32, d: u32, c: City, ramadan: bool) -> [f64; 6] {
+pub fn times(y: i32, m: u32, d: u32, c: &City, ramadan: bool) -> [f64; 6] {
     let jd = julian(y, m, d) - c.lon / (15.0 * 24.0);
     let noon = |t: f64| fix(12.0 - sun(jd + t).1, 24.0);
     // Hours from noon until the sun is `angle` degrees below the horizon.
@@ -210,7 +394,7 @@ pub fn times(y: i32, m: u32, d: u32, c: City, ramadan: bool) -> [f64; 6] {
 
 /// Prayer times for a date as whole minutes after midnight (rounded to the nearest minute).
 /// `ramadan` comes from Windows' Umm al-Qura calendar (the app's only Hijri source).
-pub fn day_minutes(y: i32, m: u32, d: u32, c: City, ramadan: bool) -> [u32; 6] {
+pub fn day_minutes(y: i32, m: u32, d: u32, c: &City, ramadan: bool) -> [u32; 6] {
     times(y, m, d, c, ramadan).map(|h| (h * 60.0).round().max(0.0) as u32)
 }
 
@@ -299,7 +483,7 @@ mod tests {
     fn riyadh_matches_umm_al_qura_within_two_minutes() {
         // Umm al-Qura calendar, Riyadh, 2026-12-05 (timesprayer.com, ihijri.com): Fajr 5:00,
         // Sunrise 6:23, Dhuhr 11:43, Asr 2:44 PM, Maghrib 5:04 PM, Isha 6:34 PM.
-        let got = day_minutes(2026, 12, 5, city_by_name("Riyadh"), false);
+        let got = day_minutes(2026, 12, 5, &city_by_name("Riyadh"), false);
         let want = ["05:00", "06:23", "11:43", "14:44", "17:04", "18:34"].map(hm);
         for i in 0..6 {
             assert!(got[i].abs_diff(want[i]) <= 2, "{}: got {} want {}", NAMES[i], clock(got[i]), clock(want[i]));
@@ -310,7 +494,7 @@ mod tests {
     fn jazan_matches_umm_al_qura_within_a_minute() {
         // saudiprayertimes.com, Jazan, 2026-12-05: Fajr 5:06, Dhuhr 12:00, Asr 3:13 PM,
         // Maghrib 5:35 PM, Isha 7:05 PM.
-        let got = day_minutes(2026, 12, 5, city_by_name("Jazan"), false);
+        let got = day_minutes(2026, 12, 5, &city_by_name("Jazan"), false);
         for (i, want) in [(0, "05:06"), (2, "12:00"), (3, "15:13"), (4, "17:35"), (5, "19:05")] {
             assert!(got[i].abs_diff(hm(want)) <= 1, "{}: got {}", NAMES[i], clock(got[i]));
         }
@@ -319,9 +503,9 @@ mod tests {
     #[test]
     fn isha_is_two_hours_after_maghrib_in_ramadan() {
         // 2027-02-20 falls in Ramadan 1448 (the app learns that from Windows).
-        let t = day_minutes(2027, 2, 20, city_by_name("Jazan"), true);
+        let t = day_minutes(2027, 2, 20, &city_by_name("Jazan"), true);
         assert_eq!(t[5] - t[4], 120);
-        let t = day_minutes(2026, 12, 5, city_by_name("Jazan"), false);
+        let t = day_minutes(2026, 12, 5, &city_by_name("Jazan"), false);
         assert_eq!(t[5] - t[4], 90);
     }
 
@@ -360,5 +544,49 @@ mod tests {
         assert_eq!(Lang::from_code(""), Lang::Ar);
         assert_eq!(Lang::from_code("en"), Lang::En);
         assert_eq!(tomorrow(2028, 2, 28), (2028, 2, 29));
+    }
+
+    #[test]
+    fn saudi_city_list() {
+        assert!(CITIES.len() > 110, "{} cities", CITIES.len());
+        let mut names: Vec<String> = CITIES.iter().map(|c| c.name.to_lowercase()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), CITIES.len(), "names are unique (they're the settings key)");
+        for c in CITIES {
+            assert!((16.0..32.5).contains(&c.lat) && (34.0..56.0).contains(&c.lon), "{} is inside Saudi Arabia", c.name);
+            assert!(!c.ar.is_empty());
+        }
+        let menu = cities_in_menu_order();
+        assert_eq!(menu.len(), CITIES.len());
+        assert_eq!(menu[0].name, "Riyadh");
+        // "أبها" sorts with ا, and the article doesn't count: أبو عريش before الباحة.
+        let pos = |n: &str| menu.iter().position(|c| c.name == n).unwrap();
+        assert!(pos("Abha") < pos("Al Bahah") && pos("Al Bahah") < pos("Tabuk"));
+    }
+
+    #[test]
+    fn found_city_in_settings() {
+        let s = city_setting("Cairo", "القاهرة", 30.06263, 31.24967);
+        assert_eq!(s, "Cairo|القاهرة|30.0626|31.2497");
+        let c = city_from_setting(&s, 2.0);
+        assert_eq!((c.name.as_ref(), c.ar.as_ref(), c.tz), ("Cairo", "القاهرة", 2.0));
+        assert!((c.lat - 30.0626).abs() < 1e-9);
+        // A list city keeps Saudi time whatever the PC's offset.
+        assert_eq!(city_from_setting("Jazan", 1.0).tz, 3.0);
+        assert_eq!(city_from_setting("bad|data", 1.0).name, "Riyadh");
+        assert_eq!(city_setting("A|B", "", 1.0, 2.0), "A B||1.0000|2.0000");
+    }
+
+    #[test]
+    fn online_search_reply() {
+        let json = r#"{"results":[{"id":360630,"name":"القاهرة","latitude":30.06263,"longitude":31.24967,"country":"مصر","admin1":"محافظة القاهرة"},{"id":1,"name":"","latitude":0,"longitude":0}]}"#;
+        let got = parse_found(json, "، ");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "القاهرة");
+        assert_eq!(got[0].area, "محافظة القاهرة، مصر");
+        assert!(parse_found(r#"{"generationtime_ms":0.1}"#, ", ").is_empty(), "no results key when nothing matches");
+        assert_eq!(url_encode("New York"), "New%20York");
+        assert_eq!(url_encode("جدة"), "%D8%AC%D8%AF%D8%A9");
     }
 }

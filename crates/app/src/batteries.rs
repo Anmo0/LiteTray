@@ -1,6 +1,8 @@
 //! Tracked Devices: reads battery levels every 15 seconds (so plugging in a charger shows within
 //! seconds; it used to wait for a 5-minute read), when a device is plugged in, and when the
 //! flyout or card opens.
+//! Bluetooth devices come from the level Windows itself reports (bluetooth.rs), so any
+//! Bluetooth headset, mouse or keyboard with a battery shows up.
 //! Synapse and SteelSeries GG keep running; when a read fails the level shows as "—".
 
 use crate::hid::{self, Dev, Info};
@@ -11,13 +13,50 @@ use std::time::Duration;
 pub struct Tracked {
     pub key: &'static str,
     pub name: &'static str,
+    pub kind: Kind,
     ids: &'static [(u16, u16)],
 }
 
+/// What a device is: picks its icon and the low-battery notice's words.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Mouse,
+    Headset,
+    Keyboard,
+    Other,
+}
+
+impl Kind {
+    /// From a Bluetooth device's name, the only hint Windows gives cheaply.
+    pub fn guess(name: &str) -> Kind {
+        let n = name.to_lowercase();
+        let has = |w: &[&str]| w.iter().any(|x| n.contains(x));
+        if has(&["mouse", "mx master", "mx anywhere", "trackball", "deathadder", "viper", "basilisk", "naga", "orochi", "cobra", "mamba", "lancehead", "atheris", "pro click", "superlight", "g502", "g703", "g903", "g305", "g304"]) {
+            Kind::Mouse
+        } else if has(&["keyboard", "keys", "blackwidow", "huntsman", "ornata", "deathstalker", "cynosa", "g915", "g715", "g613"]) {
+            Kind::Keyboard
+        } else if has(&["head", "bud", "pod", "ear", "airpods", "wh-", "wf-", "jbl", "beats", "sound", "audio", "arctis", "nova", "-ep", "tws", "barracuda", "blackshark", "kraken", "hammerhead", "cloud", "void", "virtuoso", "hs80", "hs70"]) {
+            Kind::Headset
+        } else {
+            Kind::Other
+        }
+    }
+
+    /// "Charge your …" in the low-battery notice.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Kind::Mouse => "mouse",
+            Kind::Headset => "headset",
+            Kind::Keyboard => "keyboard",
+            Kind::Other => "device",
+        }
+    }
+}
+
 pub const DEVICES: &[Tracked] = &[
-    Tracked { key: "viper", name: "Viper V3 Pro", ids: &[(0x1532, 0x00C1), (0x1532, 0x00C0)] },
-    Tracked { key: "nova7", name: "Arctis Nova 7", ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
-    Tracked { key: "dongle", name: "GAMING DONGLE headset", ids: &[(0x0124, 0x0C21)] },
+    Tracked { key: "viper", name: "Viper V3 Pro", kind: Kind::Mouse, ids: &[(0x1532, 0x00C1), (0x1532, 0x00C0)] },
+    Tracked { key: "nova7", name: "Arctis Nova 7", kind: Kind::Headset, ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
+    Tracked { key: "dongle", name: "GAMING DONGLE headset", kind: Kind::Headset, ids: &[(0x0124, 0x0C21)] },
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,8 +70,10 @@ pub enum Level {
 
 #[derive(Clone, Debug)]
 pub struct Status {
-    pub key: &'static str,
-    pub name: &'static str,
+    /// A built-in device's key, or "bt:" and the Bluetooth container id.
+    pub key: String,
+    pub name: String,
+    pub kind: Kind,
     pub level: Level,
 }
 
@@ -82,15 +123,142 @@ fn nova7(ifaces: &[&Info]) -> Option<Reading> {
         // Windows prefixes the report ID (0 for unnumbered reports); hidapi strips it.
         let r = if raw.first() == Some(&0) { &raw[1..] } else { &raw[..] };
         if r.first() == Some(&0xB0) {
-            // The 22A1 dongle reports a percentage; the older 2202 reports a 0..4 level.
-            return if iface.pid == 0x22A1 { nova7_22a1_battery(r) } else { nova7_battery(r) };
+            // Newer dongles (22A1 and the rest of the family since 2026) report a percentage;
+            // older ones (2202) a 0..4 level.
+            let percent = NOVA7_FAMILY.iter().any(|&(pid, pct)| pid == iface.pid && pct);
+            return if percent { nova7_22a1_battery(r) } else { nova7_battery(r) };
         }
     }
     None
 }
 
+/// Razer devices with no battery (wired keyboards, mats) are asked again only this often.
+const RAZER_RETRY: Duration = Duration::from_secs(600);
+
+fn razer_no_battery() -> &'static std::sync::Mutex<Vec<(u16, std::time::Instant)>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<Vec<(u16, std::time::Instant)>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Every other Razer mouse, keyboard or dongle: they share the 90-byte feature report protocol.
+fn read_razer(all: &[Info]) -> Vec<Status> {
+    let mut pids: Vec<u16> = all.iter().filter(|i| i.vid == RAZER && i.feature_len == RAZER_REPORT_LEN + 1 && !is_built_in(i)).map(|i| i.pid).collect();
+    pids.sort_unstable();
+    pids.dedup();
+    let mut out = Vec::new();
+    for pid in pids {
+        if razer_no_battery().lock().unwrap().iter().any(|(p, at)| *p == pid && at.elapsed() < RAZER_RETRY) {
+            continue;
+        }
+        let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == RAZER && i.pid == pid).collect();
+        match razer(&ifaces) {
+            Some(r) => {
+                let name = ifaces.iter().find_map(|i| hid::product(&i.path)).unwrap_or_else(|| "Razer device".into());
+                out.push(Status { key: format!("razer:{pid:04x}"), kind: Kind::guess(&name), name, level: Level::Battery(r) });
+            }
+            None => {
+                let mut no = razer_no_battery().lock().unwrap();
+                no.retain(|(p, _)| *p != pid);
+                no.push((pid, std::time::Instant::now()));
+            }
+        }
+    }
+    out
+}
+
+/// Asks a headset from `HEADSETS` for its battery. None when it's off or doesn't answer.
+fn headset(p: &HeadsetProto, ifaces: &[&Info]) -> Option<Reading> {
+    let fits = |i: &&&Info| i.output_len >= p.request.len();
+    let iface = match p.usage {
+        Some((page, usage)) => ifaces.iter().filter(fits).find(|i| i.usage_page == page && i.usage == usage),
+        None => ifaces.iter().filter(fits).find(|i| i.usage_page >= 0xFF00),
+    }?;
+    let dev = Dev::open(&iface.path)?;
+    // Sends a request, then reads up to four reports for the one `take` recognizes
+    // (status reports can arrive on these interfaces at any time).
+    fn ask<T>(dev: &Dev, iface: &Info, req: &[u8], take: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
+        if !dev.write(req, iface.output_len) {
+            return None;
+        }
+        for _ in 0..4 {
+            let raw = dev.read(iface.input_len.max(8), Duration::from_millis(400))?;
+            // Windows puts the report ID first, 0 for unnumbered reports.
+            let r = if raw.first() == Some(&0) { &raw[1..] } else { &raw[..] };
+            if let Some(v) = take(r) {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut reading = ask(&dev, iface, p.request, |r| headset_battery(p.decode, r))?;
+    if let Some(cq) = p.charging_request {
+        if let Some(c) = ask(&dev, iface, cq, |r| headset_charging(p.decode, r)) {
+            reading.charging = c;
+        }
+    }
+    Some(reading)
+}
+
+fn read_headsets(all: &[Info]) -> Vec<Status> {
+    let mut out = Vec::new();
+    for p in HEADSETS {
+        let mut pids: Vec<u16> = all.iter().filter(|i| i.vid == p.vid && p.pids.contains(&i.pid)).map(|i| i.pid).collect();
+        pids.dedup();
+        for pid in pids {
+            let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == p.vid && i.pid == pid && !hid::is_bluetooth(&i.path)).collect();
+            if let Some(r) = headset(p, &ifaces) {
+                let name = ifaces.iter().find_map(|i| hid::product(&i.path)).unwrap_or_else(|| "Wireless headset".into());
+                out.push(Status { key: format!("hs:{:04x}:{pid:04x}", p.vid), name, kind: Kind::Headset, level: Level::Battery(r) });
+            }
+        }
+    }
+    // The rest of the Arctis Nova 7 family (7X, 7P, Gen 2, special editions).
+    let mut pids: Vec<u16> = all.iter().filter(|i| i.vid == STEELSERIES && NOVA7_FAMILY.iter().any(|f| f.0 == i.pid) && !is_built_in(i)).map(|i| i.pid).collect();
+    pids.dedup();
+    for pid in pids {
+        let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == STEELSERIES && i.pid == pid).collect();
+        if let Some(r) = nova7(&ifaces) {
+            let name = ifaces.iter().find_map(|i| hid::product(&i.path)).unwrap_or_else(|| "Arctis Nova 7".into());
+            out.push(Status { key: format!("hs:1038:{pid:04x}"), name, kind: Kind::Headset, level: Level::Battery(r) });
+        }
+    }
+    out
+}
+
+const RAZER: u16 = 0x1532;
+const STEELSERIES: u16 = 0x1038;
+
+fn is_built_in(i: &Info) -> bool {
+    DEVICES.iter().any(|t| t.ids.contains(&(i.vid, i.pid)))
+}
+
+/// The built-in devices (Unknown when absent, so a failed read can hold the last level), then
+/// every other device found: Razer, Logitech, wireless headsets and Bluetooth.
 pub fn read_all() -> Vec<Status> {
     let all = hid::list();
+    let mut out = read_built_in(&all);
+    out.extend(read_razer(&all));
+    out.extend(crate::logitech::read(&all));
+    out.extend(read_headsets(&all));
+    for d in crate::bluetooth::read() {
+        let kind = Kind::guess(&d.name);
+        out.push(Status { key: format!("bt:{}", d.id), name: d.name, kind, level: Level::Battery(Reading { percent: d.percent, charging: false }) });
+    }
+    // One entry per device: a mouse on its cable and its dongle at once shows up twice.
+    let mut seen: Vec<String> = Vec::new();
+    out.retain(|s| {
+        if matches!(s.level, Level::Unknown) {
+            return true;
+        }
+        let n = s.name.to_lowercase();
+        let first = !seen.contains(&n);
+        seen.push(n);
+        first
+    });
+    out
+}
+
+fn read_built_in(all: &[Info]) -> Vec<Status> {
     DEVICES
         .iter()
         .map(|t| {
@@ -109,7 +277,7 @@ pub fn read_all() -> Vec<Status> {
                     (None, _) => Level::Unknown,
                 }
             };
-            Status { key: t.key, name: t.name, level }
+            Status { key: t.key.into(), name: t.name.into(), kind: t.kind, level }
         })
         .collect()
 }
@@ -140,4 +308,20 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
         })
         .expect("battery thread");
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+
+    #[test]
+    fn bluetooth_names_pick_an_icon() {
+        assert_eq!(Kind::guess("MX Master 3S"), Kind::Mouse);
+        assert_eq!(Kind::guess("Logitech Bluetooth Mouse M557"), Kind::Mouse);
+        assert_eq!(Kind::guess("Galaxy Buds2 Pro"), Kind::Headset);
+        assert_eq!(Kind::guess("WH-1000XM5"), Kind::Headset);
+        assert_eq!(Kind::guess("MX-EP115"), Kind::Headset);
+        assert_eq!(Kind::guess("MX Keys Mini"), Kind::Keyboard);
+        assert_eq!(Kind::guess("Xbox Wireless Controller"), Kind::Other);
+    }
 }

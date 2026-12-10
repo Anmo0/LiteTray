@@ -1,5 +1,6 @@
 //! Battery protocols for the Tracked Devices (pure parsing) and the low-battery alert rule.
-//! Sources: OpenRazer (Razer report layout), HeadsetControl (SteelSeries Arctis Nova 7),
+//! Sources (protocol facts only; GPL code is not copied): OpenRazer (Razer report layout),
+//! Solaar (Logitech HID++ 2.0), HeadsetControl (SteelSeries, HyperX and Corsair headsets),
 //! the DualShock 4 report layout documented by the Linux hid-sony driver.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +64,294 @@ pub fn nova7_22a1_battery(reply: &[u8]) -> Option<Reading> {
     }
     Some(Reading { percent: pct, charging: state == 1 })
 }
+
+// ---------- Logitech HID++ 2.0 (mice, keyboards, Logitech G headsets) ----------
+// Facts from the HID++ 2.0 documentation as implemented by Solaar: a long report is
+// 0x11, device index, feature index, (function << 4 | software id), 16 parameter bytes.
+// Feature index 0 is the root feature; its function 0 maps a feature ID to an index.
+
+pub const HIDPP_LONG: u8 = 0x11;
+pub const HIDPP_LONG_LEN: usize = 20;
+/// Our software ID, so replies to us are told apart from G HUB (0x0D), Solaar (0x0B),
+/// OpenRGB (0x07), LGSTrayEx (0x0A) and the firmware's own (0x0F).
+pub const HIDPP_SW_ID: u8 = 0x09;
+/// Device index for a device connected directly (cable or Bluetooth), not through a receiver.
+pub const HIDPP_DIRECT: u8 = 0xFF;
+
+pub const FEAT_DEVICE_NAME: u16 = 0x0005;
+pub const FEAT_BATTERY_STATUS: u16 = 0x1000;
+pub const FEAT_BATTERY_VOLTAGE: u16 = 0x1001;
+pub const FEAT_UNIFIED_BATTERY: u16 = 0x1004;
+pub const FEAT_ADC_MEASUREMENT: u16 = 0x1F20;
+
+/// The battery features, best first.
+pub const LOGI_BATTERY_FEATURES: [u16; 4] = [FEAT_UNIFIED_BATTERY, FEAT_BATTERY_STATUS, FEAT_BATTERY_VOLTAGE, FEAT_ADC_MEASUREMENT];
+
+pub fn hidpp_request(device: u8, feature_index: u8, function: u8, params: &[u8]) -> [u8; HIDPP_LONG_LEN] {
+    let mut r = [0u8; HIDPP_LONG_LEN];
+    r[0] = HIDPP_LONG;
+    r[1] = device;
+    r[2] = feature_index;
+    r[3] = (function << 4) | HIDPP_SW_ID;
+    let n = params.len().min(16);
+    r[4..4 + n].copy_from_slice(&params[..n]);
+    r
+}
+
+#[derive(Debug, PartialEq)]
+pub enum HidppReply<'a> {
+    /// The answer to our request: its parameter bytes.
+    Answer(&'a [u8]),
+    /// The device refused it (unknown feature, device off, slot empty).
+    Error,
+    /// Something else (a notification, another program's reply): keep reading.
+    Other,
+}
+
+/// Matches a report (report ID first) against the request it may answer.
+pub fn hidpp_match(reply: &[u8], device: u8, feature_index: u8, function: u8) -> HidppReply<'_> {
+    if reply.len() < 5 || !(reply[0] == 0x10 || reply[0] == 0x11) {
+        return HidppReply::Other;
+    }
+    // A Bluetooth device may answer a 0xFF request as device 0x00.
+    if reply[1] != device && reply[1] != device ^ 0xFF {
+        return HidppReply::Other;
+    }
+    let call = (function << 4) | HIDPP_SW_ID;
+    // HID++ 2.0 error (0xFF) and HID++ 1.0 error (0x8F, short report) echo the request.
+    if (reply[2] == 0xFF || reply[2] == 0x8F) && reply[3] == feature_index && reply[4] == call {
+        return HidppReply::Error;
+    }
+    if reply[2] == feature_index && reply[3] == call {
+        return HidppReply::Answer(&reply[4..]);
+    }
+    HidppReply::Other
+}
+
+/// Percent from a Li-ion cell voltage (the curve Solaar uses for HID++ voltage reports).
+pub fn logi_voltage_percent(mv: u16) -> u8 {
+    const CURVE: [(u16, u8); 13] =
+        [(4186, 100), (4067, 90), (3989, 80), (3922, 70), (3859, 60), (3811, 50), (3778, 40), (3751, 30), (3717, 20), (3671, 10), (3646, 5), (3579, 2), (3500, 0)];
+    if mv >= CURVE[0].0 {
+        return 100;
+    }
+    for w in CURVE.windows(2) {
+        let ((vh, ph), (vl, pl)) = (w[0], w[1]);
+        if mv >= vl {
+            let p = pl as u32 + (ph - pl) as u32 * (mv - vl) as u32 / (vh - vl) as u32;
+            return p as u8;
+        }
+    }
+    0
+}
+
+/// The battery reading from the answer to `feature`'s read function (see `logi_battery_function`).
+/// None when the device has no level to give (a headset switched off, an unknown status).
+pub fn logi_battery(feature: u16, p: &[u8]) -> Option<Reading> {
+    match feature {
+        // Unified battery, GetStatus: percent (0 = unsupported), level flags, charging state.
+        FEAT_UNIFIED_BATTERY => {
+            let (&pct, &flags, &state) = (p.first()?, p.get(1)?, p.get(2)?);
+            let percent = if pct > 0 && pct <= 100 {
+                pct
+            } else if flags & 8 != 0 {
+                100
+            } else if flags & 4 != 0 {
+                50
+            } else if flags & 2 != 0 {
+                20
+            } else if flags & 1 != 0 {
+                5
+            } else {
+                return None;
+            };
+            // 0 discharging, 1 charging, 2 charging slowly, 3 full, 4 error.
+            Some(Reading { percent, charging: matches!(state, 1..=3) })
+        }
+        // Battery status: level, next level, status (1 recharging, 2 almost full, 3 full, 4 slow).
+        FEAT_BATTERY_STATUS => {
+            let (&level, &status) = (p.first()?, p.get(2)?);
+            (level > 0 && level <= 100).then_some(Reading { percent: level, charging: matches!(status, 1..=4) })
+        }
+        // Battery voltage: millivolts (big-endian), flags (bit 7 = on external power).
+        FEAT_BATTERY_VOLTAGE => {
+            let mv = u16::from_be_bytes([*p.first()?, *p.get(1)?]);
+            let flags = *p.get(2)?;
+            (mv > 0).then(|| Reading { percent: logi_voltage_percent(mv), charging: flags & 0x80 != 0 })
+        }
+        // ADC measurement (G headsets): millivolts, flags (bit 0 = valid, bit 1 = charging).
+        FEAT_ADC_MEASUREMENT => {
+            let mv = u16::from_be_bytes([*p.first()?, *p.get(1)?]);
+            let flags = *p.get(2)?;
+            (flags & 1 != 0 && mv > 0).then(|| Reading { percent: logi_voltage_percent(mv), charging: flags & 2 != 0 })
+        }
+        _ => None,
+    }
+}
+
+/// Which function of a battery feature reads the level (unified battery: GetStatus = 1).
+pub fn logi_battery_function(feature: u16) -> u8 {
+    if feature == FEAT_UNIFIED_BATTERY {
+        1
+    } else {
+        0
+    }
+}
+
+// ---------- Wireless headsets (SteelSeries, HyperX, Corsair) ----------
+// Facts from HeadsetControl's device notes (request bytes, reply layout). None of these were
+// checked on hardware here except the Arctis Nova 7 above.
+
+/// How to ask a headset for its battery and read the answer.
+pub struct HeadsetProto {
+    pub vid: u16,
+    pub pids: &'static [u16],
+    /// The vendor collection to talk to; None = the first vendor-defined one that takes output.
+    pub usage: Option<(u16, u16)>,
+    /// Written as an output report; byte 0 is the report ID.
+    pub request: &'static [u8],
+    /// Second request for the charging state, if the level reply doesn't carry it.
+    pub charging_request: Option<&'static [u8]>,
+    pub decode: Decode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Decode {
+    /// Level byte is already a percentage, no charging state.
+    Percent { at: usize },
+    /// Arctis 1 / 7X / 7P: byte 2 = 1 when the headset is off, byte 3 = percent.
+    Arctis1,
+    /// Arctis 9: byte 3 = level 0x64..=0x9A, byte 4 = 1 charging.
+    Arctis9,
+    /// Arctis 7+: byte 1 = 1 when off, byte 2 = level 0..=4, byte 3 = 1 charging.
+    Arctis7Plus,
+    /// Nova 5 / Nova 3P: byte 1 = 2 when off, byte 3 = percent, byte 4 = 1 charging.
+    Nova5,
+    /// Nova Pro Wireless: byte 6 = level 0..=8, byte 15 = 1 off, 2 charging.
+    NovaPro,
+    /// HyperX Cloud II Wireless: header 06 FF BB 02, byte 7 = percent; charging reply byte 4 = 1.
+    CloudII,
+    /// HyperX Cloud Alpha Wireless: header 21 BB 0B, byte 3 = percent; charging reply byte 3 = 1.
+    CloudAlpha,
+    /// Corsair Void family: byte 2 = percent (bit 7 = mic up), byte 4 = 0 off, 4/5 charging.
+    CorsairVoid,
+}
+
+/// Decodes a level reply (report ID first, a leading 0 for unnumbered reports already removed).
+/// None = not our answer, or the headset is off.
+pub fn headset_battery(d: Decode, r: &[u8]) -> Option<Reading> {
+    let at = |i: usize| r.get(i).copied();
+    let scale = |v: u8, lo: u8, hi: u8| -> u8 { ((v.clamp(lo, hi) - lo) as u32 * 100 / (hi - lo) as u32) as u8 };
+    let reading = match d {
+        Decode::Percent { at: i } => Reading { percent: at(i)?, charging: false },
+        Decode::Arctis1 => {
+            if at(2)? == 0x01 {
+                return None;
+            }
+            Reading { percent: at(3)?, charging: false }
+        }
+        Decode::Arctis9 => Reading { percent: scale(at(3)?, 0x64, 0x9A), charging: at(4)? == 1 },
+        Decode::Arctis7Plus => {
+            if at(1)? == 0x01 || at(2)? > 4 {
+                return None;
+            }
+            Reading { percent: at(2)? * 25, charging: at(3)? == 1 }
+        }
+        Decode::Nova5 => {
+            if at(1)? == 0x02 {
+                return None;
+            }
+            Reading { percent: at(3)?, charging: at(4)? == 1 }
+        }
+        Decode::NovaPro => {
+            let state = at(15)?;
+            if state == 0x01 || at(6)? > 8 {
+                return None;
+            }
+            Reading { percent: scale(at(6)?, 0, 8), charging: state == 0x02 }
+        }
+        Decode::CloudII => {
+            if r.get(..4)? != [0x06, 0xFF, 0xBB, 0x02] {
+                return None;
+            }
+            Reading { percent: at(7)?, charging: false }
+        }
+        Decode::CloudAlpha => {
+            if r.get(..3)? != [0x21, 0xBB, 0x0B] {
+                return None;
+            }
+            Reading { percent: at(3)?, charging: false }
+        }
+        Decode::CorsairVoid => {
+            let state = at(4)?;
+            if state == 0 || !matches!(state, 1 | 2 | 4 | 5) {
+                return None;
+            }
+            Reading { percent: at(2)? & 0x7F, charging: state == 4 || state == 5 }
+        }
+    };
+    (reading.percent <= 100).then_some(reading)
+}
+
+/// The charging flag from the answer to `charging_request`.
+pub fn headset_charging(d: Decode, r: &[u8]) -> Option<bool> {
+    match d {
+        Decode::CloudII => (r.get(..4)? == [0x06, 0xFF, 0xBB, 0x03]).then(|| r.get(4) == Some(&1)),
+        Decode::CloudAlpha => (r.get(..3)? == [0x21, 0xBB, 0x0C]).then(|| r.get(3) == Some(&1)),
+        _ => None,
+    }
+}
+
+const STEELSERIES: u16 = 0x1038;
+const HYPERX_HP: u16 = 0x03F0;
+const CORSAIR: u16 = 0x1B1C;
+
+/// Headsets read by a request/reply on their vendor interface. The Arctis Nova 7 (on the
+/// owner's PC) keeps its own code; Razer and Logitech use their own protocols above.
+pub const HEADSETS: &[HeadsetProto] = &[
+    // Arctis 7, 7 2019, Pro 2019, Pro GameDAC.
+    HeadsetProto { vid: STEELSERIES, pids: &[0x1260, 0x12AD, 0x1252, 0x1280], usage: Some((0xFF43, 0x0202)), request: &[0x06, 0x18], charging_request: None, decode: Decode::Percent { at: 2 } },
+    // Arctis 1, 1 Xbox, 7X, 7P.
+    HeadsetProto { vid: STEELSERIES, pids: &[0x12B3, 0x12B6, 0x12D7, 0x12D5], usage: Some((0xFF43, 0x0202)), request: &[0x06, 0x12], charging_request: None, decode: Decode::Arctis1 },
+    // Arctis 9.
+    HeadsetProto { vid: STEELSERIES, pids: &[0x12C2, 0x12C4], usage: None, request: &[0x00, 0x20], charging_request: None, decode: Decode::Arctis9 },
+    // Arctis 7+ (PC, PS5, Xbox, Destiny).
+    HeadsetProto { vid: STEELSERIES, pids: &[0x220E, 0x2212, 0x2216, 0x2236], usage: Some((0xFFC0, 0x0001)), request: &[0x00, 0xB0], charging_request: None, decode: Decode::Arctis7Plus },
+    // Arctis Nova 5 / 5X, Nova 3P / 3X Wireless.
+    HeadsetProto { vid: STEELSERIES, pids: &[0x2232, 0x2253, 0x2269, 0x226D], usage: Some((0xFFC0, 0x0001)), request: &[0x00, 0xB0], charging_request: None, decode: Decode::Nova5 },
+    // Arctis Nova Pro Wireless / X (base station).
+    HeadsetProto { vid: STEELSERIES, pids: &[0x12E0, 0x12E5], usage: None, request: &[0x06, 0xB0], charging_request: None, decode: Decode::NovaPro },
+    // HyperX Cloud II Wireless.
+    HeadsetProto { vid: HYPERX_HP, pids: &[0x0696, 0x018B], usage: Some((0xFF90, 0x0303)), request: &[0x06, 0xFF, 0xBB, 0x02], charging_request: Some(&[0x06, 0xFF, 0xBB, 0x03]), decode: Decode::CloudII },
+    // HyperX Cloud Alpha Wireless.
+    HeadsetProto { vid: HYPERX_HP, pids: &[0x098D], usage: None, request: &[0x21, 0xBB, 0x0B], charging_request: Some(&[0x21, 0xBB, 0x0C]), decode: Decode::CloudAlpha },
+    // Corsair Void (Pro, Elite, RGB), HS70 / HS75 / HS80 wireless and their relatives.
+    HeadsetProto {
+        vid: CORSAIR,
+        pids: &[0x1B1C, 0x1B27, 0x0A14, 0x0A16, 0x0A17, 0x0A1D, 0x0A1A, 0x1B2A, 0x1B23, 0x1B29, 0x0A55, 0x0A51, 0x0A52, 0x0A38, 0x0A4F, 0x0A2B, 0x0A75, 0x0A56],
+        usage: Some((0xFFC5, 0x0001)),
+        request: &[0xC9, 0x64],
+        charging_request: None,
+        decode: Decode::CorsairVoid,
+    },
+];
+
+/// The Arctis Nova 7 family: (product ID, reports a percentage rather than 0..=4).
+pub const NOVA7_FAMILY: &[(u16, bool)] = &[
+    (0x2202, false),
+    (0x2206, false),
+    (0x220A, false),
+    (0x223A, false),
+    (0x227A, false),
+    (0x22A4, false),
+    (0x22A1, true),
+    (0x227E, true),
+    (0x2258, true),
+    (0x229E, true),
+    (0x22AD, true),
+    (0x22A9, true),
+    (0x22A7, true),
+];
 
 // ---------- DualShock 4 ----------
 
@@ -203,5 +492,53 @@ mod tests {
         assert!(low_battery_alert(&mut armed, r(10, false)), "re-armed after climbing past 20");
         let mut armed = true;
         assert!(!low_battery_alert(&mut armed, r(5, true)), "no alert while charging");
+    }
+
+    #[test]
+    fn hidpp_request_and_reply_matching() {
+        let q = hidpp_request(2, 0x00, 0, &[0x10, 0x04]);
+        assert_eq!(&q[..6], &[0x11, 2, 0x00, 0x09, 0x10, 0x04]);
+        let mut a = [0u8; 20];
+        a[..7].copy_from_slice(&[0x11, 2, 0x00, 0x09, 0x08, 0x00, 0x02]);
+        assert_eq!(hidpp_match(&a, 2, 0, 0), HidppReply::Answer(&a[4..]));
+        // Another program's reply (G HUB uses software ID 0x0D) is not ours.
+        a[3] = 0x0D;
+        assert_eq!(hidpp_match(&a, 2, 0, 0), HidppReply::Other);
+        // HID++ 2.0 error and the receiver's HID++ 1.0 error for an empty slot.
+        assert_eq!(hidpp_match(&[0x11, 2, 0xFF, 0x00, 0x09, 0x05], 2, 0, 0), HidppReply::Error);
+        assert_eq!(hidpp_match(&[0x10, 3, 0x8F, 0x00, 0x09, 0x09, 0x00], 3, 0, 0), HidppReply::Error);
+        // A Bluetooth device answering a 0xFF request as device 0.
+        assert!(matches!(hidpp_match(&[0x11, 0x00, 0x04, 0x19, 55, 0, 0], 0xFF, 4, 1), HidppReply::Answer(_)));
+    }
+
+    #[test]
+    fn logitech_battery_features() {
+        assert_eq!(logi_battery(FEAT_UNIFIED_BATTERY, &[62, 4, 0, 0]), Some(Reading { percent: 62, charging: false }));
+        assert_eq!(logi_battery(FEAT_UNIFIED_BATTERY, &[0, 2, 1, 1]), Some(Reading { percent: 20, charging: true }), "level flags when no percentage");
+        assert_eq!(logi_battery(FEAT_BATTERY_STATUS, &[90, 50, 0]), Some(Reading { percent: 90, charging: false }));
+        assert_eq!(logi_battery(FEAT_BATTERY_STATUS, &[0, 0, 0]), None);
+        assert_eq!(logi_battery(FEAT_BATTERY_VOLTAGE, &[0x0F, 0x1B, 0x80]), Some(Reading { percent: 61, charging: true }), "3867 mV");
+        assert_eq!(logi_battery(FEAT_ADC_MEASUREMENT, &[0x0F, 0x1B, 0x00]), None, "headset off");
+        assert_eq!(logi_voltage_percent(4300), 100);
+        assert_eq!(logi_voltage_percent(3400), 0);
+        assert_eq!(logi_voltage_percent(3811), 50);
+    }
+
+    #[test]
+    fn headset_replies() {
+        assert_eq!(headset_battery(Decode::Percent { at: 2 }, &[0x06, 0x18, 80]), Some(Reading { percent: 80, charging: false }));
+        assert_eq!(headset_battery(Decode::Arctis1, &[0x06, 0x12, 0x01, 50]), None, "headset off");
+        assert_eq!(headset_battery(Decode::Arctis9, &[0x00, 0x20, 0, 0x9A, 1]), Some(Reading { percent: 100, charging: true }));
+        assert_eq!(headset_battery(Decode::Arctis7Plus, &[0xB0, 0x03, 2, 0]), Some(Reading { percent: 50, charging: false }));
+        assert_eq!(headset_battery(Decode::Nova5, &[0xB0, 0x02, 0, 70, 0]), None, "headset off");
+        let mut pro = [0u8; 16];
+        pro[6] = 4;
+        pro[15] = 0x08;
+        assert_eq!(headset_battery(Decode::NovaPro, &pro), Some(Reading { percent: 50, charging: false }));
+        assert_eq!(headset_battery(Decode::CloudII, &[0x06, 0xFF, 0xBB, 0x02, 0, 0, 0, 77]), Some(Reading { percent: 77, charging: false }));
+        assert_eq!(headset_battery(Decode::CloudII, &[0x06, 0xFF, 0xBB, 0x07, 0, 0, 0, 77]), None, "another command's reply");
+        assert_eq!(headset_charging(Decode::CloudII, &[0x06, 0xFF, 0xBB, 0x03, 1]), Some(true));
+        assert_eq!(headset_battery(Decode::CorsairVoid, &[0x64, 0, 0x80 | 45, 0, 5]), Some(Reading { percent: 45, charging: true }), "mic-up bit cleared");
+        assert_eq!(headset_battery(Decode::CorsairVoid, &[0x64, 0, 45, 0, 0]), None, "receiver without headset");
     }
 }
