@@ -25,13 +25,21 @@ Everything here works with plain Windows: no other app needed.
 
 ### Batteries
 - **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. Levels are read every 15 seconds and when a cable is plugged in, so charging shows almost at once. Below 15% a Windows notification asks you to charge that device ("Charge your mouse"), with the device's own icon. Only devices that are connected show up.
+- **Bluetooth devices:** any connected Bluetooth headset, earbuds, mouse or keyboard that reports its battery to Windows (the level shown in Settings → Bluetooth & devices) shows up on its own, with no setup. Windows gives no charging state for these.
+- **Wireless dongles, read straight over HID** (Windows has no battery level for them), with no vendor app needed:
+  - **Logitech:** mice, keyboards and G headsets on Unifying, Bolt and Lightspeed receivers (up to six devices each) or on a cable, over HID++ 2.0, the protocol G HUB and Logi Options+ use. Name and type come from the device.
+  - **Razer:** every mouse, keyboard and dongle that uses Razer's 90-byte report protocol (Viper, DeathAdder, Basilisk, Naga, BlackWidow and others).
+  - **SteelSeries:** Arctis 1, 7, 7+, 7P, 7X, 9, Pro, Nova 3P, Nova 5, Nova 7 (all versions) and Nova Pro Wireless.
+  - **HyperX:** Cloud II Wireless and Cloud Alpha Wireless. **Corsair:** Void, HS70, HS75 and HS80 wireless.
+  - Only read requests are sent. The protocol facts come from Solaar (Logitech), OpenRazer (Razer) and HeadsetControl (headsets); the code is LiteTray's own. Only the Viper V3 Pro and Arctis Nova 7 are tested on hardware so far: if your device reads wrong, open an issue.
+  - A "GAMING DONGLE" headset shows as connected (it has no battery report).
+- Every detected device shows on the taskbar; hide one in Settings → **Batteries on the taskbar**. Settings lists only the devices this PC has.
 
 ### Prayer times
 - **Next prayer on the taskbar,** beside the batteries, with a minaret: `العصر 1س 05د` until the adhan, then `الإقامة 12د` in green until the iqama. Click it for the prayer card: deep green and gold with an eight-pointed-star frieze, the Umm al-Qura Hijri date, a countdown to the adhan (then the time since it) and to the iqama, and today's times (the Sunrise row shows when the sunrise time ends, 15 minutes after sunrise, in the iqama column).
 - **Arabic by default,** laid out right to left in an elegant Naskh face (Amiri where installed, else Sakkal Majalla, which ships with Windows). English is one switch away in Settings.
 - Umm al-Qura method (Fajr at 18.5°, Isha 90 minutes after Maghrib, 120 in Ramadan), computed on the PC with no internet. Within a minute of the published Umm al-Qura times for Riyadh and Jazan. The Hijri date (and so Ramadan) comes only from Windows' own Umm al-Qura calendar.
 - Pick the city and language in Settings → **Prayer times** (Riyadh by default; 19 Saudi cities). Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
-- Supported now: Razer Viper V3 Pro, SteelSeries Arctis Nova 7, and a "GAMING DONGLE" headset (shown as connected). These are read straight over HID, since Windows exposes no battery level for them. More devices need their protocol added in `crates/app/src/batteries.rs`.
 
 ### Typing
 - **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.

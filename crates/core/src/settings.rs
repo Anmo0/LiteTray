@@ -28,8 +28,8 @@ pub struct Settings {
     pub setups: Vec<SoundSetup>,
     /// (monitor EDID ID, calibration).
     pub monitors: Vec<(String, Calibration)>,
-    /// Tracked Device keys that get their own Battery Icon in the tray.
-    pub tray_batteries: Vec<String>,
+    /// Battery devices kept off the taskbar strip; every other detected device shows there.
+    pub tray_hidden: Vec<String>,
     /// Layout fix (wrong keyboard layout text) is on.
     pub layout_fix: bool,
     /// Start TranslucentTB again when it stops.
@@ -75,7 +75,7 @@ impl Default for Settings {
             pins_released: false,
             setups: Vec::new(),
             monitors: Vec::new(),
-            tray_batteries: Vec::new(),
+            tray_hidden: Vec::new(),
             layout_fix: true,
             keep_translucenttb: false,
             keep_wallpaper: false,
@@ -117,7 +117,7 @@ impl Settings {
             o += &format!("last_setup = {l}\n");
         }
         o += &format!("pins_released = {}\n", self.pins_released);
-        o += &format!("tray_batteries = {}\n", self.tray_batteries.join(","));
+        o += &format!("tray_hidden = {}\n", self.tray_hidden.join(","));
         o += &format!("layout_fix = {}\n", self.layout_fix);
         o += &format!("keep_translucenttb = {}\n", self.keep_translucenttb);
         o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
@@ -176,6 +176,8 @@ impl Settings {
         let mut s = Settings::default();
         let mut sec = Sec::None;
         let mut saw_integrations = false;
+        let mut legacy_tray: Option<Vec<String>> = None;
+        let mut saw_hidden = false;
         for line in text.lines().map(str::trim) {
             if let Some(h) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 flush(std::mem::replace(&mut sec, Sec::None), &mut s);
@@ -230,9 +232,11 @@ impl Settings {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
                     }
-                    "tray_batteries" => {
-                        s.tray_batteries = v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+                    "tray_hidden" => {
+                        saw_hidden = true;
+                        s.tray_hidden = list(&v);
                     }
+                    "tray_batteries" => legacy_tray = Some(list(&v)),
                     _ => {}
                 },
                 Sec::Setup(_, f) => {
@@ -270,6 +274,13 @@ impl Settings {
             }
         }
         flush(sec, &mut s);
+        // Before 1.4 the strip showed only devices picked in tray_batteries, out of the three built-in
+        // ones. Keep that choice: the built-ins that weren't picked stay hidden.
+        if let (false, Some(picked)) = (saw_hidden, legacy_tray) {
+            if !picked.is_empty() {
+                s.tray_hidden = ["viper", "nova7", "dongle"].iter().filter(|k| !picked.iter().any(|p| p == *k)).map(|k| k.to_string()).collect();
+            }
+        }
         // A settings file from before integrations existed belongs to the owner's own install,
         // which used Sonar, Voicemeeter and OBS: keep them on so nothing changes for it.
         if !saw_integrations && s.first_run_done {
@@ -279,6 +290,10 @@ impl Settings {
         }
         s
     }
+}
+
+fn list(v: &str) -> Vec<String> {
+    v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
 const FIX_KEYS: [&str; 4] = ["fix_smart", "fix_arabic", "fix_english", "fix_undo"];
@@ -338,7 +353,7 @@ mod tests {
                 },
             ],
             monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
-            tray_batteries: vec!["viper".into(), "nova7".into()],
+            tray_hidden: vec!["dongle".into()],
             layout_fix: false,
             keep_translucenttb: false,
             keep_wallpaper: false,
@@ -396,6 +411,17 @@ mod tests {
         // A brand-new install never gets them switched on by this rule.
         assert!(!Settings::from_text("[general]\nfirst_run_done = false\n").sonar);
     }
+    #[test]
+    fn old_tray_picks_become_hidden_built_ins() {
+        // 1.3 picked strip devices out of the three built-ins: the unpicked ones stay off.
+        let s = Settings::from_text("[general]\ntray_batteries = viper,nova7\n");
+        assert_eq!(s.tray_hidden, vec!["dongle".to_string()]);
+        // Nothing picked (every new install before 1.4): show every detected device.
+        assert!(Settings::from_text("[general]\ntray_batteries = \n").tray_hidden.is_empty());
+        // Once saved in the new form, the old key no longer matters.
+        assert!(Settings::from_text("[general]\ntray_hidden = \ntray_batteries = viper\n").tray_hidden.is_empty());
+    }
+
     #[test]
     fn round_trip_keeps_everything_in_order() {
         let s = sample();

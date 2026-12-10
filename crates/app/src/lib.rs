@@ -13,6 +13,8 @@ pub mod taskbar;
 pub mod tray;
 pub mod audio_thread;
 pub mod batteries;
+pub mod bluetooth;
+pub mod logitech;
 pub mod hid;
 pub mod layout_fix;
 pub mod capture;

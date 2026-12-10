@@ -50,6 +50,17 @@ struct Mon {
     hw_max: u32,
 }
 
+/// A city found by the online search, with its names in both languages.
+#[derive(Clone)]
+struct FoundCity {
+    en: String,
+    ar: String,
+    area_en: String,
+    area_ar: String,
+    lat: f64,
+    lon: f64,
+}
+
 struct App {
     settings: Settings,
     hwnd: HWND,
@@ -88,10 +99,10 @@ struct App {
     /// Screen rectangle of the strip that opened the card.
     card_anchor: Option<RECT>,
     /// Low-battery alert state per device key (see core::battery::low_battery_alert).
-    low_armed: Vec<(&'static str, bool)>,
+    low_armed: Vec<(String, bool)>,
     /// Last good battery reading per device and when it came. A failed read (Synapse or GG
     /// busy) keeps it for a while, so a device doesn't blink off the strip and shift it.
-    battery_last: Vec<(&'static str, Instant, batteries::Level)>,
+    battery_last: Vec<(Instant, batteries::Status)>,
     keeper_tx: Sender<keeper::Cmd>,
     /// App icons for the volume rows.
     icons: IconCache,
@@ -99,6 +110,9 @@ struct App {
     /// A newer release found on GitHub.
     update: Option<litetray_core::update::Release>,
     update_status: String,
+    /// Cities from the last online search, and its status line in Settings.
+    found: Vec<FoundCity>,
+    city_search_status: String,
     /// The version the user was last told about (one notification per version).
     update_told: Option<String>,
     /// Started with --update-now: check at once and install whatever is newer.
@@ -617,12 +631,16 @@ impl App {
         w.set_layout_fix(self.settings.layout_fix);
         w.set_prayer(self.settings.prayer);
         w.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
-        w.set_prayer_cities(ModelRc::new(VecModel::from(litetray_core::prayer::CITIES.iter().map(|c| SharedString::from(format!("{} ({})", c.ar, c.name))).collect::<Vec<_>>())));
-        w.set_prayer_city(litetray_core::prayer::CITIES.iter().position(|c| c.name == litetray_core::prayer::city_by_name(&self.settings.prayer_city).name).unwrap_or(0) as i32);
+        let (labels, current) = self.city_menu();
+        w.set_prayer_cities(ModelRc::new(VecModel::from(labels.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+        w.set_prayer_city(current as i32);
+        w.set_city_results(ModelRc::new(VecModel::from(self.found_labels().into_iter().map(SharedString::from).collect::<Vec<_>>())));
+        w.set_city_search_status(self.city_search_status.as_str().into());
         w.set_fix_status(if self.fix_status.is_empty() { format!("Smart {} · Arabic {} · English {} · Undo {}", self.settings.fix_hotkeys[0], self.settings.fix_hotkeys[1], self.settings.fix_hotkeys[2], self.settings.fix_hotkeys[3]).into() } else { self.fix_status.as_str().into() });
-        let picks: Vec<BatteryPick> = batteries::DEVICES
+        let picks: Vec<BatteryPick> = self
+            .present_batteries()
             .iter()
-            .map(|d| BatteryPick { name: d.name.into(), in_tray: self.settings.tray_batteries.iter().any(|t| t == d.key) })
+            .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.iter().any(|h| *h == s.key) })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
         w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
@@ -659,31 +677,40 @@ impl App {
         for s in v.iter_mut() {
             match s.level {
                 batteries::Level::Battery(_) => {
-                    self.battery_last.retain(|(k, _, _)| *k != s.key);
-                    self.battery_last.push((s.key, Instant::now(), s.level.clone()));
+                    self.battery_last.retain(|(_, l)| l.key != s.key);
+                    self.battery_last.push((Instant::now(), s.clone()));
                 }
                 _ => {
-                    if let Some((_, at, l)) = self.battery_last.iter().find(|(k, _, _)| *k == s.key) {
+                    if let Some((at, l)) = self.battery_last.iter().find(|(_, l)| l.key == s.key) {
                         if at.elapsed() < Duration::from_secs(180) {
-                            s.level = l.clone();
+                            s.level = l.level.clone();
                         }
                     }
                 }
             }
         }
+        // A detected device whose read failed isn't in the list at all: keep it too. Not Bluetooth
+        // ones: Windows' own connected flag says when they're gone.
+        let held = Duration::from_secs(180);
+        for (at, l) in &self.battery_last {
+            if at.elapsed() < held && !l.key.starts_with("bt:") && !v.iter().any(|s| s.key == l.key) {
+                v.push(l.clone());
+            }
+        }
+        self.battery_last.retain(|(at, _)| at.elapsed() < held);
         for s in &v {
             if let batteries::Level::Battery(r) = s.level {
                 let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
                     Some(slot) => slot,
                     None => {
-                        self.low_armed.push((s.key, true));
+                        self.low_armed.push((s.key.clone(), true));
                         self.low_armed.last_mut().unwrap()
                     }
                 };
                 if litetray_core::battery::low_battery_alert(&mut slot.1, r) {
                     // "Charge your mouse" with the device's own glyph, not a warning sign.
-                    let kind = if s.key == "viper" { "mouse" } else { "headset" };
-                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.key)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false)));
+                    let kind = s.kind.noun();
+                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.kind)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false)));
                     self.tray.notify_with(&format!("Charge your {kind}"), &format!("{} is at {}%.", s.name, r.percent), pic);
                 }
             }
@@ -698,6 +725,12 @@ impl App {
         self.refresh_battery_icons();
         self.update_flyout();
         self.update_settings_window();
+    }
+
+    /// The devices this PC has, as listed in Settings (and by index in its toggle callback):
+    /// nobody sees a list of someone else's hardware.
+    fn present_batteries(&self) -> Vec<&batteries::Status> {
+        self.batteries.iter().filter(|s| !matches!(s.level, batteries::Level::Unknown)).collect()
     }
 
     /// Rows for the battery card and the flyout.
@@ -718,8 +751,8 @@ impl App {
                     batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
                 };
                 BatteryRow {
-                    device: device_glyph(s.key).to_string().into(),
-                    name: s.name.into(),
+                    device: device_glyph(s.kind).to_string().into(),
+                    name: s.name.as_str().into(),
                     percent: percent.into(),
                     battery: battery.into(),
                     status: status.into(),
@@ -729,14 +762,15 @@ impl App {
             .collect()
     }
 
-    /// The taskbar strip shows the chosen devices that have a battery reading.
+    /// The taskbar strip shows every device with a battery reading, except those hidden in Settings.
     fn refresh_battery_icons(&mut self) {
-        let items: Vec<taskbar::Item> = batteries::DEVICES
+        let items: Vec<taskbar::Item> = self
+            .batteries
             .iter()
-            .filter(|d| self.settings.tray_batteries.iter().any(|t| t == d.key))
-            .filter_map(|d| match self.batteries.iter().find(|s| s.key == d.key).map(|s| &s.level) {
-                Some(batteries::Level::Battery(r)) => Some(taskbar::Item {
-                    device: device_glyph(d.key),
+            .filter(|s| !self.settings.tray_hidden.iter().any(|h| *h == s.key))
+            .filter_map(|s| match &s.level {
+                batteries::Level::Battery(r) => Some(taskbar::Item {
+                    device: device_glyph(s.kind),
                     battery: Some(taskbar::battery_glyph(r.percent as u32, r.charging)),
                     text: format!("{}%", r.percent),
                     tint: battery_tint(r.percent as u32, r.charging),
@@ -787,6 +821,78 @@ impl App {
 
     // ---------- prayer times ----------
 
+    /// The Settings city menu (a found city first, when one is chosen, then the Saudi list) and
+    /// which entry is the current city.
+    fn city_menu(&self) -> (Vec<String>, usize) {
+        let list = litetray_core::prayer::cities_in_menu_order();
+        let mut labels: Vec<String> = list.iter().map(|c| format!("{} ({})", c.ar, c.name)).collect();
+        let setting = &self.settings.prayer_city;
+        if setting.contains('|') {
+            let c = litetray_core::prayer::city_from_setting(setting, 0.0);
+            labels.insert(0, if c.ar == c.name { c.name.to_string() } else { format!("{} ({})", c.ar, c.name) });
+            return (labels, 0);
+        }
+        let current = litetray_core::prayer::city_by_name(setting);
+        (labels, list.iter().position(|c| c.name == current.name).unwrap_or(0))
+    }
+
+    /// Search results as shown: the name in the card's language, then region and country.
+    fn found_labels(&self) -> Vec<String> {
+        let ar = litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::Ar;
+        self.found.iter().map(|f| format!("{} — {}", if ar { &f.ar } else { &f.en }, if ar { &f.area_ar } else { &f.area_en })).collect()
+    }
+
+    fn set_prayer_city(&mut self, setting: String) {
+        self.settings.prayer_city = setting;
+        save_settings(&self.settings);
+        self.prayer_item = None;
+        self.tick_prayer();
+        self.update_settings_window();
+    }
+
+    /// Looks a city up online (Open-Meteo's free geocoding, no account). Only the typed name is
+    /// sent, and only when the user presses Search.
+    fn search_city(&mut self, q: String) {
+        let q = q.trim().to_string();
+        if q.chars().count() < 2 {
+            return;
+        }
+        self.found.clear();
+        self.city_search_status = "Searching…".into();
+        self.update_settings_window();
+        std::thread::spawn(move || {
+            let ask = |lang: &str| -> Result<Vec<litetray_core::prayer::Found>, String> {
+                let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=8&language={lang}&format=json", litetray_core::prayer::url_encode(&q));
+                let body = litetray::net::get(&url, "application/json", 8000)?;
+                Ok(litetray_core::prayer::parse_found(&String::from_utf8_lossy(&body), if lang == "ar" { "، " } else { ", " }))
+            };
+            let result = ask("en").and_then(|en| ask("ar").map(|ar| (en, ar)));
+            post(move |a| {
+                match result {
+                    Ok((en, ar)) => {
+                        a.found = en
+                            .into_iter()
+                            .map(|e| {
+                                let a_ = ar.iter().find(|x| x.id == e.id);
+                                FoundCity {
+                                    ar: a_.map(|x| x.name.clone()).unwrap_or_else(|| e.name.clone()),
+                                    area_ar: a_.map(|x| x.area.clone()).unwrap_or_else(|| e.area.clone()),
+                                    en: e.name,
+                                    area_en: e.area,
+                                    lat: e.lat,
+                                    lon: e.lon,
+                                }
+                            })
+                            .collect();
+                        a.city_search_status = if a.found.is_empty() { "No city found by that name.".into() } else { "Pick your city:".into() };
+                    }
+                    Err(e) => a.city_search_status = format!("Search failed: {e}"),
+                }
+                a.update_settings_window();
+            });
+        });
+    }
+
     /// Runs every second: the taskbar readout (redrawn when its text changes) and, while open,
     /// the prayer card's countdowns.
     fn tick_prayer(&mut self) {
@@ -800,16 +906,16 @@ impl App {
             }
             return;
         }
-        let city = p::city_by_name(&self.settings.prayer_city);
+        let city = p::city_from_setting(&self.settings.prayer_city, sys::utc_offset_hours());
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let (y, m, d, now) = p::local(unix, city.tz);
         let lang = p::Lang::from_code(&self.settings.prayer_lang);
         let ar = lang == p::Lang::Ar;
         // Hijri dates only from Windows' Umm al-Qura calendar (owner, 2026-12-05).
         let hijri = sys::umm_al_qura(y, m, d);
-        let today = p::day_minutes(y, m, d, city, hijri.is_some_and(|h| h.1 == 9));
+        let today = p::day_minutes(y, m, d, &city, hijri.is_some_and(|h| h.1 == 9));
         let (ty, tm, td) = p::tomorrow(y, m, d);
-        let fajr_tomorrow = p::day_minutes(ty, tm, td, city, sys::umm_al_qura(ty, tm, td).is_some_and(|h| h.1 == 9))[0];
+        let fajr_tomorrow = p::day_minutes(ty, tm, td, &city, sys::umm_al_qura(ty, tm, td).is_some_and(|h| h.1 == 9))[0];
         let n = p::next(now, &today, fajr_tomorrow, &self.settings.iqama);
         let name = lang.name(n.prayer);
         // Before the adhan: "العصر 1س 05د"; between adhan and iqama: "الإقامة 12د" in green.
@@ -839,7 +945,7 @@ impl App {
             c.set_col_adhan(if ar { "الأذان" } else { "Adhan" }.into());
             c.set_col_iqama(if ar { "الإقامة" } else { "Iqama" }.into());
             c.set_hijri(hijri.map(|h| p::hijri_text(h, lang)).unwrap_or_default().into());
-            c.set_city(if ar { city.ar } else { city.name }.into());
+            c.set_city(if ar { city.ar.as_ref() } else { city.name.as_ref() }.into());
             let tomorrow = n.prayer == 0 && n.adhan >= 86_400;
             c.set_next_name(if tomorrow { if ar { format!("{name} غدًا") } else { format!("{name} (tomorrow)") } } else { name.to_string() }.into());
             let at = |secs: u32| p::clock_in(secs / 60, lang);
@@ -1477,10 +1583,10 @@ fn wire_settings(w: &SettingsWindow) {
         let _ = sys::set_start_with_windows(on);
     });
     w.on_battery_toggled(|i, on| with_app(move |a| {
-        let Some(d) = batteries::DEVICES.get(i as usize) else { return };
-        a.settings.tray_batteries.retain(|k| k != d.key);
-        if on {
-            a.settings.tray_batteries.push(d.key.to_string());
+        let Some(key) = a.present_batteries().get(i as usize).map(|s| s.key.clone()) else { return };
+        a.settings.tray_hidden.retain(|k| *k != key);
+        if !on {
+            a.settings.tray_hidden.push(key);
         }
         save_settings(&a.settings);
         a.refresh_battery_icons();
@@ -1503,11 +1609,24 @@ fn wire_settings(w: &SettingsWindow) {
         a.tick_prayer();
     }));
     w.on_prayer_city_changed(|i| with_app(move |a| {
-        if let Some(c) = litetray_core::prayer::CITIES.get(i as usize) {
-            a.settings.prayer_city = c.name.to_string();
-            save_settings(&a.settings);
-            a.prayer_item = None;
-            a.tick_prayer();
+        // The menu is the found city (when one is chosen) and then the Saudi list.
+        let found = a.settings.prayer_city.contains('|');
+        let i = i as usize;
+        if found && i == 0 {
+            return;
+        }
+        let list = litetray_core::prayer::cities_in_menu_order();
+        if let Some(c) = list.get(if found { i - 1 } else { i }) {
+            a.set_prayer_city(c.name.to_string());
+        }
+    }));
+    w.on_city_search(|q| with_app(move |a| a.search_city(q.to_string())));
+    w.on_city_pick(|i| with_app(move |a| {
+        if let Some(f) = a.found.get(i as usize).cloned() {
+            a.set_prayer_city(litetray_core::prayer::city_setting(&f.en, &f.ar, f.lat, f.lon));
+            a.found.clear();
+            a.city_search_status.clear();
+            a.update_settings_window();
         }
     }));
     w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
@@ -1632,6 +1751,8 @@ fn main() {
         updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
         update: None,
         update_status: String::new(),
+        found: Vec::new(),
+        city_search_status: String::new(),
         update_told: None,
         update_now: std::env::args().any(|a| a == "--update-now"),
         sonar: None,
@@ -1735,10 +1856,12 @@ fn is_virtual_output(name: &str) -> bool {
 }
 
 /// Segoe Fluent Icons glyph for a tracked device.
-fn device_glyph(key: &str) -> char {
-    match key {
-        "viper" => '\u{E962}', // Mouse
-        _ => '\u{E7F6}',       // Headphone
+fn device_glyph(kind: batteries::Kind) -> char {
+    match kind {
+        batteries::Kind::Mouse => '\u{E962}',    // Mouse
+        batteries::Kind::Headset => '\u{E7F6}',  // Headphone
+        batteries::Kind::Keyboard => '\u{E765}', // Keyboard
+        batteries::Kind::Other => '\u{E702}',    // Bluetooth
     }
 }
 
