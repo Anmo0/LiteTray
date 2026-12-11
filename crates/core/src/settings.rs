@@ -58,6 +58,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// When the last update check ran (Unix seconds; 0 = never).
     pub last_update_check: u64,
+    /// Also take test versions (GitHub pre-releases), so the owner gets a release before friends.
+    pub beta_updates: bool,
     /// Layout fix hotkeys: smart, to Arabic, to English, undo (radd's defaults).
     pub fix_hotkeys: [String; 4],
     /// OBS rules per Sound Setup (`[obs SETUP]` sections).
@@ -89,6 +91,7 @@ impl Default for Settings {
             iqama: crate::prayer::DEFAULT_IQAMA,
             check_updates: true,
             last_update_check: 0,
+            beta_updates: false,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
             obs: Vec::new(),
         }
@@ -126,6 +129,7 @@ impl Settings {
         let iq: Vec<String> = self.iqama.iter().map(u32::to_string).collect();
         o += &format!("prayer = {}\nprayer_city = {}\nprayer_lang = {}\niqama = {}\n", self.prayer, self.prayer_city, self.prayer_lang, iq.join(","));
         o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
+        o += &format!("beta_updates = {}\n", self.beta_updates);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
             o += &format!("{k} = {v}\n");
         }
@@ -228,6 +232,7 @@ impl Settings {
                     }
                     "check_updates" => s.check_updates = v != "false",
                     "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
+                    "beta_updates" => s.beta_updates = v == "true",
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -367,6 +372,7 @@ mod tests {
             iqama: [20, 15, 15, 5, 15],
             check_updates: false,
             last_update_check: 1_796_000_000,
+            beta_updates: true,
             fix_hotkeys: ["F14".into(), "Ctrl+Alt+1".into(), "Ctrl+Alt+2".into(), "Ctrl+Alt+Z".into()],
             obs: vec![
                 ObsRule {
@@ -395,6 +401,7 @@ mod tests {
         let d = Settings::default();
         assert!(!d.keep_translucenttb && !d.keep_wallpaper && !d.sonar && !d.voicemeeter && !d.obs_sync);
         assert!(d.check_updates, "update checks are on by default");
+        assert!(!d.beta_updates, "friends get finished versions only");
         assert_eq!(d.notice_monitor, "", "notices go to the primary monitor");
     }
 
