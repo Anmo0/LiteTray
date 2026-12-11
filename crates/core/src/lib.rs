@@ -11,3 +11,4 @@ pub mod keeper;
 pub mod mixer;
 pub mod update;
 pub mod prayer;
+pub mod crash;
