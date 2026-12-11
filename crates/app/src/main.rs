@@ -1502,7 +1502,7 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     // A monitor added or removed adds or drops a secondary taskbar.
                     a.strip.recheck();
                     // A charging cable plugged in or out is a device change too.
-                    let _ = a.battery_tx.send(batteries::Cmd::ReadNow);
+                    let _ = a.battery_tx.send(batteries::Cmd::DevicesChanged);
                     a.load_monitors();
                     a.update_flyout();
                 }),

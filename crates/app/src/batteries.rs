@@ -236,16 +236,41 @@ fn is_built_in(i: &Info) -> bool {
     DEVICES.iter().any(|t| t.ids.contains(&(i.vid, i.pid)))
 }
 
+/// What a battery round reads from: the HID interfaces and Bluetooth enumerators present.
+/// Listing them is the costly part of a round, so the battery thread keeps them and lists again
+/// only when devices change or the flyout opens (and every `RELIST` as a safety net).
+pub struct Present {
+    hid: Vec<Info>,
+    bt: Vec<String>,
+}
+
+impl Present {
+    pub fn list() -> Self {
+        Present { hid: hid::list(), bt: crate::bluetooth::enumerators() }
+    }
+}
+
+/// Lists the devices again this often even with no device change heard.
+const RELIST: Duration = Duration::from_secs(600);
+/// After a device change, list once more this soon: a new interface can show up a moment after
+/// Windows announces the change.
+const RELIST_AGAIN_SECS: u64 = 3;
+
+/// Every battery, listing the devices first (for one-off reads such as the device report).
+pub fn read_all() -> Vec<Status> {
+    read_present(&Present::list())
+}
+
 /// The built-in devices (Unknown when absent, so a failed read can hold the last level), then
 /// every other device found: Razer, Logitech, wireless headsets and Bluetooth.
-pub fn read_all() -> Vec<Status> {
-    let all = hid::list();
-    let mut out = read_built_in(&all);
-    out.extend(read_razer(&all));
-    out.extend(crate::logitech::read(&all));
-    out.extend(read_headsets(&all));
+pub fn read_present(present: &Present) -> Vec<Status> {
+    let all = &present.hid;
+    let mut out = read_built_in(all);
+    out.extend(read_razer(all));
+    out.extend(crate::logitech::read(all));
+    out.extend(read_headsets(all));
     out.extend(read_xinput());
-    for d in crate::bluetooth::read() {
+    for d in crate::bluetooth::read(&present.bt) {
         let kind = Kind::guess(&d.name);
         out.push(Status { key: format!("bt:{}", d.id), name: d.name, kind, level: Level::Battery(Reading { percent: d.percent, charging: false }) });
     }
@@ -339,32 +364,56 @@ fn read_built_in(all: &[Info]) -> Vec<Status> {
 
 pub enum Cmd {
     ReadNow,
+    /// A device was plugged in or out: list the devices again, then read.
+    DevicesChanged,
     Quit,
 }
 
-/// Reads on `ReadNow`, and on its own every 15 s while anything charges or changes, every
-/// 2 minutes once it all holds still (`Pace`); `emit` gets each round's results.
+/// Reads on `ReadNow` and `DevicesChanged`, and on its own every 15 s while anything charges or
+/// changes, every 2 minutes once it all holds still (`Pace`); `emit` gets each round's results.
 pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("batteries".into())
         .spawn(move || {
             let mut pace = Pace::default();
+            let mut present = Present::list();
+            let mut listed = std::time::Instant::now();
+            let (mut relist, mut relist_again) = (false, false);
             loop {
-                let round = read_all();
+                if relist || listed.elapsed() > RELIST {
+                    present = Present::list();
+                    listed = std::time::Instant::now();
+                }
+                let round = read_present(&present);
                 let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
-                let wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
+                let mut wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
                 emit(round);
+                relist = false;
+                if relist_again {
+                    relist_again = false;
+                    relist = true;
+                    wait = wait.min(RELIST_AGAIN_SECS);
+                }
+                let mut cmds: Vec<Cmd> = Vec::new();
                 match rx.recv_timeout(Duration::from_secs(wait)) {
-                    Ok(Cmd::ReadNow) | Err(RecvTimeoutError::Timeout) => {
-                        // Several flyout opens in a row only cause one read.
-                        while let Ok(c) = rx.try_recv() {
-                            if matches!(c, Cmd::Quit) {
-                                return;
-                            }
+                    Ok(c) => cmds.push(c),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+                // Several flyout opens in a row only cause one read.
+                cmds.extend(rx.try_iter());
+                for c in cmds {
+                    match c {
+                        Cmd::Quit => return,
+                        Cmd::DevicesChanged => {
+                            relist = true;
+                            relist_again = true;
                         }
+                        // The flyout or card opened: worth a fresh list, so a device plugged in
+                        // while no change was heard still shows up.
+                        Cmd::ReadNow => relist = true,
                     }
-                    Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
         })
