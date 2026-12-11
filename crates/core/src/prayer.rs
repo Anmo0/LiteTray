@@ -543,6 +543,50 @@ pub fn local(unix: u64, tz: f64) -> (i32, u32, u32, u32) {
     (y, m, d, secs)
 }
 
+/// One local date's prayer times, worked out once and kept until the date or the place
+/// changes. The readout used to redo the astronomy for today and tomorrow, and ask Windows
+/// for the Hijri date twice, on every tick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Day {
+    pub date: (i32, u32, u32),
+    pub city: City,
+    /// Umm al-Qura date (year, month, day), when Windows has it.
+    pub hijri: Option<(i32, u32, u32)>,
+    pub today: [u32; 6],
+    pub fajr_tomorrow: u32,
+}
+
+impl Day {
+    /// `hijri` turns a civil date into the Umm al-Qura one (the app asks Windows).
+    pub fn new(date: (i32, u32, u32), city: &City, hijri: impl Fn(i32, u32, u32) -> Option<(i32, u32, u32)>) -> Day {
+        let (y, m, d) = date;
+        let h = hijri(y, m, d);
+        let today = day_minutes(y, m, d, city, h.is_some_and(|h| h.1 == 9));
+        let (ty, tm, td) = tomorrow(y, m, d);
+        let fajr_tomorrow = day_minutes(ty, tm, td, city, hijri(ty, tm, td).is_some_and(|h| h.1 == 9))[0];
+        Day { date, city: city.clone(), hijri: h, today, fajr_tomorrow }
+    }
+
+    /// The cached day in `slot`, made again only when the date or the place differs.
+    pub fn cached<'a>(slot: &'a mut Option<Day>, date: (i32, u32, u32), city: &City, hijri: impl Fn(i32, u32, u32) -> Option<(i32, u32, u32)>) -> &'a Day {
+        if !slot.as_ref().is_some_and(|d| d.date == date && d.city == *city) {
+            *slot = Some(Day::new(date, city, hijri));
+        }
+        slot.as_ref().expect("just filled")
+    }
+}
+
+/// How long until the prayer readout needs drawing again, in milliseconds, from the Unix
+/// time in milliseconds. The taskbar text counts whole minutes and every adhan and iqama
+/// falls on a minute, so with the card closed the text only changes at the turn of a minute:
+/// one wake a minute instead of sixty. The open card counts seconds, so it ticks every second.
+/// A small margin lands each wake just past the turn rather than just before it.
+pub fn next_tick_ms(unix_ms: u64, card_open: bool) -> u64 {
+    const MARGIN: u64 = 30;
+    let step = if card_open { 1_000 } else { 60_000 };
+    step - unix_ms % step + MARGIN
+}
+
 /// The day after (y, m, d).
 pub fn tomorrow(y: i32, m: u32, d: u32) -> (i32, u32, u32) {
     let (y2, m2, d2, _) = local((julian(y, m, d) + 0.5 - 2440587.5) as u64 * 86_400 + 86_400, 0.0);
@@ -578,6 +622,64 @@ pub fn clock(minutes: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn closed_card_wakes_at_the_turn_of_each_minute() {
+        // 12:00:00.000 UTC, 12:00:59.990 and 12:00:00.500.
+        let noon = 1_765_454_400_000u64;
+        assert_eq!(super::next_tick_ms(noon, false), 60_030);
+        assert_eq!(super::next_tick_ms(noon + 59_990, false), 40);
+        assert_eq!(super::next_tick_ms(noon + 500, false), 59_530);
+        // Never more than a minute and a bit, so a clock change or a wake from sleep shows soon.
+        for ms in (0..120_000).step_by(997) {
+            let t = super::next_tick_ms(noon + ms, false);
+            assert!((30..=60_030).contains(&t));
+            assert_eq!((noon + ms + t) % 60_000, 30, "lands just past a minute");
+        }
+    }
+
+    #[test]
+    fn open_card_ticks_on_each_second() {
+        let t = 1_765_454_400_250u64;
+        assert_eq!(super::next_tick_ms(t, true), 780);
+        assert_eq!((t + super::next_tick_ms(t, true)) % 1_000, 30);
+    }
+
+    #[test]
+    fn a_day_is_worked_out_once_per_date_and_place() {
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let hijri = |_: i32, _: u32, m: u32| {
+            calls.set(calls.get() + 1);
+            Some((1448, 6, m))
+        };
+        let riyadh = super::city_by_name("Riyadh");
+        let mut slot = None;
+        let day = super::Day::cached(&mut slot, (2026, 12, 11), &riyadh, hijri).clone();
+        assert_eq!(day.today, super::day_minutes(2026, 12, 11, &riyadh, false));
+        assert_eq!(day.fajr_tomorrow, super::day_minutes(2026, 12, 12, &riyadh, false)[0]);
+        assert_eq!(day.hijri, Some((1448, 6, 11)));
+        let after_first = calls.get();
+        for _ in 0..1_000 {
+            super::Day::cached(&mut slot, (2026, 12, 11), &riyadh, hijri);
+        }
+        assert_eq!(calls.get(), after_first, "the same day is never worked out again");
+        super::Day::cached(&mut slot, (2026, 12, 12), &riyadh, hijri);
+        assert_eq!(slot.as_ref().unwrap().date, (2026, 12, 12));
+        let jazan = super::city_by_name("Jazan");
+        super::Day::cached(&mut slot, (2026, 12, 12), &jazan, hijri);
+        assert_eq!(slot.as_ref().unwrap().city, jazan);
+        assert_eq!(calls.get(), after_first + 4);
+    }
+
+    #[test]
+    fn ramadan_from_the_hijri_date_moves_isha() {
+        let riyadh = super::city_by_name("Riyadh");
+        let plain = super::Day::new((2027, 2, 20), &riyadh, |_, _, _| Some((1448, 8, 1)));
+        let ramadan = super::Day::new((2027, 2, 20), &riyadh, |_, _, _| Some((1448, 9, 1)));
+        assert_eq!(ramadan.today[5], super::day_minutes(2027, 2, 20, &riyadh, true)[5]);
+        assert!(ramadan.today[5] > plain.today[5]);
+    }
+
     use super::*;
 
     fn hm(s: &str) -> u32 {
