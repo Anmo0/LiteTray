@@ -124,7 +124,7 @@ audio = Game => SteelSeries Sonar - Gaming ; Discord => SteelSeries Sonar - Chat
 
 ## If Windows warns about LiteTray
 
-Until code signing is granted (below), `litetray.exe` is unsigned and new, so SmartScreen may say "Windows protected your PC" and Microsoft Defender's cloud check can flag it as a false positive. What LiteTray does to look like what it is:
+`litetray.exe` is unsigned and new, so SmartScreen may say "Windows protected your PC" and Microsoft Defender's cloud check can flag it as a false positive. What LiteTray does to look like what it is:
 
 - No hidden helper programs: Start with Windows registers its sign-in task through Task Scheduler's own API (no `schtasks.exe`, no temporary files), and **Restart Explorer** goes through Restart Manager, the API installers use (no `taskkill`).
 - Nothing starts with Windows, and nothing is downloaded, unless you turn it on or ask for an update. Updates are checked against the SHA-256 published with each release.
@@ -134,7 +134,7 @@ If Defender removes it anyway, report the false positive at [microsoft.com/wdsi/
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until it is granted, release builds are unsigned).
+Release builds are not code-signed for now. If they are signed later, these rules apply:
 
 - Releases are built only by GitHub Actions from this repository's public source (`.github/workflows/release.yml`); nothing built on a personal PC is signed.
 - Committer and reviewer: [Anmo0](https://github.com/Anmo0). Approver: [Anmo0](https://github.com/Anmo0) approves every signing request.
