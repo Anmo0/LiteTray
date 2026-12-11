@@ -8,7 +8,10 @@
 //! full-screen game) and needs no topmost fight. A child of another process's window shares
 //! that thread's input queue, so the strips run on their own small thread: if the UI thread is
 //! busy, the taskbar never waits on it. Explorer restarts and monitor changes destroy or add
-//! taskbars; a 2 s thread timer recreates and re-places the strips.
+//! taskbars. The main window hears about those (TaskbarCreated, a display change, the work area
+//! changing) and calls `Strip::recheck`, which looks again a few times over the next seconds
+//! (Explorer brings secondary taskbars up a little after the primary one). Between events a
+//! slow 30 s check catches anything missed, and nothing runs while the strip has no items.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::core::{w, PCWSTR};
@@ -69,11 +72,25 @@ pub struct Strip {
     thread: u32,
 }
 
+/// Thread message: taskbars may have come or gone, look again soon.
+const WM_RECHECK: u32 = WM_APP + 1;
+/// After a recheck: look again after each of these waits (ms), then fall back to `STEADY_MS`.
+const BURST_MS: [u32; 4] = [500, 1500, 4000, 8000];
+/// The slow fallback check while the strip shows something (it used to be every 2 s).
+const STEADY_MS: u32 = 30_000;
+
 impl Strip {
     pub fn set(&self, items: Vec<Item>) {
         let _ = self.tx.send(items);
         unsafe {
             let _ = PostThreadMessageW(self.thread, WM_APP, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    /// Explorer restarted or the displays changed: re-attach and re-place the strips.
+    pub fn recheck(&self) {
+        unsafe {
+            let _ = PostThreadMessageW(self.thread, WM_RECHECK, WPARAM(0), LPARAM(0));
         }
     }
 }
@@ -112,6 +129,40 @@ struct State {
     notify: HWND,
     click_msg: u32,
     hinst: HINSTANCE,
+    /// The thread timer's id (0: none running).
+    timer: usize,
+    /// Index into `BURST_MS` of the next wait, or `BURST_MS.len()` when back to the slow check.
+    burst: usize,
+}
+
+/// (Re)arms the thread timer for the next check: the next burst wait, the slow check, or none
+/// while there is nothing to show.
+unsafe fn arm(st: &mut State) {
+    let wait = if st.items.is_empty() { None } else { Some(BURST_MS.get(st.burst).copied().unwrap_or(STEADY_MS)) };
+    match wait {
+        // A thread timer (no window) survives the strips being destroyed with Explorer. Passing
+        // the running timer's id replaces its interval instead of adding a second timer.
+        Some(ms) => st.timer = SetTimer(None, st.timer, ms, None),
+        None if st.timer != 0 => {
+            let _ = KillTimer(None, st.timer);
+            st.timer = 0;
+        }
+        None => {}
+    }
+}
+
+/// One check: create strips for new taskbars (redrawing everything if any were made), or just
+/// keep the existing ones in place.
+unsafe fn check(st: &mut State) {
+    if ensure(st) {
+        for i in 0..st.strips.len() {
+            render(st, i);
+        }
+    } else {
+        for one in &st.strips {
+            place(one);
+        }
+    }
 }
 
 static mut STATE: Option<State> = None;
@@ -126,10 +177,8 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len() });
         }
-        // Thread timer (no window): survives the strips being destroyed with Explorer.
-        let _ = SetTimer(None, 0, 2000, None);
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
             let st = STATE.as_mut().unwrap();
@@ -137,22 +186,30 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
                 match msg.message {
                     WM_APP => {
                         if let Some(items) = rx.try_iter().last() {
+                            let was_empty = st.items.is_empty();
                             st.items = items;
                             ensure(st);
                             for i in 0..st.strips.len() {
                                 render(st, i);
                             }
+                            if was_empty != st.items.is_empty() {
+                                // Something to show at last (often right after sign-in, while
+                                // Explorer is still bringing up taskbars): look a few times soon.
+                                st.burst = if was_empty { 0 } else { BURST_MS.len() };
+                                arm(st);
+                            }
                         }
                     }
+                    WM_RECHECK => {
+                        check(st);
+                        st.burst = 0;
+                        arm(st);
+                    }
                     WM_TIMER => {
-                        if ensure(st) {
-                            for i in 0..st.strips.len() {
-                                render(st, i);
-                            }
-                        } else {
-                            for one in &st.strips {
-                                place(one);
-                            }
+                        check(st);
+                        if st.burst < BURST_MS.len() {
+                            st.burst += 1;
+                            arm(st);
                         }
                     }
                     _ => {}
