@@ -1,0 +1,173 @@
+//! Device batteries: tray icons, the taskbar card.
+
+use crate::*;
+
+impl App {
+    pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
+        paths::log(&format!("on_batteries {v:?}"));
+        // The odd read fails: hold the last good level for 3 minutes (a failed read makes the
+        // battery thread read again in 15 s, so a good one comes well within that).
+        for s in v.iter_mut() {
+            match s.level {
+                batteries::Level::Battery(_) => {
+                    self.battery_last.retain(|(_, l)| l.key != s.key);
+                    self.battery_last.push((Instant::now(), s.clone()));
+                }
+                _ => {
+                    if let Some((at, l)) = self.battery_last.iter().find(|(_, l)| l.key == s.key) {
+                        if at.elapsed() < Duration::from_secs(180) {
+                            s.level = l.level.clone();
+                        }
+                    }
+                }
+            }
+        }
+        // A detected device whose read failed isn't in the list at all: keep it too. Not Bluetooth
+        // ones: Windows' own connected flag says when they're gone.
+        let held = Duration::from_secs(180);
+        for (at, l) in &self.battery_last {
+            if at.elapsed() < held && !l.key.starts_with("bt:") && !v.iter().any(|s| s.key == l.key) {
+                v.push(l.clone());
+            }
+        }
+        self.battery_last.retain(|(at, _)| at.elapsed() < held);
+        for s in &v {
+            if let batteries::Level::Battery(r) = s.level {
+                let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
+                    Some(slot) => slot,
+                    None => {
+                        self.low_armed.push((s.key.clone(), true));
+                        self.low_armed.last_mut().unwrap()
+                    }
+                };
+                if litetray_core::battery::low_battery_alert(&mut slot.1, r) {
+                    // "Charge your mouse" with the device's own glyph, not a warning sign.
+                    let kind = s.kind.noun();
+                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.kind)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false)));
+                    self.tray.notify_with(&format!("Charge your {kind}"), &format!("{} is at {}%.", s.name, r.percent), pic);
+                }
+            }
+        }
+        // Reads come every 15 s to 2 minutes: only redraw when something changed (and never reset Settings
+        // while it's being edited).
+        let same = self.batteries.len() == v.len() && self.batteries.iter().zip(&v).all(|(a, b)| a.key == b.key && a.level == b.level);
+        if same {
+            return;
+        }
+        self.batteries = v;
+        self.refresh_battery_icons();
+        self.update_flyout();
+        self.update_settings_window();
+    }
+
+    /// The devices this PC has, as listed in Settings (and by index in its toggle callback):
+    /// nobody sees a list of someone else's hardware.
+    pub(crate) fn present_batteries(&self) -> Vec<&batteries::Status> {
+        self.batteries.iter().filter(|s| !matches!(s.level, batteries::Level::Unknown)).collect()
+    }
+
+    /// Rows for the battery card and the flyout.
+    pub(crate) fn battery_rows(&self) -> Vec<BatteryRow> {
+        // Only devices that are here: a new user doesn't see a list of someone else's hardware.
+        self.batteries
+            .iter()
+            .filter(|s| !matches!(s.level, batteries::Level::Unknown))
+            .map(|s| {
+                let (percent, battery, status, tint) = match &s.level {
+                    batteries::Level::Battery(r) => (
+                        format!("{}%", r.percent),
+                        taskbar::battery_glyph(r.percent as u32, r.charging).to_string(),
+                        if r.charging { "Charging" } else { "On battery" },
+                        battery_tint(r.percent as u32, r.charging),
+                    ),
+                    batteries::Level::Connected => (String::new(), String::new(), "Connected", 0xFFFFFF),
+                    batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
+                };
+                BatteryRow {
+                    device: device_glyph(s.kind).to_string().into(),
+                    name: s.name.as_str().into(),
+                    percent: percent.into(),
+                    battery: battery.into(),
+                    status: status.into(),
+                    tint: slint::Color::from_rgb_u8((tint >> 16) as u8, (tint >> 8) as u8, tint as u8),
+                }
+            })
+            .collect()
+    }
+
+    /// The taskbar strip shows every device with a battery reading, except those hidden in Settings.
+    pub(crate) fn refresh_battery_icons(&mut self) {
+        let items: Vec<taskbar::Item> = self
+            .batteries
+            .iter()
+            .filter(|s| !self.settings.tray_hidden.iter().any(|h| *h == s.key))
+            .filter_map(|s| match &s.level {
+                batteries::Level::Battery(r) => Some(taskbar::Item {
+                    device: device_glyph(s.kind),
+                    battery: Some(taskbar::battery_glyph(r.percent as u32, r.charging)),
+                    text: format!("{}%", r.percent),
+                    tint: battery_tint(r.percent as u32, r.charging),
+                    group: taskbar::GROUP_BATTERIES,
+                }),
+                _ => None,
+            })
+            .collect();
+        let mut items = items;
+        items.extend(self.prayer_item.clone());
+        self.strip.set(items);
+    }
+
+    /// Opens the battery card above the strip that was clicked (primary or ZOWIE taskbar).
+    pub(crate) fn toggle_card(&mut self, strip: HWND) {
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
+            self.card_anchor = Some(r);
+        }
+        if self.card.window().is_visible() {
+            let _ = self.card.hide();
+            return;
+        }
+        if self.card_hidden_at.elapsed() < Duration::from_millis(300) {
+            return;
+        }
+        let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
+        self.update_flyout();
+        self.card.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
+        let _ = self.card.show();
+        if self.card_hwnd.is_none() {
+            if let Ok(h) = self.card.window().window_handle().window_handle() {
+                if let RawWindowHandle::Win32(w) = h.as_raw() {
+                    let hwnd = HWND(w.hwnd.get() as _);
+                    unsafe {
+                        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+                        let _ = SetWindowSubclass(hwnd, Some(popup_subclass), 2, POPUP_CARD);
+                        let round: i32 = 2; // DWMWCP_ROUND
+                        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as _, 4);
+                    }
+                    self.card_hwnd = Some(hwnd);
+                }
+            }
+        }
+        post(|a| a.place_card());
+    }
+
+
+    /// Above the battery strip, left edges aligned (the strip sits at the taskbar's far left),
+    /// inside the work area of that taskbar's monitor.
+    pub(crate) fn place_card(&mut self) {
+        let size = self.card.window().size();
+        let anchor = self.card_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
+        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let gap = 12;
+        let (w, h) = (size.width as i32, size.height as i32);
+        let x = anchor.left.clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let y = (work.bottom - h - gap).max(work.top);
+        self.card.window().set_position(slint::PhysicalPosition::new(x, y));
+        if let Some(hwnd) = self.card_hwnd {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+}
