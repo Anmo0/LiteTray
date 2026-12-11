@@ -686,7 +686,8 @@ impl App {
 
     fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
         paths::log(&format!("on_batteries {v:?}"));
-        // Reads come every 15 s and the odd one fails: hold the last good level for 3 minutes.
+        // The odd read fails: hold the last good level for 3 minutes (a failed read makes the
+        // battery thread read again in 15 s, so a good one comes well within that).
         for s in v.iter_mut() {
             match s.level {
                 batteries::Level::Battery(_) => {
@@ -728,7 +729,7 @@ impl App {
                 }
             }
         }
-        // Reads come every 15 s: only redraw when something changed (and never reset Settings
+        // Reads come every 15 s to 2 minutes: only redraw when something changed (and never reset Settings
         // while it's being edited).
         let same = self.batteries.len() == v.len() && self.batteries.iter().zip(&v).all(|(a, b)| a.key == b.key && a.level == b.level);
         if same {
