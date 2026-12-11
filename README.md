@@ -138,6 +138,10 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 - Committer and reviewer: [Anmo0](https://github.com/Anmo0). Approver: [Anmo0](https://github.com/Anmo0) approves every signing request.
 - Every release has a SHA-256 checksum next to the exe; the built-in updater refuses a download that doesn't match it.
 
+## If LiteTray stops
+
+If LiteTray closes by itself, it writes what happened to `%APPDATA%\LiteTray\crash.txt`: the time, the version, and where in the code it stopped. Nothing is sent anywhere. Attach that file to an [issue](../../issues) so it can be fixed. The file keeps only the newest entries and stays under 32 KB.
+
 ## Privacy
 
 LiteTray doesn't collect, send or share any data. Its only internet connection is the update check: every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. It sends nothing about you or your PC beyond what any web request carries, and the check can be turned off in Settings → Updates. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server (both on `127.0.0.1`). Its settings stay in `%APPDATA%\LiteTray`.
@@ -145,7 +149,7 @@ LiteTray doesn't collect, send or share any data. Its only internet connection i
 ## Uninstall
 
 1. Right-click the tray icon, untick *Start with Windows*, then choose *Exit*.
-2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins and kept wallpaper pictures).
+2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins, kept wallpaper pictures and any crash.txt).
 
 If the wallpaper keeper set your wallpaper, pick another one in Windows Settings first, since the pictures live in that folder. LiteTray installs nothing else.
 
