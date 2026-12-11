@@ -1435,6 +1435,7 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             a.refresh_tray();
             a.refresh_battery_icons();
             let _ = a.keeper_tx.send(keeper::Cmd::ExplorerRestarted);
+            a.strip.recheck();
         });
         return LRESULT(0);
     }
@@ -1482,6 +1483,11 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             SetTimer(Some(hwnd), TIMER_DISPLAY, 1500, None);
             DefWindowProcW(hwnd, msg, wp, lp)
         }
+        WM_SETTINGCHANGE if wp.0 as u32 == SPI_SETWORKAREA.0 => {
+            // The taskbar moved, resized or changed height: put the strips back in place.
+            with_app(|a| a.strip.recheck());
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         WM_POWERBROADCAST => {
             if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                 // Monitors ignore DDC/CI for a few seconds after wake (R14).
@@ -1493,6 +1499,8 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let _ = KillTimer(Some(hwnd), wp.0);
             match wp.0 {
                 TIMER_DISPLAY => with_app(|a| {
+                    // A monitor added or removed adds or drops a secondary taskbar.
+                    a.strip.recheck();
                     // A charging cable plugged in or out is a device change too.
                     let _ = a.battery_tx.send(batteries::Cmd::ReadNow);
                     a.load_monitors();
