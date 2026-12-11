@@ -866,15 +866,15 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                         }
-                        GroupTitle { text: "A city anywhere in the world"; }
+                        GroupTitle { text: "Any town, village or city"; }
                         Card {
                             Row {
                                 icon: "\u{E721}";
                                 title: "Search";
-                                description: root.city-search-status != "" ? root.city-search-status : "Sends only the name you type to open-meteo.com. Found cities use this PC's time zone.";
+                                description: root.city-search-status != "" ? root.city-search-status : "All 4,553 Saudi towns and villages are built in. For cities elsewhere only the name you type goes to open-meteo.com.";
                                 q := LineEdit {
                                     width: 240px;
-                                    placeholder-text: "Cairo, القاهرة, Istanbul…";
+                                    placeholder-text: "الغاط، بلجرشي، Cairo…";
                                     text <=> root.city-query;
                                     accepted => { root.city-search(self.text); }
                                 }

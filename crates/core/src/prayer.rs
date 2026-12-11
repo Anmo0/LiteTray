@@ -161,26 +161,129 @@ pub const CITIES: &[City] = &[
     city("Dumat Al Jandal", "دومة الجندل", 29.8148, 39.8572),
 ];
 
-/// A city as stored in settings: a name from `CITIES`, or a city found online as
-/// `name|arabic name|latitude|longitude`. Found cities use the PC's own UTC offset (`local_tz`),
-/// which follows daylight saving: they're the city the PC is in.
+/// A city as stored in settings: a name from `CITIES`, or a searched place as
+/// `name|arabic name|latitude|longitude[|UTC offset]`. Saudi places carry their offset (3);
+/// places found online leave it out and use the PC's own (`local_tz`), which follows daylight
+/// saving: they're the city the PC is in.
 pub fn city_from_setting(s: &str, local_tz: f64) -> City {
     let parts: Vec<&str> = s.split('|').map(str::trim).collect();
-    if let [name, ar, lat, lon] = parts[..] {
-        if let (Ok(lat), Ok(lon)) = (lat.parse::<f64>(), lon.parse::<f64>()) {
+    if parts.len() == 4 || parts.len() == 5 {
+        let (name, ar) = (parts[0], parts[1]);
+        let tz = parts.get(4).and_then(|t| t.parse::<f64>().ok()).filter(|t| t.abs() <= 14.0).unwrap_or(local_tz);
+        if let (Ok(lat), Ok(lon)) = (parts[2].parse::<f64>(), parts[3].parse::<f64>()) {
             if !name.is_empty() && lat.abs() <= 90.0 && lon.abs() <= 180.0 {
                 let ar = if ar.is_empty() { name } else { ar };
-                return City { name: Cow::Owned(name.into()), ar: Cow::Owned(ar.into()), lat, lon, tz: local_tz };
+                return City { name: Cow::Owned(name.into()), ar: Cow::Owned(ar.into()), lat, lon, tz };
             }
         }
     }
     city_by_name(s)
 }
 
-/// How a found city is written to settings (see `city_from_setting`).
-pub fn city_setting(name: &str, ar: &str, lat: f64, lon: f64) -> String {
+/// How a searched place is written to settings (see `city_from_setting`).
+pub fn city_setting(name: &str, ar: &str, lat: f64, lon: f64, tz: Option<f64>) -> String {
     let clean = |s: &str| s.replace(['|', '\n', '\r'], " ").trim().to_string();
-    format!("{}|{}|{lat:.4}|{lon:.4}", clean(name), clean(ar))
+    let tz = tz.map(|t| format!("|{t}")).unwrap_or_default();
+    format!("{}|{}|{lat:.4}|{lon:.4}{tz}", clean(name), clean(ar))
+}
+
+// ---------- every Saudi town and village, searchable offline ----------
+
+/// GeoNames' populated places in Saudi Arabia (4,500+), most important first.
+const SAUDI_PLACES: &str = include_str!("../data/saudi_places.tsv");
+
+/// A Saudi place from the built-in list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub en: &'static str,
+    /// Arabic name; empty when GeoNames has none (about a third of the villages).
+    pub ar: &'static str,
+    pub region_en: &'static str,
+    pub region_ar: &'static str,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// A GeoNames region code's name.
+pub fn region(code: &str) -> (&'static str, &'static str) {
+    match code {
+        "02" => ("Al Bahah", "الباحة"),
+        "05" => ("Madinah", "المدينة المنورة"),
+        "06" => ("Eastern Province", "الشرقية"),
+        "08" => ("Al Qassim", "القصيم"),
+        "10" => ("Riyadh", "الرياض"),
+        "11" => ("Asir", "عسير"),
+        "13" => ("Hail", "حائل"),
+        "14" => ("Makkah", "مكة المكرمة"),
+        "15" => ("Northern Borders", "الحدود الشمالية"),
+        "16" => ("Najran", "نجران"),
+        "17" => ("Jazan", "جازان"),
+        "19" => ("Tabuk", "تبوك"),
+        "20" => ("Al Jouf", "الجوف"),
+        _ => ("", ""),
+    }
+}
+
+/// Every place in the built-in list.
+pub fn saudi_places() -> impl Iterator<Item = Place> {
+    SAUDI_PLACES.lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let f: Vec<&str> = l.split('\t').collect();
+        let (region_en, region_ar) = region(f.get(4)?);
+        Some(Place { en: f.first()?, ar: f.get(1)?, region_en, region_ar, lat: f.get(2)?.parse().ok()?, lon: f.get(3)?.parse().ok()? })
+    })
+}
+
+/// Folds spelling differences away for matching: case, Arabic tashkeel and tatweel, the forms
+/// of alif, ة/ه, ى/ي, and punctuation such as the apostrophes in "Ha'il".
+pub fn fold(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.chars().flat_map(char::to_lowercase) {
+        match ch {
+            '\u{064B}'..='\u{0652}' | '\u{0640}' | '\'' | '`' | '’' | 'ʼ' | 'ʻ' => {}
+            'أ' | 'إ' | 'آ' | 'ٱ' => out.push('ا'),
+            'ة' => out.push('ه'),
+            'ى' => out.push('ي'),
+            'ؤ' => out.push('و'),
+            'ئ' => out.push('ي'),
+            '-' | '_' | ',' | '،' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Saudi places matching `q` in Arabic or English: exact names first, then names starting
+/// with it, then a word starting with it, then containing it; bigger places first within each.
+pub fn search_saudi(q: &str, max: usize) -> Vec<Place> {
+    let q = fold(q);
+    if q.chars().count() < 2 {
+        return Vec::new();
+    }
+    let score = |name: &str| -> Option<u8> {
+        if name.is_empty() {
+            return None;
+        }
+        let n = fold(name);
+        // "Al Ghat" / "الغاط" also match "Ghat" / "غاط".
+        let bare = n.strip_prefix("al ").or_else(|| n.strip_prefix("ال")).unwrap_or(&n);
+        if n == q || bare == q {
+            Some(0)
+        } else if n.starts_with(&q) || bare.starts_with(&q) {
+            Some(1)
+        } else if n.split(' ').any(|w| w.starts_with(&q) || w.strip_prefix("ال").is_some_and(|w| w.starts_with(&q))) {
+            Some(2)
+        } else if n.contains(&q) {
+            Some(3)
+        } else {
+            None
+        }
+    };
+    let mut hits: Vec<(u8, usize, Place)> = saudi_places()
+        .enumerate()
+        .filter_map(|(i, p)| [score(p.en), score(p.ar)].into_iter().flatten().min().map(|s| (s, i, p)))
+        .collect();
+    hits.sort_by_key(|h| (h.0, h.1));
+    hits.into_iter().map(|h| h.2).take(max).collect()
 }
 
 pub fn city_by_name(name: &str) -> City {
@@ -206,6 +309,8 @@ pub struct Found {
     pub name: String,
     /// Region and country, for telling same-named places apart.
     pub area: String,
+    /// ISO country code ("SA", "EG").
+    pub country: String,
     pub lat: f64,
     pub lon: f64,
 }
@@ -219,7 +324,7 @@ pub fn parse_found(json: &str, sep: &str) -> Vec<Found> {
         .filter_map(|r| {
             let s = |k: &str| r.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
             let area = [s("admin1"), s("country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(sep);
-            Some(Found { id: r.get("id")?.as_u64()?, name: s("name"), area, lat: r.get("latitude")?.as_f64()?, lon: r.get("longitude")?.as_f64()? })
+            Some(Found { id: r.get("id")?.as_u64()?, name: s("name"), area, country: s("country_code"), lat: r.get("latitude")?.as_f64()?, lon: r.get("longitude")?.as_f64()? })
         })
         .filter(|f| !f.name.is_empty())
         .collect()
@@ -568,7 +673,7 @@ mod tests {
 
     #[test]
     fn found_city_in_settings() {
-        let s = city_setting("Cairo", "القاهرة", 30.06263, 31.24967);
+        let s = city_setting("Cairo", "القاهرة", 30.06263, 31.24967, None);
         assert_eq!(s, "Cairo|القاهرة|30.0626|31.2497");
         let c = city_from_setting(&s, 2.0);
         assert_eq!((c.name.as_ref(), c.ar.as_ref(), c.tz), ("Cairo", "القاهرة", 2.0));
@@ -576,7 +681,11 @@ mod tests {
         // A list city keeps Saudi time whatever the PC's offset.
         assert_eq!(city_from_setting("Jazan", 1.0).tz, 3.0);
         assert_eq!(city_from_setting("bad|data", 1.0).name, "Riyadh");
-        assert_eq!(city_setting("A|B", "", 1.0, 2.0), "A B||1.0000|2.0000");
+        assert_eq!(city_setting("A|B", "", 1.0, 2.0, None), "A B||1.0000|2.0000");
+        // A Saudi place keeps Saudi time whatever the PC's offset.
+        let s = city_setting("Al Ghat", "الغاط", 26.0289, 44.9468, Some(3.0));
+        assert_eq!(s, "Al Ghat|الغاط|26.0289|44.9468|3");
+        assert_eq!(city_from_setting(&s, -5.0).tz, 3.0);
     }
 
     #[test]
@@ -589,5 +698,22 @@ mod tests {
         assert!(parse_found(r#"{"generationtime_ms":0.1}"#, ", ").is_empty(), "no results key when nothing matches");
         assert_eq!(url_encode("New York"), "New%20York");
         assert_eq!(url_encode("جدة"), "%D8%AC%D8%AF%D8%A9");
+    }
+
+    #[test]
+    fn every_saudi_place_offline() {
+        let all: Vec<Place> = saudi_places().collect();
+        assert!(all.len() > 4000, "{} places", all.len());
+        assert!(all.iter().all(|p| (16.0..32.5).contains(&p.lat) && (34.0..56.0).contains(&p.lon)), "all inside Saudi Arabia");
+        // Arabic, with or without the article and hamza; English, with or without "Al".
+        assert_eq!(search_saudi("الغاط", 5)[0].en, "Al Ghat");
+        assert_eq!(search_saudi("غاط", 5)[0].en, "Al Ghat");
+        assert_eq!(search_saudi("al ghat", 5)[0].ar, "الغاط");
+        assert_eq!(search_saudi("ابها", 5)[0].en, "Abha");
+        assert_eq!(search_saudi("Hail", 5)[0].region_ar, "حائل", "the apostrophe in Ha'il doesn't matter");
+        // The big place comes first among many with the same start.
+        assert_eq!(search_saudi("جد", 3)[0].en, "Jeddah");
+        assert!(search_saudi("x", 5).is_empty());
+        assert_eq!(fold("الْمَدِينَة"), "المدينه");
     }
 }
