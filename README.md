@@ -46,6 +46,7 @@ Everything here works with plain Windows: no other app needed.
 
 ### Updates
 - **One-click updates.** Every 3 days LiteTray asks GitHub whether a newer release is out. When there is one, Windows shows a notification and the tray menu gets *Update to x.y.z*. LiteTray downloads it, checks it against the release's SHA-256 checksum (and refuses it if they differ), replaces itself and restarts. The check can be turned off in Settings.
+- **Test versions first** (off by default). With Settings → Updates → *Get test versions first* on, LiteTray also takes releases marked *pre-release* on GitHub. Publish a release as a pre-release to try it on your own PC; untick *pre-release* once it's good, and everyone else gets it on their next check.
 
 ## Integrations
 
@@ -105,7 +106,7 @@ LiteTray is for **Windows 11** (x64).
 
   The exe is `target\release\litetray.exe`. `cargo test --workspace` runs the tests for the pure logic in `crates/core`.
 
-**Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.2.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`).
+**Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.2.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`). To try a release before friends get it, tick *Set as a pre-release* when publishing it; only PCs with *Get test versions first* on take it until it's unticked.
 
 On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window.
 
