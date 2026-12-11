@@ -24,3 +24,4 @@ pub mod appicon;
 pub mod net;
 pub mod updater;
 pub mod apollo;
+pub mod usage;
