@@ -90,6 +90,8 @@ LiteTray replaced three apps on the PC it was built for. Each was measured idle 
 
 CPU at idle is about 0% for all of them, LiteTray included (0.01% over a 30 s sample). The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
 
+To measure it on your own PC, open Settings → General → *Measure how much LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
+
 LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
 
 ## Install

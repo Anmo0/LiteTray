@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{apollo, batteries, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, usage, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -114,6 +114,7 @@ struct App {
     /// A newer release found on GitHub.
     update: Option<litetray_core::update::Release>,
     update_status: String,
+    usage_status: String,
     /// Cities from the last online search, and its status line in Settings.
     found: Vec<FoundCity>,
     city_search_status: String,
@@ -664,6 +665,7 @@ impl App {
         w.set_check_updates(self.settings.check_updates);
         w.set_beta_updates(self.settings.beta_updates);
         w.set_update_status(self.update_status.as_str().into());
+        w.set_usage_status(self.usage_status.as_str().into());
         w.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
 
@@ -1660,6 +1662,25 @@ fn wire_settings(w: &SettingsWindow) {
             }
         });
     });
+    // Samples LiteTray's own CPU, memory and handles for ten minutes, then opens usage.txt.
+    w.on_measure_usage(|| with_app(|a| {
+        let started = usage::start(|text| {
+            let path = paths::dir().join("usage.txt");
+            let saved = paths::write_atomic(&path, &text).is_ok();
+            if saved {
+                let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
+                open_uri(PCWSTR(p.as_ptr()));
+            }
+            post(move |a| {
+                a.usage_status = if saved { "Saved to usage.txt in LiteTray's settings folder.".into() } else { "Couldn't save usage.txt.".into() };
+                a.update_settings_window();
+            });
+        });
+        if started {
+            a.usage_status = format!("Measuring for {} minutes. Use your PC as usual; the results open by themselves.", usage::MINUTES);
+            a.update_settings_window();
+        }
+    }));
     w.on_layout_fix_toggled(|on| with_app(move |a| {
         a.settings.layout_fix = on;
         save_settings(&a.settings);
@@ -1841,6 +1862,7 @@ fn main() {
         updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
         update: None,
         update_status: String::new(),
+        usage_status: String::new(),
         found: Vec::new(),
         city_search_status: String::new(),
         update_told: None,

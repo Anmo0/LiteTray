@@ -12,3 +12,4 @@ pub mod mixer;
 pub mod update;
 pub mod prayer;
 pub mod crash;
+pub mod usage;
