@@ -5,16 +5,18 @@
 //! the download becomes litetray.exe, and the new process (started with `--after-update <pid>`)
 //! waits for this one to exit and deletes the old file.
 
-use litetray_core::update::{is_newer, parse_latest, parse_sha256_file, Release};
+use litetray_core::update::{is_newer, parse_latest, parse_newest, parse_sha256_file, Release};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 
 const LATEST_URL: &str = "https://api.github.com/repos/Anmo0/LiteTray/releases/latest";
+/// Recent releases, pre-releases included (for test versions).
+const RELEASES_URL: &str = "https://api.github.com/repos/Anmo0/LiteTray/releases?per_page=10";
 
 pub enum Cmd {
-    /// Ask GitHub now (the caller decides whether a check is due).
-    Check,
+    /// Ask GitHub now (the caller decides whether a check is due). `beta`: test versions too.
+    Check { beta: bool },
     Install(Release),
     Quit,
 }
@@ -39,9 +41,9 @@ pub fn spawn(on: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
         .spawn(move || {
             while let Ok(cmd) = rx.recv() {
                 match cmd {
-                    Cmd::Check => {
+                    Cmd::Check { beta } => {
                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-                        match check() {
+                        match check(beta) {
                             Ok(Some(r)) => on(Event::Available(r)),
                             Ok(None) => on(Event::UpToDate),
                             Err(e) => on(Event::CheckFailed(e)),
@@ -63,10 +65,13 @@ pub fn spawn(on: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
     tx
 }
 
-/// Some(release) when GitHub's latest release is newer than this build.
-fn check() -> Result<Option<Release>, String> {
-    let body = crate::net::get(LATEST_URL, "application/vnd.github+json", 15_000)?;
-    let r = parse_latest(&String::from_utf8_lossy(&body)).ok_or("no usable release on GitHub")?;
+/// Some(release) when GitHub's latest release (with `beta`, the newest one, test versions
+/// included) is newer than this build.
+fn check(beta: bool) -> Result<Option<Release>, String> {
+    let url = if beta { RELEASES_URL } else { LATEST_URL };
+    let body = crate::net::get(url, "application/vnd.github+json", 15_000)?;
+    let text = String::from_utf8_lossy(&body);
+    let r = if beta { parse_newest(&text) } else { parse_latest(&text) }.ok_or("no usable release on GitHub")?;
     Ok(is_newer(&r.version, env!("CARGO_PKG_VERSION")).then_some(r))
 }
 
