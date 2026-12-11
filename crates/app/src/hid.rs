@@ -60,8 +60,28 @@ fn describe(path: &str) -> Option<Info> {
 }
 
 /// The device's product name ("Razer DeathAdder V3 Pro"), asked only when needed: it's a round
-/// trip to the device.
+/// trip to the device. A name once read is kept per interface path (paths change when a device
+/// is plugged into another port), so later battery rounds don't ask again.
 pub fn product(path: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let names = NAMES.get_or_init(Default::default);
+    if let Some(n) = names.lock().ok().and_then(|m| m.get(path).cloned()) {
+        return Some(n);
+    }
+    let name = ask_product(path)?;
+    if let Ok(mut m) = names.lock() {
+        // A handful of devices in practice; the cap only guards against a pathological churn.
+        if m.len() > 256 {
+            m.clear();
+        }
+        m.insert(path.to_string(), name.clone());
+    }
+    Some(name)
+}
+
+fn ask_product(path: &str) -> Option<String> {
     let h = open(path, 0, false)?;
     let mut buf = [0u16; 128];
     let ok = unsafe { HidD_GetProductString(h, buf.as_mut_ptr() as _, (buf.len() * 2) as u32) };
@@ -79,7 +99,8 @@ pub fn is_bluetooth(path: &str) -> bool {
     p.contains("{00001124-") || p.contains("{00001812-") || p.contains("bthle")
 }
 
-/// Every present HID interface.
+/// Every present HID interface. Opens each one, so the battery thread keeps the result and
+/// lists again only when devices change.
 pub fn list() -> Vec<Info> {
     let mut out = Vec::new();
     unsafe {
