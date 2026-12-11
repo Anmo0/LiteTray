@@ -2,8 +2,11 @@
 //! Windows wallpaper (via a `--wallpaper-snapshot` child process) so that turning Wallpaper
 //! Engine off leaves the same picture instead of the black default.
 //!
-//! It wakes every 10 s and only looks at the process list (and Wallpaper Engine's config when
-//! that runs), so its cost is a process snapshot per wake.
+//! It holds a handle to each process it watches. Windows tells it the moment TranslucentTB
+//! exits (a thread-pool wait), so it can restart it at once without polling. The process list
+//! is read only while it is still looking for a program, and Wallpaper Engine's config only
+//! when the file changed. With both found, it wakes once a minute (it used to take a process
+//! snapshot every 10 s).
 
 use litetray_core::keeper::{we_selection, RestartGuard};
 use std::path::PathBuf;
@@ -11,7 +14,10 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 const TTB_FAMILY: &str = "28017CharlesMilette.TranslucentTB_v826wp6bftszj";
+/// While looking for a program (or waiting for a new wallpaper to settle).
 const TICK: Duration = Duration::from_secs(10);
+/// When every program it cares about is found and watched.
+const SLOW_TICK: Duration = Duration::from_secs(60);
 /// TranslucentTB starts itself at sign-in; give it time before stepping in.
 const STARTUP_GRACE: Duration = Duration::from_secs(45);
 /// A new wallpaper needs a moment to load before it's photographed.
@@ -23,6 +29,8 @@ pub enum Cmd {
     Set { ttb: bool, wallpaper: bool },
     /// Explorer restarted (TaskbarCreated): TranslucentTB gets a fresh set of restarts.
     ExplorerRestarted,
+    /// A watched process exited (sent from the thread pool).
+    Exited,
     Quit,
 }
 
@@ -36,6 +44,9 @@ pub enum Event {
 
 pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel::<Cmd>();
+    // For exit waits. The app always sends `Cmd::Quit` on the way out, so this copy doesn't keep
+    // the thread alive.
+    let own_tx = tx.clone();
     std::thread::Builder::new()
         .name("keeper".into())
         .spawn(move || {
@@ -47,19 +58,37 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             let mut guard = RestartGuard::default();
             let mut ttb_up_since: Option<Instant> = None;
             let mut wp = WallpaperState::load();
+            // TranslucentTB with an exit wait (it sends `Cmd::Exited`); Wallpaper Engine is only
+            // checked on each wake, as nothing needs doing the moment it closes.
+            let mut ttb_proc: Option<Watched> = None;
+            let mut we_proc: Option<Watched> = None;
+            let mut wait = TICK;
             loop {
-                match rx.recv_timeout(TICK) {
+                match rx.recv_timeout(wait) {
                     Ok(Cmd::Set { ttb: t, wallpaper: w }) => {
                         ttb = t;
                         wallpaper = w;
                     }
                     Ok(Cmd::ExplorerRestarted) => guard.reset(),
+                    Ok(Cmd::Exited) | Err(RecvTimeoutError::Timeout) => {}
                     Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
-                    Err(RecvTimeoutError::Timeout) => {}
                 }
-                let procs = processes();
-                if ttb && born.elapsed() > STARTUP_GRACE && ttb_installed() {
-                    if procs.iter().any(|(n, _)| n == "translucenttb.exe") {
+                ttb_proc = ttb_proc.filter(|p| ttb && p.alive());
+                we_proc = we_proc.filter(|p| wallpaper && p.alive());
+                let want_ttb = ttb && born.elapsed() > STARTUP_GRACE && ttb_installed();
+                let look_ttb = want_ttb && ttb_proc.is_none();
+                let look_we = wallpaper && we_proc.is_none();
+                let procs = if look_ttb || look_we { processes() } else { Vec::new() };
+                // Found running but the handle couldn't be opened: fall back to the process list.
+                let mut ttb_unwatched = false;
+                if want_ttb {
+                    if ttb_proc.is_none() {
+                        if let Some(&(_, pid)) = procs.iter().find(|(n, _)| n == "translucenttb.exe") {
+                            ttb_proc = Watched::open(pid, Some(own_tx.clone()));
+                            ttb_unwatched = ttb_proc.is_none();
+                        }
+                    }
+                    if ttb_proc.is_some() || ttb_unwatched {
                         // Running steadily for a while: forget earlier restarts.
                         let since = *ttb_up_since.get_or_insert_with(Instant::now);
                         if since.elapsed() > Duration::from_secs(600) && !guard.gave_up() {
@@ -70,6 +99,8 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                         let was_given_up = guard.gave_up();
                         if guard.attempt(born.elapsed().as_secs()) {
                             match start_ttb() {
+                                // The next wake (10 s) finds the new process in the list and watches
+                                // it; the id ActivateApplication returns may be a short-lived launcher.
                                 Ok(()) => on(Event::TtbRestarted),
                                 Err(e) => crate::paths::log(&format!("keeper: TranslucentTB start failed: {e}")),
                             }
@@ -79,16 +110,78 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                     }
                 }
                 if wallpaper {
-                    if let Some(&(_, pid)) = procs.iter().find(|(n, _)| n == "wallpaper64.exe" || n == "wallpaper32.exe") {
-                        if wp.tick(pid) {
+                    if we_proc.is_none() {
+                        we_proc = procs.iter().find(|(n, _)| n == "wallpaper64.exe" || n == "wallpaper32.exe").and_then(|&(_, pid)| Watched::open(pid, None));
+                    }
+                    if let Some(p) = &we_proc {
+                        if wp.tick(p.pid) {
                             on(Event::WallpaperSaved);
                         }
                     }
                 }
+                // Poll quickly only while something is still being looked for or waited on.
+                let ttb_settled = !want_ttb || ttb_proc.is_some() || guard.gave_up();
+                let we_settled = !wallpaper || (we_proc.is_some() && !wp.busy());
+                let starting = born.elapsed() <= STARTUP_GRACE && ttb;
+                wait = if ttb_settled && we_settled && !starting && !ttb_unwatched { SLOW_TICK } else { TICK };
             }
         })
         .expect("keeper thread");
     tx
+}
+
+/// A process the keeper holds a handle to. With `on_exit`, Windows sends `Cmd::Exited` from the
+/// thread pool when it ends.
+struct Watched {
+    pid: u32,
+    handle: windows::Win32::Foundation::HANDLE,
+    /// The registered wait and its boxed sender (freed after the wait is unregistered).
+    wait: Option<(windows::Win32::Foundation::HANDLE, *mut Sender<Cmd>)>,
+}
+
+unsafe extern "system" fn on_exit(ctx: *mut core::ffi::c_void, _timed_out: bool) {
+    let tx = unsafe { &*(ctx as *const Sender<Cmd>) };
+    let _ = tx.send(Cmd::Exited);
+}
+
+impl Watched {
+    fn open(pid: u32, on_exit_tx: Option<Sender<Cmd>>) -> Option<Self> {
+        use windows::Win32::System::Threading::*;
+        unsafe {
+            let handle = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut w = Watched { pid, handle, wait: None };
+            if let Some(tx) = on_exit_tx {
+                let ctx = Box::into_raw(Box::new(tx));
+                let mut wait = windows::Win32::Foundation::HANDLE::default();
+                if RegisterWaitForSingleObject(&mut wait, handle, Some(on_exit), Some(ctx as *const _), INFINITE, WT_EXECUTEONLYONCE).is_ok() {
+                    w.wait = Some((wait, ctx));
+                } else {
+                    drop(Box::from_raw(ctx));
+                }
+            }
+            Some(w)
+        }
+    }
+
+    fn alive(&self) -> bool {
+        use windows::Win32::Foundation::WAIT_TIMEOUT;
+        unsafe { windows::Win32::System::Threading::WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        unsafe {
+            if let Some((wait, ctx)) = self.wait.take() {
+                // INVALID_HANDLE_VALUE: return only once a running callback has finished, so the
+                // sender it uses can be freed.
+                let _ = windows::Win32::System::Threading::UnregisterWaitEx(wait, Some(INVALID_HANDLE_VALUE));
+                drop(Box::from_raw(ctx));
+            }
+            let _ = CloseHandle(self.handle);
+        }
+    }
 }
 
 /// Wallpaper Engine selection tracking: photograph a selection once, after it settles.
@@ -98,6 +191,9 @@ struct WallpaperState {
     pending: Option<(String, Instant)>,
     retry_at: Option<Instant>,
     tries: u32,
+    /// config.json's last-modified time and the selection read from it then, so an unchanged
+    /// file isn't read and parsed again on every wake.
+    seen: Option<(std::time::SystemTime, Option<String>)>,
 }
 
 impl WallpaperState {
@@ -107,13 +203,30 @@ impl WallpaperState {
 
     fn load() -> Self {
         let done = std::fs::read_to_string(Self::state_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        Self { done, pending: None, retry_at: None, tries: 0 }
+        Self { done, pending: None, retry_at: None, tries: 0, seen: None }
+    }
+
+    /// A new selection is waiting to settle or to be retried.
+    fn busy(&self) -> bool {
+        self.pending.is_some() && self.tries < 5
+    }
+
+    fn selection(&mut self, cfg: &std::path::Path) -> Option<String> {
+        let modified = std::fs::metadata(cfg).and_then(|m| m.modified()).ok();
+        if let (Some(m), Some((seen_m, sel))) = (modified, &self.seen) {
+            if m == *seen_m {
+                return sel.clone();
+            }
+        }
+        let sel = std::fs::read_to_string(cfg).ok().and_then(|t| we_selection(&t, &std::env::var("USERNAME").unwrap_or_default()));
+        self.seen = modified.map(|m| (m, sel.clone()));
+        sel
     }
 
     /// True when a snapshot was taken and set.
     fn tick(&mut self, pid: u32) -> bool {
         let Some(cfg) = exe_dir(pid).map(|d| d.join("config.json")) else { return false };
-        let Some(sel) = std::fs::read_to_string(cfg).ok().and_then(|t| we_selection(&t, &std::env::var("USERNAME").unwrap_or_default())) else {
+        let Some(sel) = self.selection(&cfg) else {
             return false;
         };
         if self.done.as_deref() == Some(sel.as_str()) {
