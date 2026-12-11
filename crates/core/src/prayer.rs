@@ -64,6 +64,7 @@ pub const CITIES: &[City] = &[
     city("Al Uyaynah", "العيينة", 24.9074, 46.3846),
     city("Tumayr", "تمير", 25.7035, 45.8683),
     city("Al Artawiyah", "الأرطاوية", 26.5039, 45.3481),
+    city("Al Ghat", "الغاط", 26.0290, 44.9470),
     // Makkah region
     city("Rabigh", "رابغ", 22.7986, 39.0349),
     city("Al Lith", "الليث", 20.1480, 40.2722),
