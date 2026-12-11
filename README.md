@@ -24,7 +24,7 @@ Everything here works with plain Windows: no other app needed.
 - **Keep Awake** toggle (a dot appears on the tray icon while it's on).
 
 ### Batteries
-- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. Levels are read every 15 seconds and when a cable is plugged in, so charging shows almost at once. Below 15% a Windows notification asks you to charge that device ("Charge your mouse"), with the device's own icon. Only devices that are connected show up.
+- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. Levels are read when a cable is plugged in and when the card or flyout opens, so charging shows almost at once; between those, every 15 seconds while a device charges or a level moves, and every 2 minutes once everything has held still for a minute. Below 15% a Windows notification asks you to charge that device ("Charge your mouse"), with the device's own icon. Only devices that are connected show up.
 - **Bluetooth devices:** any connected Bluetooth headset, earbuds, mouse or keyboard that reports its battery to Windows (the level shown in Settings → Bluetooth & devices) shows up on its own, with no setup. Windows gives no charging state for these.
 - **Wireless dongles, read straight over HID** (Windows has no battery level for them), with no vendor app needed:
   - **Logitech:** mice, keyboards and G headsets on Unifying, Bolt and Lightspeed receivers (up to six devices each) or on a cable, over HID++ 2.0, the protocol G HUB and Logi Options+ use. Name and type come from the device.
