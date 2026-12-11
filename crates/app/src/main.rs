@@ -59,6 +59,8 @@ struct FoundCity {
     area_ar: String,
     lat: f64,
     lon: f64,
+    /// UTC offset for Saudi places (Saudi time); None = found online, use the PC's.
+    tz: Option<f64>,
 }
 
 struct App {
@@ -850,15 +852,31 @@ impl App {
         self.update_settings_window();
     }
 
-    /// Looks a city up online (Open-Meteo's free geocoding, no account). Only the typed name is
-    /// sent, and only when the user presses Search.
+    /// Finds a city: every Saudi town and village from the built-in list at once, then cities
+    /// elsewhere online (Open-Meteo's free geocoding, no account). Only the typed name is sent,
+    /// and only when the user presses Search.
     fn search_city(&mut self, q: String) {
         let q = q.trim().to_string();
         if q.chars().count() < 2 {
             return;
         }
-        self.found.clear();
-        self.city_search_status = "Searching…".into();
+        self.found = litetray_core::prayer::search_saudi(&q, 8)
+            .into_iter()
+            .map(|p| {
+                let join = |r: &str, sa: &str, sep: &str| if r.is_empty() { sa.to_string() } else { format!("{r}{sep}{sa}") };
+                FoundCity {
+                    en: p.en.to_string(),
+                    ar: if p.ar.is_empty() { p.en.to_string() } else { p.ar.to_string() },
+                    area_en: join(p.region_en, "Saudi Arabia", ", "),
+                    area_ar: join(p.region_ar, "السعودية", "، "),
+                    lat: p.lat,
+                    lon: p.lon,
+                    tz: Some(3.0),
+                }
+            })
+            .collect();
+        let saudi = self.found.len();
+        self.city_search_status = if saudi > 0 { "Pick your city (still looking outside Saudi Arabia…)".into() } else { "Searching…".into() };
         self.update_settings_window();
         std::thread::spawn(move || {
             let ask = |lang: &str| -> Result<Vec<litetray_core::prayer::Found>, String> {
@@ -870,8 +888,10 @@ impl App {
             post(move |a| {
                 match result {
                     Ok((en, ar)) => {
-                        a.found = en
+                        // Saudi places come from the built-in list (more of them, Saudi time).
+                        let world: Vec<FoundCity> = en
                             .into_iter()
+                            .filter(|e| e.country != "SA")
                             .map(|e| {
                                 let a_ = ar.iter().find(|x| x.id == e.id);
                                 FoundCity {
@@ -881,12 +901,18 @@ impl App {
                                     area_en: e.area,
                                     lat: e.lat,
                                     lon: e.lon,
+                                    tz: None,
                                 }
                             })
                             .collect();
+                        a.found.truncate(saudi);
+                        a.found.extend(world);
                         a.city_search_status = if a.found.is_empty() { "No city found by that name.".into() } else { "Pick your city:".into() };
                     }
-                    Err(e) => a.city_search_status = format!("Search failed: {e}"),
+                    // Offline Saudi results still stand when the internet is out.
+                    Err(e) => {
+                        a.city_search_status = if saudi > 0 { "Pick your city (cities outside Saudi Arabia need an internet connection)".into() } else { format!("Search failed: {e}") };
+                    }
                 }
                 a.update_settings_window();
             });
@@ -1623,7 +1649,7 @@ fn wire_settings(w: &SettingsWindow) {
     w.on_city_search(|q| with_app(move |a| a.search_city(q.to_string())));
     w.on_city_pick(|i| with_app(move |a| {
         if let Some(f) = a.found.get(i as usize).cloned() {
-            a.set_prayer_city(litetray_core::prayer::city_setting(&f.en, &f.ar, f.lat, f.lon));
+            a.set_prayer_city(litetray_core::prayer::city_setting(&f.en, &f.ar, f.lat, f.lon, f.tz));
             a.found.clear();
             a.city_search_status.clear();
             a.update_settings_window();
