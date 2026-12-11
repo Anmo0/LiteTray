@@ -59,21 +59,45 @@ pub fn upgrade_startup() {
     }
 }
 
-fn schtasks(args: &[&str]) -> Result<String, String> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("schtasks").args(args).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    if out.status.success() { Ok(text) } else { Err(text.trim().to_string()) }
+/// The root folder of Task Scheduler, through its own COM API. (Before 1.4 this ran a hidden
+/// schtasks.exe with an XML file in %TEMP%: the same pattern malware uses to persist, which
+/// antivirus heuristics watch for.)
+fn task_root() -> Result<windows::Win32::System::TaskScheduler::ITaskFolder, String> {
+    use windows::core::BSTR;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::TaskScheduler::{ITaskService, TaskScheduler};
+    use windows::Win32::System::Variant::VARIANT;
+    unsafe {
+        // Already initialized on the UI thread (STA); this only matters on worker threads.
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let svc: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+        let none = VARIANT::default();
+        svc.Connect(&none, &none, &none, &none).map_err(|e| e.to_string())?;
+        svc.GetFolder(&BSTR::from("\\")).map_err(|e| e.to_string())
+    }
 }
 
 /// The task exists and starts this exe (a moved exe doesn't count).
 fn logon_task_present() -> bool {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    schtasks(&["/query", "/tn", TASK_NAME, "/xml"]).map(|x| x.to_lowercase().contains(&xml_escape(&exe).to_lowercase())).unwrap_or(false)
+    task_xml(TASK_NAME).is_some_and(|x| x.to_lowercase().contains(&xml_escape(&exe).to_lowercase()))
+}
+
+/// A task's definition, if it exists.
+#[doc(hidden)]
+pub fn task_xml(name: &str) -> Option<String> {
+    let root = task_root().ok()?;
+    unsafe { root.GetTask(&windows::core::BSTR::from(name)).and_then(|t| t.Xml()) }.ok().map(|x| x.to_string())
 }
 
 fn create_logon_task() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+    create_task(TASK_NAME, &exe)
+}
+
+/// Registers a sign-in task named `name` that starts `exe`.
+#[doc(hidden)]
+pub fn create_task(name: &str, exe: &str) -> Result<(), String> {
     let user = format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default());
     let xml = format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
@@ -88,17 +112,22 @@ fn create_logon_task() -> Result<(), String> {
         user = xml_escape(&user),
         exe = xml_escape(&exe)
     );
-    let path = std::env::temp_dir().join("litetray-task.xml");
-    let mut bytes = vec![0xFF, 0xFE];
-    bytes.extend(xml.encode_utf16().flat_map(|u| u.to_le_bytes()));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    let r = schtasks(&["/create", "/tn", TASK_NAME, "/xml", &path.display().to_string(), "/f"]).map(|_| ());
-    let _ = std::fs::remove_file(&path);
-    r
+    use windows::core::BSTR;
+    use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN};
+    use windows::Win32::System::Variant::VARIANT;
+    let root = task_root()?;
+    let none = VARIANT::default();
+    unsafe { root.RegisterTask(&BSTR::from(name), &BSTR::from(xml), TASK_CREATE_OR_UPDATE.0, &none, &none, TASK_LOGON_INTERACTIVE_TOKEN, &none) }.map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn delete_logon_task() -> Result<(), String> {
-    schtasks(&["/delete", "/tn", TASK_NAME, "/f"]).map(|_| ())
+    delete_task(TASK_NAME)
+}
+
+#[doc(hidden)]
+pub fn delete_task(name: &str) -> Result<(), String> {
+    let root = task_root()?;
+    unsafe { root.DeleteTask(&windows::core::BSTR::from(name), 0) }.map_err(|e| e.to_string())
 }
 
 fn xml_escape(s: &str) -> String {
@@ -291,16 +320,21 @@ fn voicemeeter_dir() -> String {
 /// Restarts Explorer (the taskbar and desktop), e.g. to clear TranslucentTB's stuck helper.
 /// Only on the owner's click from the tray menu.
 pub fn restart_explorer() {
-    std::thread::spawn(|| {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill").args(["/f", "/im", "explorer.exe"]).creation_flags(0x0800_0000).status();
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        // Explorer often restarts itself (AutoRestartShell); start it only if it didn't.
-        let running = std::process::Command::new("tasklist").args(["/fi", "imagename eq explorer.exe", "/nh"]).creation_flags(0x0800_0000).output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("explorer.exe")).unwrap_or(false);
-        if !running {
-            let _ = std::process::Command::new("explorer.exe").spawn();
+    // Through Restart Manager, the API installers use to close and reopen Explorer: Explorer
+    // shuts down cleanly and Windows starts it again (no hidden taskkill).
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::System::RestartManager::*;
+        let mut session = 0u32;
+        let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+        if RmStartSession(&mut session, None, windows::core::PWSTR(key.as_mut_ptr())).is_err() {
+            return;
         }
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+        let exe = windows::core::HSTRING::from(format!(r"{windir}\explorer.exe"));
+        if RmRegisterResources(session, Some(&[windows::core::PCWSTR(exe.as_ptr())]), None, None).is_ok() && RmShutdown(session, RmForceShutdown.0 as u32, None).is_ok() {
+            let _ = RmRestart(session, None, None);
+        }
+        let _ = RmEndSession(session);
     });
 }
 /// A string value from the registry, if present.

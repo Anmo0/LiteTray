@@ -136,7 +136,7 @@ fn main() {
     ]));
     s.set_check_updates(true);
     s.set_update_status("You have the latest version.".into());
-    s.window().set_size(slint::PhysicalSize::new(642, 1100));
+    s.window().set_size(slint::PhysicalSize::new(940, 660));
     s.window().set_position(slint::PhysicalPosition::new(1150, 20));
     s.show().unwrap();
 
