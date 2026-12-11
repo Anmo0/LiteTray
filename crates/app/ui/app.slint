@@ -582,6 +582,8 @@ export component SettingsWindow inherits Window {
     callback start-with-windows-toggled(bool);
     callback battery-toggled(int, bool);
     callback save-device-list();
+    in property <string> usage-status;
+    callback measure-usage();
     callback open-tray-settings();
     callback layout-fix-toggled(bool);
     in-out property <bool> prayer;
@@ -705,6 +707,15 @@ export component SettingsWindow inherits Window {
                                 description: root.update-status;
                                 Button { text: "Check now"; clicked => { root.check-now(); } }
                                 if root.update-version != "": Button { text: "Update now"; primary: true; clicked => { root.install-update(); } }
+                            }
+                        }
+                        GroupTitle { text: "Troubleshooting"; }
+                        Card {
+                            Row {
+                                icon: "\u{E9D9}";
+                                title: "Measure how much LiteTray uses";
+                                description: root.usage-status != "" ? root.usage-status : "Records LiteTray's CPU, memory and handles for 10 minutes and saves them to usage.txt. Nothing is sent anywhere.";
+                                Button { text: "Measure"; clicked => { root.measure-usage(); } }
                             }
                         }
                     }
