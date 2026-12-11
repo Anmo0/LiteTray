@@ -1,6 +1,6 @@
-//! Tracked Devices: reads battery levels every 15 seconds (so plugging in a charger shows within
-//! seconds; it used to wait for a 5-minute read), when a device is plugged in, and when the
-//! flyout or card opens.
+//! Tracked Devices: reads battery levels every 15 seconds while a device charges or a level
+//! moves (so charging shows within seconds), every 2 minutes once everything holds still,
+//! and at once when a device is plugged in and when the flyout or card opens.
 //! Bluetooth devices come from the level Windows itself reports (bluetooth.rs), so any
 //! Bluetooth headset, mouse or keyboard with a battery shows up.
 //! Synapse and SteelSeries GG keep running; when a read fails the level shows as "—".
@@ -342,23 +342,30 @@ pub enum Cmd {
     Quit,
 }
 
-/// Reads every 15 s and on `ReadNow`; `emit` gets each round's results.
+/// Reads on `ReadNow`, and on its own every 15 s while anything charges or changes, every
+/// 2 minutes once it all holds still (`Pace`); `emit` gets each round's results.
 pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("batteries".into())
-        .spawn(move || loop {
-            emit(read_all());
-            match rx.recv_timeout(Duration::from_secs(15)) {
-                Ok(Cmd::ReadNow) | Err(RecvTimeoutError::Timeout) => {
-                    // Several flyout opens in a row only cause one read.
-                    while let Ok(c) = rx.try_recv() {
-                        if matches!(c, Cmd::Quit) {
-                            return;
+        .spawn(move || {
+            let mut pace = Pace::default();
+            loop {
+                let round = read_all();
+                let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
+                let wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
+                emit(round);
+                match rx.recv_timeout(Duration::from_secs(wait)) {
+                    Ok(Cmd::ReadNow) | Err(RecvTimeoutError::Timeout) => {
+                        // Several flyout opens in a row only cause one read.
+                        while let Ok(c) = rx.try_recv() {
+                            if matches!(c, Cmd::Quit) {
+                                return;
+                            }
                         }
                     }
+                    Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => return,
                 }
-                Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
         })
         .expect("battery thread");

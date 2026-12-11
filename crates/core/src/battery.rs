@@ -388,9 +388,82 @@ pub fn low_battery_alert(armed: &mut bool, r: Reading) -> bool {
     true
 }
 
+// ---------- how often to read ----------
+
+/// Seconds between reads while something is charging or a level just changed.
+pub const FAST_READ_SECS: u64 = 15;
+/// Seconds between reads once every level has held still for a while. A cable plugged in is
+/// still seen at once (it is a device change, which asks for a read straight away), as are
+/// the flyout and the card opening.
+pub const SLOW_READ_SECS: u64 = 120;
+/// Unchanged rounds in a row (a minute at the fast pace) before slowing down.
+pub const STABLE_ROUNDS: u32 = 4;
+
+/// The battery thread's pace: every 15 s while a device charges or anything changes (a level,
+/// a device coming or going, a read failing), every 2 minutes once all of it has held still
+/// for a minute. A full round enumerates every HID device and talks to each one, so reading
+/// at the slow pace when nothing moves does an eighth of the work.
+#[derive(Debug, Default)]
+pub struct Pace<T> {
+    last: Option<T>,
+    unchanged: u32,
+}
+
+impl<T: PartialEq> Pace<T> {
+    /// Takes this round's results (anything that compares, such as each device's key and
+    /// level) and whether any device is charging; gives the seconds to wait before the next.
+    pub fn next_wait_secs(&mut self, round: T, charging: bool) -> u64 {
+        if self.last.as_ref() == Some(&round) {
+            self.unchanged = self.unchanged.saturating_add(1);
+        } else {
+            self.unchanged = 0;
+        }
+        self.last = Some(round);
+        if charging || self.unchanged < STABLE_ROUNDS {
+            FAST_READ_SECS
+        } else {
+            SLOW_READ_SECS
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pace_slows_down_once_levels_hold_still() {
+        let mut p = Pace::default();
+        let waits: Vec<u64> = (0..7).map(|_| p.next_wait_secs(vec![("viper", 80u8)], false)).collect();
+        // First round, then four unchanged rounds (a minute) at 15 s, then 2 minutes.
+        assert_eq!(waits, vec![15, 15, 15, 15, 120, 120, 120]);
+    }
+
+    #[test]
+    fn pace_speeds_up_on_any_change() {
+        let mut p = Pace::default();
+        for _ in 0..6 {
+            p.next_wait_secs(vec![("viper", 80u8)], false);
+        }
+        // A level dropping, a device appearing and a read failing all count as a change.
+        assert_eq!(p.next_wait_secs(vec![("viper", 79u8)], false), 15);
+        for _ in 0..5 {
+            p.next_wait_secs(vec![("viper", 79u8)], false);
+        }
+        assert_eq!(p.next_wait_secs(vec![("viper", 79u8), ("nova7", 50)], false), 15);
+        assert_eq!(p.next_wait_secs(vec![("nova7", 50u8)], false), 15);
+    }
+
+    #[test]
+    fn pace_stays_fast_while_charging() {
+        let mut p = Pace::default();
+        for _ in 0..20 {
+            assert_eq!(p.next_wait_secs(vec![("viper", 100u8)], true), 15);
+        }
+        // Unplugged at a full battery: slow again after a still minute.
+        let waits: Vec<u64> = (0..6).map(|_| p.next_wait_secs(vec![("viper", 100u8)], false)).collect();
+        assert_eq!(waits, vec![120; 6], "already still for a minute");
+    }
 
     fn razer_reply(class: u8, id: u8, arg0: u8, arg1: u8, status: u8) -> Vec<u8> {
         let mut r = razer_request(0x1F, class, id, 2).to_vec();
