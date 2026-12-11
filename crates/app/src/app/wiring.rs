@@ -1,0 +1,197 @@
+//! Connects the flyout and settings window callbacks to the app.
+
+use crate::*;
+
+pub(crate) fn wire_flyout(f: &Flyout) {
+    f.on_setup_clicked(|i| with_app(move |a| a.apply(i as usize, true)));
+    f.on_sonar_output_clicked(|i| with_app(move |a| a.set_sonar_output(i as usize)));
+    // Each move also updates the slider rows, so the number beside a slider follows it while
+    // it is dragged (it used to stay put until the flyout reopened).
+    f.on_master_moved(|v| with_app(move |a| {
+        if a.master_is_sonar() {
+            // Sonar ignores its devices' Windows volume: set Sonar's own master instead.
+            if let Some(s) = a.sonar.as_mut() {
+                s.master = Some(v);
+            }
+            a.master_dragged_until = Instant::now() + Duration::from_millis(800);
+            let _ = a.sonar_tx.send(sonar::Cmd::SetMaster(v));
+        } else {
+            a.snap.master = v;
+            let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
+        }
+        a.update_sliders();
+    }));
+    f.on_app_moved(|pid, v| with_app(move |a| {
+        if let Some(s) = a.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
+            s.volume = v;
+        }
+        let _ = a.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
+        a.update_sliders();
+    }));
+    f.on_monitor_moved(|i, level| with_app(move |a| {
+        a.set_level(i as usize, level);
+        a.update_sliders();
+    }));
+    f.on_link_toggled(|on| with_app(move |a| {
+        a.settings.brightness_link = on;
+        save_settings(&a.settings);
+        if on {
+            let base = a.monitors.iter().map(|m| m.level).find(|&l| l >= 0).unwrap_or(50);
+            a.set_level(0, base);
+            a.update_flyout();
+        }
+    }));
+    f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
+    f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
+}
+
+pub(crate) fn wire_settings(w: &SettingsWindow) {
+    w.on_add_from_current(|| with_app(|a| {
+        if let Some(s) = a.setup_from_current() {
+            a.settings.setups.push(s);
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_setup_changed(|i, e| with_app(move |a| {
+        let i = i as usize;
+        let (d, c) = (a.device_ref(e.default_index), a.device_ref(e.comms_index));
+        let Some(s) = a.settings.setups.get_mut(i) else { return };
+        let renamed = s.name != e.name.as_str();
+        if !e.name.trim().is_empty() {
+            s.name = e.name.trim().to_string();
+        }
+        if let Some(d) = d {
+            s.default_output = d;
+        }
+        if let Some(c) = c {
+            s.comms_output = c;
+        }
+        s.pins = if e.release { PinPolicy::Release } else { PinPolicy::Keep };
+        save_settings(&a.settings);
+        // Rebuilding the list while typing a name would steal the text box's focus.
+        if !renamed {
+            a.update_settings_window();
+        }
+        a.update_flyout();
+    }));
+    w.on_move_setup(|from, to| with_app(move |a| {
+        let (f, t) = (from as usize, to as usize);
+        if f < a.settings.setups.len() && t < a.settings.setups.len() {
+            a.settings.setups.swap(f, t);
+            a.current = a.current.map(|c| if c == f { t } else if c == t { f } else { c });
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_delete_setup(|i| with_app(move |a| {
+        let i = i as usize;
+        if i < a.settings.setups.len() {
+            a.settings.setups.remove(i);
+            a.current = None;
+            save_settings(&a.settings);
+            a.update_settings_window();
+            a.update_flyout();
+        }
+    }));
+    w.on_apply_hotkey(|t| with_app(move |a| {
+        a.settings.cycle_hotkey = t.trim().to_string();
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
+    w.on_calibration_changed(|i, min, max| with_app(move |a| {
+        if let Some(m) = a.monitors.get(i as usize) {
+            let edid = m.edid.clone();
+            a.settings.set_calibration(&edid, Calibration { min: min.max(0) as u32, max: max.max(0) as u32 });
+            save_settings(&a.settings);
+            let lv = a.monitors[i as usize].level;
+            if lv >= 0 {
+                a.set_level(i as usize, lv);
+            }
+        }
+    }));
+    w.on_notice_monitor_changed(|i| with_app(move |a| {
+        if let Some(m) = a.monitors.get(i as usize) {
+            a.settings.notice_monitor = m.edid.clone();
+            save_settings(&a.settings);
+            a.notice("Notices show here");
+        }
+    }));
+    w.on_start_with_windows_toggled(|on| {
+        let _ = sys::set_start_with_windows(on);
+    });
+    w.on_battery_toggled(|i, on| with_app(move |a| {
+        let Some(key) = a.present_batteries().get(i as usize).map(|s| s.key.clone()) else { return };
+        a.settings.tray_hidden.retain(|k| *k != key);
+        if !on {
+            a.settings.tray_hidden.push(key);
+        }
+        save_settings(&a.settings);
+        a.refresh_battery_icons();
+    }));
+    // Reads every HID device (a second or so), so off the UI thread; opens the file when done.
+    w.on_save_device_list(|| {
+        std::thread::spawn(|| {
+            let path = paths::dir().join("devices.txt");
+            if paths::write_atomic(&path, &batteries::device_report()).is_ok() {
+                let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
+                open_uri(PCWSTR(p.as_ptr()));
+            }
+        });
+    });
+    w.on_layout_fix_toggled(|on| with_app(move |a| {
+        a.settings.layout_fix = on;
+        save_settings(&a.settings);
+        a.register_fix_hotkeys();
+        a.update_settings_window();
+    }));
+    w.on_prayer_toggled(|on| with_app(move |a| {
+        a.settings.prayer = on;
+        save_settings(&a.settings);
+        a.tick_prayer();
+    }));
+    w.on_prayer_lang_changed(|i| with_app(move |a| {
+        a.settings.prayer_lang = if i == 1 { "en" } else { "ar" }.into();
+        save_settings(&a.settings);
+        a.prayer_item = None;
+        a.tick_prayer();
+    }));
+    w.on_prayer_city_changed(|i| with_app(move |a| {
+        // The menu is the found city (when one is chosen) and then the Saudi list.
+        let found = a.settings.prayer_city.contains('|');
+        let i = i as usize;
+        if found && i == 0 {
+            return;
+        }
+        let list = litetray_core::prayer::cities_in_menu_order();
+        if let Some(c) = list.get(if found { i - 1 } else { i }) {
+            a.set_prayer_city(c.name.to_string());
+        }
+    }));
+    w.on_city_search(|q| with_app(move |a| a.search_city(q.to_string())));
+    w.on_city_pick(|i| with_app(move |a| {
+        if let Some(f) = a.found.get(i as usize).cloned() {
+            a.set_prayer_city(litetray_core::prayer::city_setting(&f.en, &f.ar, f.lat, f.lon, f.tz));
+            a.found.clear();
+            a.city_search_status.clear();
+            a.update_settings_window();
+        }
+    }));
+    w.on_open_tray_settings(|| open_uri(w!("ms-settings:taskbar")));
+    w.on_integration_toggled(|i, on| with_app(move |a| a.set_integration(i as usize, on)));
+    w.on_check_updates_toggled(|on| with_app(move |a| {
+        a.settings.check_updates = on;
+        save_settings(&a.settings);
+        a.maybe_check_updates();
+    }));
+    w.on_check_now(|| with_app(|a| {
+        a.update_status = "Checking\u{2026}".into();
+        a.update_settings_window();
+        let _ = a.updater_tx.send(updater::Cmd::Check);
+    }));
+    w.on_install_update(|| with_app(|a| a.install_update()));
+    let _ = w.as_weak();
+}
