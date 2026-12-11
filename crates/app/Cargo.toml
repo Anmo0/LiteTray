@@ -57,6 +57,7 @@ features = [
   "Win32_Graphics_Dwm",
   "Win32_System_LibraryLoader",
   "Win32_System_Power",
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
   "Win32_System_Services",
   "Win32_Globalization",
