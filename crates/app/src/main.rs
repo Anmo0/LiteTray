@@ -133,6 +133,10 @@ struct App {
     prayer_anchor: Option<RECT>,
     /// The prayer readout last sent to the taskbar strip (it is redrawn only when it changes).
     prayer_item: Option<taskbar::Item>,
+    /// Today's prayer times and Hijri date, worked out once per date and place.
+    prayer_day: Option<litetray_core::prayer::Day>,
+    /// The next prayer tick: at the turn of each minute, or each second while the card is open.
+    prayer_timer: slint::Timer,
 }
 
 thread_local! {
@@ -941,18 +945,22 @@ impl App {
             if self.prayer_card.window().is_visible() {
                 let _ = self.prayer_card.hide();
             }
+            // Off: no ticks at all until it is turned on again (which ticks from Settings).
+            self.prayer_timer.stop();
             return;
         }
         let city = p::city_from_setting(&self.settings.prayer_city, sys::utc_offset_hours());
-        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let (y, m, d, now) = p::local(unix, city.tz);
+        let unix_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let (y, m, d, now) = p::local(unix_ms / 1000, city.tz);
+        // The readout changes only at the turn of a minute (each second while the card is
+        // open), so sleep until then instead of waking every second.
+        let wait = p::next_tick_ms(unix_ms, self.prayer_card.window().is_visible());
+        self.prayer_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(wait), || with_app(|a| a.tick_prayer()));
         let lang = p::Lang::from_code(&self.settings.prayer_lang);
         let ar = lang == p::Lang::Ar;
         // Hijri dates only from Windows' Umm al-Qura calendar (owner, 2026-12-05).
-        let hijri = sys::umm_al_qura(y, m, d);
-        let today = p::day_minutes(y, m, d, &city, hijri.is_some_and(|h| h.1 == 9));
-        let (ty, tm, td) = p::tomorrow(y, m, d);
-        let fajr_tomorrow = p::day_minutes(ty, tm, td, &city, sys::umm_al_qura(ty, tm, td).is_some_and(|h| h.1 == 9))[0];
+        let day = p::Day::cached(&mut self.prayer_day, (y, m, d), &city, sys::umm_al_qura);
+        let (hijri, today, fajr_tomorrow) = (day.hijri, day.today, day.fajr_tomorrow);
         let n = p::next(now, &today, fajr_tomorrow, &self.settings.iqama);
         let name = lang.name(n.prayer);
         // Before the adhan: "العصر 1س 05د"; between adhan and iqama: "الإقامة 12د" in green.
@@ -1489,7 +1497,11 @@ unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     a.load_monitors();
                     a.update_flyout();
                 }),
-                TIMER_RESUME => with_app(|a| a.reread_monitors()),
+                TIMER_RESUME => with_app(|a| {
+                    a.reread_monitors();
+                    // The clock jumped while asleep: show the right prayer at once.
+                    a.tick_prayer();
+                }),
                 _ => {}
             }
             LRESULT(0)
@@ -1805,6 +1817,8 @@ fn main() {
         prayer_hidden_at: Instant::now() - Duration::from_secs(1),
         prayer_anchor: None,
         prayer_item: None,
+        prayer_day: None,
+        prayer_timer: slint::Timer::default(),
         icons: IconCache::default(),
         updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
         update: None,
@@ -1857,10 +1871,8 @@ fn main() {
         }
     });
     slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
-    // Prayer readout and card countdowns.
+    // Prayer readout and card countdowns (each tick schedules the next one).
     with_app(|a| a.tick_prayer());
-    let prayer_tick = slint::Timer::default();
-    prayer_tick.start(slint::TimerMode::Repeated, Duration::from_secs(1), || with_app(|a| a.tick_prayer()));
     let hourly = slint::Timer::default();
     hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 
