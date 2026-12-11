@@ -133,6 +133,21 @@ struct State {
     timer: usize,
     /// Index into `BURST_MS` of the next wait, or `BURST_MS.len()` when back to the slow check.
     burst: usize,
+    /// (dpi, text font, icon font): made once per DPI and kept, instead of two fonts created
+    /// and deleted on every redraw. A PC has one or two DPIs, so this stays tiny.
+    fonts: Vec<(i32, HFONT, HFONT)>,
+}
+
+/// The strip's text and icon fonts for `dpi`.
+unsafe fn fonts(st: &mut State, dpi: i32) -> (HFONT, HFONT) {
+    if let Some(&(_, t, i)) = st.fonts.iter().find(|f| f.0 == dpi) {
+        return (t, i);
+    }
+    let s = |v: i32| v * dpi / 96;
+    let text = CreateFontW(-s(12), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
+    let icon = CreateFontW(-s(16), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
+    st.fonts.push((dpi, text, icon));
+    (text, icon)
 }
 
 /// (Re)arms the thread timer for the next check: the next burst wait, the slow check, or none
@@ -177,7 +192,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -185,7 +200,8 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
             if msg.hwnd.is_invalid() {
                 match msg.message {
                     WM_APP => {
-                        if let Some(items) = rx.try_iter().last() {
+                        // Battery rounds often bring the same items again: nothing to redraw then.
+                        if let Some(items) = rx.try_iter().last().filter(|i| *i != st.items) {
                             let was_empty = st.items.is_empty();
                             st.items = items;
                             ensure(st);
@@ -283,6 +299,8 @@ unsafe fn place(one: &One) {
 unsafe fn render(st: &mut State, idx: usize) {
     let Some(one) = st.strips.get(idx) else { return };
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
+    let (text_font, icon_font) = fonts(st, dpi);
+    let one = &st.strips[idx];
     let s = |v: i32| v * dpi / 96;
     let mut pr = RECT::default();
     let _ = GetWindowRect(one.parent, &mut pr);
@@ -290,11 +308,9 @@ unsafe fn render(st: &mut State, idx: usize) {
     if h <= 0 {
         return;
     }
-    let (glyph_px, text_px, gap, between, pad) = (s(16), s(12), s(4), s(14), s(6));
+    let (gap, between, pad) = (s(4), s(14), s(6));
 
     let dc = CreateCompatibleDC(None);
-    let text_font = CreateFontW(-text_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
-    let icon_font = CreateFontW(-glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
     let measure = |font: HFONT, t: &str| -> i32 {
         let old = SelectObject(dc, font.into());
         let w: Vec<u16> = t.encode_utf16().collect();
@@ -336,8 +352,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
     let Ok(dib) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-        let _ = DeleteObject(text_font.into());
-        let _ = DeleteObject(icon_font.into());
         let _ = DeleteDC(dc);
         return;
     };
@@ -441,8 +455,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     let _ = UpdateLayeredWindow(one.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
     SelectObject(dc, old_bmp);
     let _ = DeleteObject(dib.into());
-    let _ = DeleteObject(text_font.into());
-    let _ = DeleteObject(icon_font.into());
     let _ = DeleteDC(dc);
 }
 
