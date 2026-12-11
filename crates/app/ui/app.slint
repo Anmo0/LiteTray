@@ -562,6 +562,7 @@ export component SettingsWindow inherits Window {
     in property <string> fix-status;
     in property <[IntegrationRow]> integrations;
     in-out property <bool> check-updates;
+    in-out property <bool> beta-updates;
     in property <string> update-status;
     // The version of an available update, or empty.
     in property <string> update-version;
@@ -571,6 +572,7 @@ export component SettingsWindow inherits Window {
     callback add-from-current();
     callback integration-toggled(int, bool);
     callback check-updates-toggled(bool);
+    callback beta-updates-toggled(bool);
     callback check-now();
     callback install-update();
     callback setup-changed(int, SetupEdit);
@@ -696,6 +698,17 @@ export component SettingsWindow inherits Window {
                                     text: self.checked ? "On" : "Off";
                                     checked <=> root.check-updates;
                                     toggled => { root.check-updates-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{EBE8}";
+                                title: "Get test versions first";
+                                description: "Also takes releases marked as pre-release on GitHub, before everyone else.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.beta-updates;
+                                    toggled => { root.beta-updates-toggled(self.checked); }
                                 }
                             }
                             Divider { }

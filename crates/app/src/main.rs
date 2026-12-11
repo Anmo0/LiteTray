@@ -662,6 +662,7 @@ impl App {
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
         w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
         w.set_check_updates(self.settings.check_updates);
+        w.set_beta_updates(self.settings.beta_updates);
         w.set_update_status(self.update_status.as_str().into());
         w.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
@@ -1240,7 +1241,7 @@ impl App {
     fn maybe_check_updates(&mut self) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         if self.settings.check_updates && litetray_core::update::check_due(now, self.settings.last_update_check) {
-            let _ = self.updater_tx.send(updater::Cmd::Check);
+            let _ = self.updater_tx.send(updater::Cmd::Check { beta: self.settings.beta_updates });
         }
     }
 
@@ -1704,10 +1705,18 @@ fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.maybe_check_updates();
     }));
+    w.on_beta_updates_toggled(|on| with_app(move |a| {
+        a.settings.beta_updates = on;
+        save_settings(&a.settings);
+        // Switched on: look for a test version now rather than in up to 3 days.
+        if on && a.settings.check_updates {
+            let _ = a.updater_tx.send(updater::Cmd::Check { beta: true });
+        }
+    }));
     w.on_check_now(|| with_app(|a| {
         a.update_status = "Checking\u{2026}".into();
         a.update_settings_window();
-        let _ = a.updater_tx.send(updater::Cmd::Check);
+        let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
     }));
     w.on_install_update(|| with_app(|a| a.install_update()));
     let _ = w.as_weak();
@@ -1876,7 +1885,7 @@ fn main() {
     // Update check: a minute after start, then hourly (it only asks GitHub every 3 days).
     with_app(|a| {
         if a.update_now {
-            let _ = a.updater_tx.send(updater::Cmd::Check);
+            let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
         }
     });
     slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
