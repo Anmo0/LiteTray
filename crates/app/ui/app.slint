@@ -402,12 +402,152 @@ export struct BatteryPick { name: string, in-tray: bool }
 // An optional integration: found on this PC or not, and turned on or not.
 export struct IntegrationRow { name: string, detail: string, found: bool, enabled: bool }
 
+// ---------- Settings window: a sidebar of pages, each a column of setting cards ----------
+// Laid out like Windows 11 Settings: a row is a title and a one-line description on the left,
+// its control on the right; rows of one topic share a rounded card.
+
+global SettingsStyle {
+    out property <string> icons: "Segoe Fluent Icons";
+    out property <length> row-height: 64px;
+    out property <length> card-radius: 8px;
+    // Cards sit a shade off the window background, like Windows' own setting cards.
+    out property <brush> card: Palette.foreground.with-alpha(0.045);
+    out property <brush> card-border: Palette.foreground.with-alpha(0.08);
+    out property <brush> dim: Palette.foreground.with-alpha(0.62);
+}
+
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 38px;
+    border-radius: 5px;
+    background: selected ? Palette.foreground.with-alpha(0.08) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
+    animate background { duration: 120ms; }
+    // The accent pill on the selected page, as in Windows Settings.
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: root.selected ? 16px : 0px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+        animate height { duration: 150ms; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 14px;
+        Text { text: root.icon; font-family: SettingsStyle.icons; font-size: 16px; vertical-alignment: center; width: 18px; }
+        Text { text: root.text; font-size: 14px; vertical-alignment: center; font-weight: root.selected ? 600 : 400; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A titled group of rows.
+component Card inherits Rectangle {
+    background: SettingsStyle.card;
+    border-radius: SettingsStyle.card-radius;
+    border-width: 1px;
+    border-color: SettingsStyle.card-border;
+    VerticalLayout { @children }
+}
+
+// The line between two rows of a card.
+component Divider inherits Rectangle {
+    height: 1px;
+    background: SettingsStyle.card-border;
+}
+
+// One setting: icon, title and description on the left, the control (children) on the right.
+component Row inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    min-height: SettingsStyle.row-height;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 16px;
+        if root.icon != "": Text { text: root.icon; font-family: SettingsStyle.icons; font-size: 18px; vertical-alignment: center; width: 20px; color: Palette.foreground.with-alpha(0.85); }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 14px; wrap: word-wrap; }
+            if root.description != "": Text { text: root.description; font-size: 12px; color: SettingsStyle.dim; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// A heading above a group of cards.
+component GroupTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+// A small explanatory line under a card.
+component Note inherits Text {
+    font-size: 12px;
+    color: SettingsStyle.dim;
+    wrap: word-wrap;
+}
+
+// A result or list entry you click on: highlights under the pointer.
+component PickRow inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    min-height: 40px;
+    background: ta.has-hover ? Palette.foreground.with-alpha(0.06) : transparent;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text { text: "\u{E707}"; font-family: SettingsStyle.icons; font-size: 14px; vertical-alignment: center; color: SettingsStyle.dim; }
+        Text { text: root.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: "\u{E76C}"; font-family: SettingsStyle.icons; font-size: 12px; vertical-alignment: center; color: SettingsStyle.dim; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A small icon-only button (move up/down, delete).
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: ta.has-hover && root.enabled ? Palette.foreground.with-alpha(0.08) : transparent;
+    Text {
+        text: root.icon;
+        font-family: SettingsStyle.icons;
+        font-size: 14px;
+        color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.3);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component SettingsWindow inherits Window {
     title: "LiteTray Settings";
     icon: @image-url("../../../assets/litetray_64.png");
-    preferred-width: 640px;
-    preferred-height: 720px;
+    preferred-width: 940px;
+    preferred-height: 660px;
+    min-width: 780px;
+    min-height: 520px;
     background: Palette.background;
+    default-font-family: "Segoe UI Variable Text";
 
     in property <[string]> devices;
     in-out property <[SetupEdit]> setups;
@@ -425,6 +565,8 @@ export component SettingsWindow inherits Window {
     in property <string> update-status;
     // The version of an available update, or empty.
     in property <string> update-version;
+    // The page shown: 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Keyboard, 6 Integrations.
+    in-out property <int> page: 0;
 
     callback add-from-current();
     callback integration-toggled(int, bool);
@@ -456,192 +598,342 @@ export component SettingsWindow inherits Window {
     in-out property <int> prayer-lang;
     callback prayer-lang-changed(int);
 
-    ScrollView {
+    property <[{icon: string, text: string}]> pages: [
+        { icon: "\u{E713}", text: "General" },
+        { icon: "\u{E767}", text: "Sound" },
+        { icon: "\u{E706}", text: "Display" },
+        { icon: "\u{E83F}", text: "Batteries" },
+        { icon: "\u{E787}", text: "Prayer times" },
+        { icon: "\u{E765}", text: "Keyboard" },
+        { icon: "\u{E71B}", text: "Integrations" },
+    ];
+
+    HorizontalLayout {
+        // ---- Sidebar ----
         VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
-            Section { text: "SOUND SETUPS (the hotkey cycles through them in this order)"; }
-            for s[i] in root.setups: Rectangle {
-                border-width: 1px;
-                border-color: Palette.border;
-                // Card radius 8px (Windows 11 card). Inner controls sit 1px border + 10px
-                // padding = 11px in: past 8/2 = 4, so they never go below 4px, and easing
-                // toward their own 4px radius gives 4px (concentric rule, large-gap case).
-                border-radius: 8px;
-                VerticalLayout {
-                    padding: 10px;
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        LineEdit {
-                            text: s.name;
-                            edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
-                        }
-                        Button { text: "\u{25B2}"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
-                        Button { text: "\u{25BC}"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
-                        Button { text: "Delete"; clicked => { root.delete-setup(i); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Text { text: "Default output"; width: 130px; vertical-alignment: center; }
-                        ComboBox {
-                            model: root.devices;
-                            current-index: s.default-index;
-                            selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: s.comms-index, release: s.release }); }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Text { text: "Communications"; width: 130px; vertical-alignment: center; }
-                        ComboBox {
-                            model: root.devices;
-                            current-index: s.comms-index;
-                            selected => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
-                        }
-                    }
-                    CheckBox {
-                        text: "Pin Release: save and release App Pins so every app follows this setup";
-                        checked: s.release;
-                        toggled => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); }
-                    }
-                }
-            }
-            Button { text: "Add setup from current state"; clicked => { root.add-from-current(); } }
-
-            Section { text: "CYCLE HOTKEY (e.g. Ctrl+Alt+S, F13)"; }
+            width: 236px;
+            padding: 14px;
+            padding-top: 18px;
+            spacing: 4px;
             HorizontalLayout {
-                spacing: 6px;
-                hk := LineEdit { text: root.hotkey; }
-                Button { text: "Apply"; clicked => { root.apply-hotkey(hk.text); } }
-            }
-            if root.hotkey-status != "": Text { text: root.hotkey-status; color: #e8a33d; }
-
-            Section { text: "INTEGRATIONS (apps LiteTray can work with, found on this PC)"; }
-            for g[i] in root.integrations: HorizontalLayout {
+                padding-left: 10px;
+                padding-bottom: 18px;
                 spacing: 10px;
+                Image { source: @image-url("../../../assets/litetray_64.png"); width: 24px; height: 24px; }
+                Text { text: "LiteTray"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+            }
+            for p[i] in root.pages: NavItem {
+                icon: p.icon;
+                text: p.text;
+                selected: root.page == i;
+                clicked => { root.page = i; }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        // ---- The page ----
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-top: 18px;
+            Text {
+                text: root.pages[root.page].text;
+                font-size: 28px;
+                font-weight: 600;
+                height: 52px;
+                vertical-alignment: center;
+            }
+            ScrollView {
+                vertical-stretch: 1;
                 VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text { text: g.name; font-weight: 600; }
-                    Text { text: g.detail; font-size: 12px; color: Palette.foreground.with-alpha(0.65); wrap: word-wrap; }
+                    padding-top: 10px;
+                    padding-right: 28px;
+                    padding-bottom: 28px;
+                    spacing: 8px;
+                    alignment: start;
+
+                    // ===== General =====
+                    if root.page == 0: VerticalLayout {
+                        spacing: 8px;
+                        Card {
+                            Row {
+                                icon: "\u{E7E8}";
+                                title: "Start with Windows";
+                                description: "LiteTray starts as soon as you sign in.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.start-with-windows;
+                                    toggled => { root.start-with-windows-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E8A7}";
+                                title: "Tray icons";
+                                description: "Choose which icons Windows shows next to the clock.";
+                                Button { text: "Open Windows settings"; clicked => { root.open-tray-settings(); } }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E7F4}";
+                                title: "On-screen notices";
+                                description: "The screen that shows volume, brightness and sound setup notices.";
+                                ComboBox {
+                                    width: 220px;
+                                    model: root.monitor-names;
+                                    current-index <=> root.notice-monitor;
+                                    selected => { root.notice-monitor-changed(self.current-index); }
+                                }
+                            }
+                        }
+                        GroupTitle { text: "Updates"; }
+                        Card {
+                            Row {
+                                icon: "\u{E895}";
+                                title: "Check for updates automatically";
+                                description: "Looks at GitHub for a new version every 3 days.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.check-updates;
+                                    toggled => { root.check-updates-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E72C}";
+                                title: root.update-version != "" ? "Version " + root.update-version + " is available" : "LiteTray updates";
+                                description: root.update-status;
+                                Button { text: "Check now"; clicked => { root.check-now(); } }
+                                if root.update-version != "": Button { text: "Update now"; primary: true; clicked => { root.install-update(); } }
+                            }
+                        }
+                    }
+
+                    // ===== Sound =====
+                    if root.page == 1: VerticalLayout {
+                        spacing: 8px;
+                        Card {
+                            Row {
+                                icon: "\u{E765}";
+                                title: "Cycle hotkey";
+                                description: root.hotkey-status != "" ? root.hotkey-status : "Switches to the next sound setup, e.g. Ctrl+Alt+S or F13.";
+                                hk := LineEdit { width: 170px; text: root.hotkey; accepted => { root.apply-hotkey(self.text); } }
+                                Button { text: "Apply"; clicked => { root.apply-hotkey(hk.text); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-top: 12px;
+                            GroupTitle { text: "Sound setups"; vertical-alignment: center; horizontal-stretch: 1; }
+                            Button { text: "Add from current state"; clicked => { root.add-from-current(); } }
+                        }
+                        Note { text: "The hotkey goes through them in this order."; }
+                        if root.setups.length == 0: Card {
+                            Row { icon: "\u{E946}"; title: "No sound setups yet"; description: "Pick your outputs in Windows, then add them here as a setup."; }
+                        }
+                        for s[i] in root.setups: Card {
+                            Row {
+                                icon: "\u{E767}";
+                                title: "";
+                                LineEdit {
+                                    width: 260px;
+                                    text: s.name;
+                                    edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
+                                }
+                                IconButton { icon: "\u{E70E}"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
+                                IconButton { icon: "\u{E70D}"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
+                                IconButton { icon: "\u{E74D}"; clicked => { root.delete-setup(i); } }
+                            }
+                            Divider { }
+                            Row {
+                                title: "Default output";
+                                description: "Games, music and most apps.";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.devices;
+                                    current-index: s.default-index;
+                                    selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: s.comms-index, release: s.release }); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                title: "Communications output";
+                                description: "Discord, Teams and calls.";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.devices;
+                                    current-index: s.comms-index;
+                                    selected => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                title: "Pin Release";
+                                description: "Release apps pinned to one output, so every app follows this setup.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked: s.release;
+                                    toggled => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); }
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== Display =====
+                    if root.page == 2: VerticalLayout {
+                        spacing: 8px;
+                        Note { text: "The monitor's own brightness value at LiteTray's 0% and 100%, so the slider covers the range you like."; }
+                        if root.calibrations.length == 0: Card {
+                            Row { icon: "\u{E7F4}"; title: "No monitor answers brightness control"; description: "Monitors need DDC/CI turned on in their own menu."; }
+                        }
+                        if root.calibrations.length > 0: Card {
+                            for c[i] in root.calibrations: VerticalLayout {
+                                if i > 0: Divider { }
+                                Row {
+                                    icon: "\u{E7F4}";
+                                    title: c.name;
+                                    Text { text: "Min"; vertical-alignment: center; color: SettingsStyle.dim; }
+                                    SpinBox { width: 110px; minimum: 0; maximum: 100; value: c.min; edited(v) => { root.calibration-changed(i, v, c.max); } }
+                                    Text { text: "Max"; vertical-alignment: center; color: SettingsStyle.dim; }
+                                    SpinBox { width: 110px; minimum: 0; maximum: 100; value: c.max; edited(v) => { root.calibration-changed(i, c.min, v); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== Batteries =====
+                    if root.page == 3: VerticalLayout {
+                        spacing: 8px;
+                        Note { text: "Devices with a battery found on this PC. Turn one off to keep it off the taskbar."; }
+                        if root.batteries.length == 0: Card {
+                            Row {
+                                icon: "\u{E83F}";
+                                title: "No devices with a battery right now";
+                                description: "Connect a wireless mouse, keyboard or headset (Bluetooth, Logitech, Razer, SteelSeries, HyperX or Corsair).";
+                            }
+                        }
+                        if root.batteries.length > 0: Card {
+                            for b[i] in root.batteries: VerticalLayout {
+                                if i > 0: Divider { }
+                                Row {
+                                    icon: "\u{E83F}";
+                                    title: b.name;
+                                    description: "Show on the taskbar";
+                                    Switch {
+                                        text: self.checked ? "On" : "Off";
+                                        checked: b.in-tray;
+                                        toggled => { root.battery-toggled(i, self.checked); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ===== Prayer times =====
+                    if root.page == 4: VerticalLayout {
+                        spacing: 8px;
+                        Card {
+                            Row {
+                                icon: "\u{E787}";
+                                title: "Show the next prayer on the taskbar";
+                                description: "Umm al-Qura method, computed on this PC.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.prayer;
+                                    toggled => { root.prayer-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E707}";
+                                title: "City";
+                                description: "123 Saudi cities and towns.";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.prayer-cities;
+                                    current-index <=> root.prayer-city;
+                                    selected => { root.prayer-city-changed(self.current-index); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{F2B7}";
+                                title: "Language";
+                                description: "Of the prayer card and the taskbar readout.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["العربية", "English"];
+                                    current-index <=> root.prayer-lang;
+                                    selected => { root.prayer-lang-changed(self.current-index); }
+                                }
+                            }
+                        }
+                        GroupTitle { text: "A city anywhere in the world"; }
+                        Card {
+                            Row {
+                                icon: "\u{E721}";
+                                title: "Search";
+                                description: root.city-search-status != "" ? root.city-search-status : "Sends only the name you type to open-meteo.com. Found cities use this PC's time zone.";
+                                q := LineEdit {
+                                    width: 240px;
+                                    placeholder-text: "Cairo, القاهرة, Istanbul…";
+                                    text <=> root.city-query;
+                                    accepted => { root.city-search(self.text); }
+                                }
+                                Button { text: "Search"; primary: true; clicked => { root.city-search(root.city-query); } }
+                            }
+                            for r[i] in root.city-results: VerticalLayout {
+                                Divider { }
+                                PickRow { text: r; clicked => { root.city-pick(i); } }
+                            }
+                        }
+                    }
+
+                    // ===== Keyboard =====
+                    if root.page == 5: VerticalLayout {
+                        spacing: 8px;
+                        Card {
+                            Row {
+                                icon: "\u{E765}";
+                                title: "Fix text typed in the wrong layout";
+                                description: "Select the text and press the hotkey: Arabic ↔ English, then the layout switches.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.layout-fix;
+                                    toggled => { root.layout-fix-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E92E}";
+                                title: "Hotkeys";
+                                description: root.fix-status;
+                            }
+                        }
+                    }
+
+                    // ===== Integrations =====
+                    if root.page == 6: VerticalLayout {
+                        spacing: 8px;
+                        Note { text: "Apps LiteTray can work with. Only those installed on this PC can be turned on."; }
+                        Card {
+                            for g[i] in root.integrations: VerticalLayout {
+                                if i > 0: Divider { }
+                                Row {
+                                    icon: "\u{E71B}";
+                                    title: g.name;
+                                    description: g.detail;
+                                    if !g.found: Text { text: "Not installed"; vertical-alignment: center; color: SettingsStyle.dim; font-size: 12px; }
+                                    Switch {
+                                        text: g.found ? (self.checked ? "On" : "Off") : "";
+                                        enabled: g.found;
+                                        checked: g.enabled && g.found;
+                                        toggled => { root.integration-toggled(i, self.checked); }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                Switch {
-                    width: 150px;
-                    text: g.found ? (g.enabled ? "On" : "Off") : "Not installed";
-                    enabled: g.found;
-                    checked: g.enabled && g.found;
-                    toggled => { root.integration-toggled(i, self.checked); }
-                }
             }
-
-            Section { text: "BRIGHTNESS CALIBRATION (monitor value at 0% and 100%)"; }
-            for c[i] in root.calibrations: HorizontalLayout {
-                spacing: 8px;
-                Text { text: c.name; width: 160px; vertical-alignment: center; }
-                Text { text: "Min"; vertical-alignment: center; }
-                SpinBox { minimum: 0; maximum: 100; value: c.min; edited(v) => { root.calibration-changed(i, v, c.max); } }
-                Text { text: "Max"; vertical-alignment: center; }
-                SpinBox { minimum: 0; maximum: 100; value: c.max; edited(v) => { root.calibration-changed(i, c.min, v); } }
-            }
-
-            Section { text: "ON-SCREEN NOTICES"; }
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: "Show on"; width: 130px; vertical-alignment: center; }
-                ComboBox {
-                    model: root.monitor-names;
-                    current-index <=> root.notice-monitor;
-                    selected => { root.notice-monitor-changed(self.current-index); }
-                }
-            }
-
-            if root.batteries.length > 0: Section { text: "BATTERIES ON THE TASKBAR"; }
-            for b[i] in root.batteries: CheckBox {
-                text: b.name;
-                checked: b.in-tray;
-                toggled => { root.battery-toggled(i, self.checked); }
-            }
-
-            Section { text: "PRAYER TIMES (Umm al-Qura)"; }
-            CheckBox {
-                text: "Show the next prayer on the taskbar";
-                checked <=> root.prayer;
-                toggled => { root.prayer-toggled(self.checked); }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: "City"; width: 130px; vertical-alignment: center; }
-                ComboBox {
-                    model: root.prayer-cities;
-                    current-index <=> root.prayer-city;
-                    selected => { root.prayer-city-changed(self.current-index); }
-                }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: "Other city"; width: 130px; vertical-alignment: center; }
-                LineEdit {
-                    placeholder-text: "Any city in the world (Cairo, القاهرة)";
-                    text <=> root.city-query;
-                    accepted => { root.city-search(self.text); }
-                }
-                Button { text: "Search"; clicked => { root.city-search(root.city-query); } }
-            }
-            if root.city-search-status != "": Text {
-                text: root.city-search-status;
-                font-size: 12px;
-                color: Palette.foreground.with-alpha(0.7);
-                wrap: word-wrap;
-            }
-            for r[i] in root.city-results: Button {
-                text: r;
-                clicked => { root.city-pick(i); }
-            }
-            if root.city-results.length == 0 && root.city-search-status == "": Text {
-                text: "Searching sends only the typed name to open-meteo.com. Cities found this way use this PC's time zone.";
-                font-size: 12px;
-                color: Palette.foreground.with-alpha(0.6);
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                Text { text: "Language"; width: 130px; vertical-alignment: center; }
-                ComboBox {
-                    model: ["العربية", "English"];
-                    current-index <=> root.prayer-lang;
-                    selected => { root.prayer-lang-changed(self.current-index); }
-                }
-            }
-
-            Section { text: "WRONG KEYBOARD LAYOUT FIX"; }
-            CheckBox {
-                text: "Fix text typed with the wrong layout (Arabic ↔ English)";
-                checked <=> root.layout-fix;
-                toggled => { root.layout-fix-toggled(self.checked); }
-            }
-            Text { text: root.fix-status; font-size: 12px; color: Palette.foreground.with-alpha(0.7); wrap: word-wrap; }
-
-            Section { text: "GENERAL"; }
-            CheckBox {
-                text: "Start with Windows";
-                checked <=> root.start-with-windows;
-                toggled => { root.start-with-windows-toggled(self.checked); }
-            }
-            Button { text: "Choose which tray icons Windows shows\u{2026}"; clicked => { root.open-tray-settings(); } }
-
-            Section { text: "UPDATES"; }
-            CheckBox {
-                text: "Check GitHub for a new version every 3 days";
-                checked <=> root.check-updates;
-                toggled => { root.check-updates-toggled(self.checked); }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Button { text: "Check now"; clicked => { root.check-now(); } }
-                if root.update-version != "": Button { text: "Update to " + root.update-version; primary: true; clicked => { root.install-update(); } }
-            }
-            if root.update-status != "": Text { text: root.update-status; font-size: 12px; color: Palette.foreground.with-alpha(0.7); wrap: word-wrap; }
         }
     }
 }
