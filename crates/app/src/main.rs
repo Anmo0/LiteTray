@@ -84,6 +84,8 @@ struct App {
     /// A full-screen app is in front, so the layout fix hotkeys are released.
     fix_suspended: bool,
     fix_status: String,
+    /// The "shortcut taken" notice was shown this session (once is enough).
+    fix_taken_told: bool,
     batteries: Vec<batteries::Status>,
     battery_tx: Sender<batteries::Cmd>,
     /// Battery Icons in the tray, by device key.
@@ -256,6 +258,12 @@ impl App {
         }
         if !taken.is_empty() {
             self.fix_status = format!("In use by another app (radd?): {}", taken.join(", "));
+            paths::log(&format!("layout fix: {}", self.fix_status));
+            // Otherwise the shortcut just does nothing and the owner can't tell why.
+            if !self.fix_taken_told && self.osd.is_some() {
+                self.fix_taken_told = true;
+                self.notice(&format!("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", taken.join(", ")));
+            }
         }
     }
 
@@ -264,6 +272,9 @@ impl App {
         if full != self.fix_suspended {
             self.fix_suspended = full;
             paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
+            self.register_fix_hotkeys();
+        } else if !self.fix_status.is_empty() && !full {
+            // A shortcut was taken (radd running): claim it once the other app lets go.
             self.register_fix_hotkeys();
         }
     }
@@ -1617,6 +1628,16 @@ fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.refresh_battery_icons();
     }));
+    // Reads every HID device (a second or so), so off the UI thread; opens the file when done.
+    w.on_save_device_list(|| {
+        std::thread::spawn(|| {
+            let path = paths::dir().join("devices.txt");
+            if paths::write_atomic(&path, &batteries::device_report()).is_ok() {
+                let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
+                open_uri(PCWSTR(p.as_ptr()));
+            }
+        });
+    });
     w.on_layout_fix_toggled(|on| with_app(move |a| {
         a.settings.layout_fix = on;
         save_settings(&a.settings);
@@ -1751,6 +1772,16 @@ fn main() {
         status: String::new(),
         hotkey_status: String::new(),
         fix_tx: layout_fix::spawn(|o| {
+            // Say why nothing happened, or the shortcut just looks broken.
+            let why = match o {
+                layout_fix::Outcome::Skipped("nothing selected") => Some("Layout fix: select the text first, then press the shortcut."),
+                layout_fix::Outcome::Skipped("admin window") => Some("Layout fix can't type into an app run as administrator."),
+                layout_fix::Outcome::Skipped("clipboard busy") => Some("Layout fix: the clipboard is busy, try again."),
+                _ => None,
+            };
+            if let Some(t) = why {
+                post(move |a| a.notice(t));
+            }
             paths::log(&match o {
                 layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
                 layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
@@ -1759,6 +1790,7 @@ fn main() {
         }),
         fix_suspended: false,
         fix_status: String::new(),
+        fix_taken_told: false,
         batteries: Vec::new(),
         battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
@@ -1887,6 +1919,7 @@ fn device_glyph(kind: batteries::Kind) -> char {
         batteries::Kind::Mouse => '\u{E962}',    // Mouse
         batteries::Kind::Headset => '\u{E7F6}',  // Headphone
         batteries::Kind::Keyboard => '\u{E765}', // Keyboard
+        batteries::Kind::Controller => '\u{E7FC}', // Game
         batteries::Kind::Other => '\u{E702}',    // Bluetooth
     }
 }

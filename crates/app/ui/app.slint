@@ -581,6 +581,7 @@ export component SettingsWindow inherits Window {
     callback notice-monitor-changed(int);
     callback start-with-windows-toggled(bool);
     callback battery-toggled(int, bool);
+    callback save-device-list();
     callback open-tray-settings();
     callback layout-fix-toggled(bool);
     in-out property <bool> prayer;
@@ -823,6 +824,14 @@ export component SettingsWindow inherits Window {
                                         toggled => { root.battery-toggled(i, self.checked); }
                                     }
                                 }
+                            }
+                        }
+                        Card {
+                            Row {
+                                icon: "\u{E9CE}";
+                                title: "A device is missing?";
+                                description: "Saves a list of the receivers and devices on this PC. Send it to the developer so its battery can be added.";
+                                Button { text: "Save device list"; clicked => { root.save-device-list(); } }
                             }
                         }
                     }

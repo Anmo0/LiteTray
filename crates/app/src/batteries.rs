@@ -23,6 +23,7 @@ pub enum Kind {
     Mouse,
     Headset,
     Keyboard,
+    Controller,
     Other,
 }
 
@@ -31,7 +32,9 @@ impl Kind {
     pub fn guess(name: &str) -> Kind {
         let n = name.to_lowercase();
         let has = |w: &[&str]| w.iter().any(|x| n.contains(x));
-        if has(&["mouse", "mx master", "mx anywhere", "trackball", "deathadder", "viper", "basilisk", "naga", "orochi", "cobra", "mamba", "lancehead", "atheris", "pro click", "superlight", "g502", "g703", "g903", "g305", "g304"]) {
+        if has(&["controller", "gamepad", "xbox", "dualsense", "dualshock", "joy-con"]) {
+            Kind::Controller
+        } else if has(&["mouse", "mx master", "mx anywhere", "trackball", "deathadder", "viper", "basilisk", "naga", "orochi", "cobra", "mamba", "lancehead", "atheris", "pro click", "superlight", "g502", "g703", "g903", "g305", "g304"]) {
             Kind::Mouse
         } else if has(&["keyboard", "keys", "blackwidow", "huntsman", "ornata", "deathstalker", "cynosa", "g915", "g715", "g613"]) {
             Kind::Keyboard
@@ -48,6 +51,7 @@ impl Kind {
             Kind::Mouse => "mouse",
             Kind::Headset => "headset",
             Kind::Keyboard => "keyboard",
+            Kind::Controller => "controller",
             Kind::Other => "device",
         }
     }
@@ -240,6 +244,7 @@ pub fn read_all() -> Vec<Status> {
     out.extend(read_razer(&all));
     out.extend(crate::logitech::read(&all));
     out.extend(read_headsets(&all));
+    out.extend(read_xinput());
     for d in crate::bluetooth::read() {
         let kind = Kind::guess(&d.name);
         out.push(Status { key: format!("bt:{}", d.id), name: d.name, kind, level: Level::Battery(Reading { percent: d.percent, charging: false }) });
@@ -256,6 +261,56 @@ pub fn read_all() -> Vec<Status> {
         first
     });
     out
+}
+
+/// Xbox controllers (on the Xbox Wireless Adapter, a cable or Bluetooth) through XInput,
+/// which gives the battery in four steps only: empty, low, medium, full.
+fn read_xinput() -> Vec<Status> {
+    use windows::Win32::UI::Input::XboxController::*;
+    let mut out = Vec::new();
+    for i in 0..4u32 {
+        let mut b = XINPUT_BATTERY_INFORMATION::default();
+        if unsafe { XInputGetBatteryInformation(i, BATTERY_DEVTYPE_GAMEPAD, &mut b) } != 0 {
+            continue;
+        }
+        // Not connected, or on its cable (no battery level to show).
+        if b.BatteryType == BATTERY_TYPE_DISCONNECTED || b.BatteryType == BATTERY_TYPE_WIRED {
+            continue;
+        }
+        let percent = match b.BatteryLevel {
+            BATTERY_LEVEL_EMPTY => 5,
+            BATTERY_LEVEL_LOW => 30,
+            BATTERY_LEVEL_MEDIUM => 65,
+            _ => 100,
+        };
+        let name = if i == 0 { "Xbox Controller".to_string() } else { format!("Xbox Controller {}", i + 1) };
+        out.push(Status { key: format!("xinput:{i}"), name, kind: Kind::Controller, level: Level::Battery(Reading { percent, charging: false }) });
+    }
+    out
+}
+
+/// Every HID device on this PC (receivers and dongles included), one line each, for a
+/// "my device isn't found" report: the ids say which protocol it would need.
+pub fn device_report() -> String {
+    let mut seen: Vec<(u16, u16)> = Vec::new();
+    let mut lines = Vec::new();
+    for i in hid::list() {
+        if seen.contains(&(i.vid, i.pid)) {
+            continue;
+        }
+        seen.push((i.vid, i.pid));
+        let name = hid::product(&i.path).unwrap_or_default();
+        let via = if hid::is_bluetooth(&i.path) { "Bluetooth" } else { "USB" };
+        lines.push(format!("{:04X}:{:04X}  {via:<9}  {name}", i.vid, i.pid));
+    }
+    lines.sort();
+    let found: Vec<String> = read_all().iter().map(|s| format!("{} = {:?}", s.name, s.level)).collect();
+    format!(
+        "LiteTray {} device list\r\n\r\nRead now:\r\n{}\r\n\r\nAll HID devices (vendor:product, connection, name):\r\n{}\r\n",
+        env!("CARGO_PKG_VERSION"),
+        if found.is_empty() { "(none)".to_string() } else { found.join("\r\n") },
+        lines.join("\r\n")
+    )
 }
 
 fn read_built_in(all: &[Info]) -> Vec<Status> {
@@ -322,6 +377,6 @@ mod tests {
         assert_eq!(Kind::guess("WH-1000XM5"), Kind::Headset);
         assert_eq!(Kind::guess("MX-EP115"), Kind::Headset);
         assert_eq!(Kind::guess("MX Keys Mini"), Kind::Keyboard);
-        assert_eq!(Kind::guess("Xbox Wireless Controller"), Kind::Other);
+        assert_eq!(Kind::guess("Xbox Wireless Controller"), Kind::Controller);
     }
 }
