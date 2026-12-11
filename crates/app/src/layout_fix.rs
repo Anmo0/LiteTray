@@ -17,8 +17,19 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub const HKL_EN: isize = 0x0409_0409;
-pub const HKL_AR: isize = 0x0401_0401;
+/// The two layouts the fix converts between, as this PC has them: its Arabic layout (101,
+/// 102, 102 AZERTY, any Arabic locale) and its Latin one (US, UK, …). Like radd, it uses
+/// what Windows has installed; US English and Arabic (101) only when one is missing.
+fn pick_layouts() -> Option<(HKL, HKL)> {
+    let mut list = [HKL::default(); 32];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut list)) } as usize;
+    let list = &list[..n.min(32)];
+    let lang = |h: &HKL| (h.0 as usize & 0x3FF) as u16;
+    let ar = list.iter().find(|h| lang(h) == 0x01).copied();
+    // English first, else any layout that isn't Arabic (French, German, …).
+    let en = list.iter().find(|h| lang(h) == 0x09).or_else(|| list.iter().find(|h| lang(h) != 0x01)).copied();
+    Some((en.or_else(|| load_layout(w!("00000409")))?, ar.or_else(|| load_layout(w!("00000401")))?))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -336,10 +347,38 @@ pub enum Outcome {
     Skipped(&'static str),
 }
 
+fn window_pid(h: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid
+}
+
+/// Windows drops keys a normal app sends to an app run as administrator, so the copy and
+/// paste would silently do nothing there.
+fn runs_as_admin(pid: u32) -> bool {
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut tok = HANDLE::default();
+        let mut out = TOKEN_ELEVATION::default();
+        let mut len = 0u32;
+        let ok = OpenProcessToken(p, TOKEN_QUERY, &mut tok).is_ok()
+            && GetTokenInformation(tok, TokenElevation, Some(&mut out as *mut _ as *mut _), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut len).is_ok();
+        if !tok.is_invalid() {
+            let _ = CloseHandle(tok);
+        }
+        let _ = CloseHandle(p);
+        ok && out.TokenIsElevated != 0
+    }
+}
+
 struct Worker {
     owner: HWND,
     en: KeyMap,
     ar: KeyMap,
+    en_hkl: isize,
+    ar_hkl: isize,
     last: Option<Last>,
 }
 
@@ -351,6 +390,9 @@ impl Worker {
         let fg = unsafe { GetForegroundWindow() };
         if fg.is_invalid() || is_terminal(fg) {
             return Outcome::Skipped("terminal");
+        }
+        if runs_as_admin(window_pid(fg)) && !runs_as_admin(std::process::id()) {
+            return Outcome::Skipped("admin window");
         }
         let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
         // Only selected text is converted (the owner selects first, then presses the shortcut).
@@ -370,8 +412,8 @@ impl Worker {
             },
         };
         let (from, to, hkl, back) = match dir {
-            Direction::ToArabic => (&self.en, &self.ar, HKL_AR, HKL_EN),
-            Direction::ToEnglish => (&self.ar, &self.en, HKL_EN, HKL_AR),
+            Direction::ToArabic => (&self.en, &self.ar, self.ar_hkl, self.en_hkl),
+            Direction::ToEnglish => (&self.ar, &self.en, self.en_hkl, self.ar_hkl),
         };
         let out = convert(&text, from, to);
         if out == text {
@@ -441,11 +483,7 @@ pub fn spawn(done: impl Fn(Outcome) + Send + 'static) -> FixSender {
                 CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayClipboard"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
             }
             .unwrap_or_default();
-            let maps = match (load_layout(w!("00000409")), load_layout(w!("00000401"))) {
-                (Some(en), Some(ar)) => Some((keymap(en), keymap(ar))),
-                _ => None,
-            };
-            let mut wk = maps.map(|(en, ar)| Worker { owner, en, ar, last: None });
+            let mut wk = pick_layouts().map(|(en, ar)| Worker { owner, en: keymap(en), ar: keymap(ar), en_hkl: en.0 as isize, ar_hkl: ar.0 as isize, last: None });
             loop {
                 while let Ok(cmd) = rx.try_recv() {
                     if let Some(wk) = wk.as_mut() {
@@ -496,5 +534,6 @@ pub fn foreground_is_fullscreen() -> bool {
 
 /// Exposed for tests and probes: the key maps Windows reports for English and Arabic.
 pub fn installed_maps() -> Option<(KeyMap, KeyMap)> {
-    Some((keymap(load_layout(w!("00000409"))?), keymap(load_layout(w!("00000401"))?)))
+    let (en, ar) = pick_layouts()?;
+    Some((keymap(en), keymap(ar)))
 }

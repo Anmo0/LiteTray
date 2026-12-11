@@ -88,18 +88,21 @@ pub fn process_name(pid: u32) -> Option<String> {
     }
 }
 
-/// True when the process has Discord's voice engine loaded (its call process). Cached per pid:
-/// a process never unloads it, and the module list is only read once.
-fn has_voice_engine(pid: u32) -> bool {
+/// Which part of Discord a process is. Some(true): the call process of Discord 1.x (it loads
+/// the voice engine); Some(false): its app process (sounds). None: Discord 2.0, which plays
+/// the call and its sounds from one process through one audio session, so they can't be
+/// told apart and get one row. Cached per pid: the module list is only read once.
+fn discord_part(pid: u32) -> Option<bool> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     use windows::Win32::System::Diagnostics::ToolHelp::*;
-    static SEEN: OnceLock<Mutex<HashMap<u32, bool>>> = OnceLock::new();
+    static SEEN: OnceLock<Mutex<HashMap<u32, Option<bool>>>> = OnceLock::new();
     let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(&v) = seen.lock().unwrap().get(&pid) {
         return v;
     }
     let mut found = false;
+    let mut single = false;
     let mut readable = false;
     unsafe {
         if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid) {
@@ -112,6 +115,9 @@ fn has_voice_engine(pid: u32) -> bool {
                     found = true;
                     break;
                 }
+                if n.eq_ignore_ascii_case("discord_media_core.dll") {
+                    single = true;
+                }
                 ok = Module32NextW(snap, &mut me).is_ok();
             }
             let _ = CloseHandle(snap);
@@ -119,10 +125,11 @@ fn has_voice_engine(pid: u32) -> bool {
     }
     // The voice engine loads when Discord starts its voice process; only cache a "yes" or a
     // readable "no" so a process caught mid-start is looked at again.
+    let part = if single && !found { None } else { Some(found) };
     if readable {
-        seen.lock().unwrap().insert(pid, found);
+        seen.lock().unwrap().insert(pid, part);
     }
-    found
+    part
 }
 
 pub struct Audio {
@@ -231,7 +238,14 @@ impl Audio {
                         else {
                             continue;
                         };
-                        mixer::app_name(&n, n.to_ascii_lowercase().starts_with("discord") && has_voice_engine(pid))
+                        if !n.to_ascii_lowercase().starts_with("discord") {
+                            n
+                        } else {
+                            match discord_part(pid) {
+                                Some(call) => mixer::app_name(&n, call),
+                                None => n,
+                            }
+                        }
                     };
                     let raw = RawSession {
                         pid,

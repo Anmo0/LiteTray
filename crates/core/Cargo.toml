@@ -1,6 +1,6 @@
 [package]
 name = "litetray-core"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "Pure logic behind LiteTray (no Windows APIs), tested on its own."
 
