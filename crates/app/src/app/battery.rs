@@ -5,6 +5,8 @@ use crate::*;
 impl App {
     pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
         paths::log(&format!("on_batteries {v:?}"));
+        // Before the last levels are held below: the switch goes by what answered this round.
+        self.headset_step(&v);
         // The odd read fails: hold the last good level for 3 minutes (a failed read makes the
         // battery thread read again in 15 s, so a good one comes well within that).
         for s in v.iter_mut() {
@@ -58,6 +60,45 @@ impl App {
         self.refresh_battery_icons();
         self.update_flyout();
         self.update_settings_window();
+    }
+
+    /// The headset switch: one battery round for the watched device, and the setup it calls for.
+    fn headset_step(&mut self, v: &[batteries::Status]) {
+        use litetray_core::headset_switch::Switch;
+        if !self.settings.headset_switch || self.settings.headset_key.is_empty() {
+            return;
+        }
+        let seen = v.iter().any(|s| s.key == self.settings.headset_key && s.is_on());
+        let Some(sw) = self.headset_watch.step(seen) else { return };
+        let name = match sw {
+            Switch::On => self.settings.headset_on.clone(),
+            Switch::Off => self.settings.headset_off.clone(),
+        };
+        paths::log(&format!("headset switch {sw:?} -> {name}"));
+        let Some(i) = self.settings.setups.iter().position(|s| s.name == name) else { return };
+        let cur = self.current.or_else(|| matching_setup(&self.settings.setups, &self.state()));
+        if cur != Some(i) {
+            self.apply(i, true);
+        }
+    }
+
+    /// Tells the battery thread which device the headset switch watches (after a settings change
+    /// and at start), and forgets its state so the next round only learns.
+    pub(crate) fn watch_headset(&mut self) {
+        self.headset_watch.reset();
+        let key = (self.settings.headset_switch && !self.settings.headset_key.is_empty()).then(|| self.settings.headset_key.clone());
+        let _ = self.battery_tx.send(batteries::Cmd::Watch(key));
+    }
+
+    /// Devices the headset switch can watch: (key, name, kind). Those here now, then the picked
+    /// one if it's off right now.
+    pub(crate) fn headset_choices(&self) -> Vec<(String, String, batteries::Kind)> {
+        let mut out: Vec<(String, String, batteries::Kind)> = self.present_batteries().iter().map(|s| (s.key.clone(), s.name.clone(), s.kind)).collect();
+        let k = &self.settings.headset_key;
+        if !k.is_empty() && !out.iter().any(|c| c.0 == *k) {
+            out.push((k.clone(), format!("{} (off now)", self.settings.headset_name), batteries::Kind::Headset));
+        }
+        out
     }
 
     /// The devices this PC has, as listed in Settings (and by index in its toggle callback):

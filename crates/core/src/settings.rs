@@ -67,6 +67,14 @@ pub struct Settings {
     /// A hotkey mutes and unmutes the microphone.
     pub mic_mute: bool,
     pub mic_hotkey: String,
+    /// Switch the sound when a headset turns on and off (`headset_switch` module).
+    pub headset_switch: bool,
+    /// The watched battery device: its key and the name it had when picked.
+    pub headset_key: String,
+    pub headset_name: String,
+    /// Sound Setups (by name) for when it turns on and when it turns off.
+    pub headset_on: String,
+    pub headset_off: String,
 }
 
 impl Default for Settings {
@@ -99,6 +107,11 @@ impl Default for Settings {
             obs: Vec::new(),
             mic_mute: false,
             mic_hotkey: "Ctrl+Alt+M".into(),
+            headset_switch: false,
+            headset_key: String::new(),
+            headset_name: String::new(),
+            headset_on: String::new(),
+            headset_off: String::new(),
         }
     }
 }
@@ -139,6 +152,10 @@ impl Settings {
             o += &format!("{k} = {v}\n");
         }
         o += &format!("mic_mute = {}\nmic_hotkey = {}\n", self.mic_mute, self.mic_hotkey);
+        o += &format!(
+            "headset_switch = {}\nheadset_key = {}\nheadset_name = {}\nheadset_on = {}\nheadset_off = {}\n",
+            self.headset_switch, self.headset_key, self.headset_name, self.headset_on, self.headset_off
+        );
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
@@ -241,6 +258,11 @@ impl Settings {
                     "beta_updates" => s.beta_updates = v == "true",
                     "mic_mute" => s.mic_mute = v == "true",
                     "mic_hotkey" if !v.is_empty() => s.mic_hotkey = v,
+                    "headset_switch" => s.headset_switch = v == "true",
+                    "headset_key" => s.headset_key = v,
+                    "headset_name" => s.headset_name = v,
+                    "headset_on" => s.headset_on = v,
+                    "headset_off" => s.headset_off = v,
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -392,6 +414,11 @@ mod tests {
             ],
             mic_mute: true,
             mic_hotkey: "F15".into(),
+            headset_switch: true,
+            headset_key: "nova7".into(),
+            headset_name: "Arctis Nova 7".into(),
+            headset_on: "Arctis Nova 7".into(),
+            headset_off: "Monitor speakers".into(),
         }
     }
 

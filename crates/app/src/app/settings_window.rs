@@ -61,6 +61,29 @@ impl App {
             .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.iter().any(|h| *h == s.key) })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
+        let choices = self.headset_choices();
+        let names: Vec<SharedString> = self.settings.setups.iter().map(|s| SharedString::from(s.name.as_str())).collect();
+        let setup_idx = |n: &str| self.settings.setups.iter().position(|s| s.name == n).map(|i| i as i32).unwrap_or(-1);
+        w.set_headset_switch(self.settings.headset_switch);
+        w.set_headset_devices(ModelRc::new(VecModel::from(choices.iter().map(|c| SharedString::from(c.1.as_str())).collect::<Vec<_>>())));
+        w.set_headset_device(choices.iter().position(|c| c.0 == self.settings.headset_key).map(|i| i as i32).unwrap_or(-1));
+        w.set_setup_names(ModelRc::new(VecModel::from(names)));
+        w.set_headset_on_setup(setup_idx(&self.settings.headset_on));
+        w.set_headset_off_setup(setup_idx(&self.settings.headset_off));
+        w.set_headset_status(
+            if !self.settings.headset_switch {
+                ""
+            } else if self.settings.setups.len() < 2 {
+                "Add a sound setup for the headset and one for the speakers below first."
+            } else if self.settings.headset_key.is_empty() {
+                "Turn the headset on, then pick it here."
+            } else if setup_idx(&self.settings.headset_on) < 0 || setup_idx(&self.settings.headset_off) < 0 {
+                "Pick a setup for when it turns on and one for when it turns off."
+            } else {
+                ""
+            }
+            .into(),
+        );
         let ai_line: Vec<String> = [self.ai_prompt_status.clone(), batteries::custom_summary()].into_iter().filter(|s| !s.is_empty()).collect();
         w.set_ai_prompt_status(ai_line.join(" ").into());
         w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));

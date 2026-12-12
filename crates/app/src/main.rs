@@ -148,6 +148,8 @@ struct App {
     prayer_timer: slint::Timer,
     /// The default microphones are muted (shown on the tray icon).
     mic_muted: bool,
+    /// The headset the sound switch watches (on/off between battery rounds).
+    headset_watch: litetray_core::headset_switch::Watch,
     /// Why the mic hotkey isn't working (taken by another app); empty when it is.
     mic_status: String,
     /// The Batteries page's line under "Let your AI add a device" after a copy.
@@ -338,6 +340,7 @@ fn main() {
         low_armed: Vec::new(),
         battery_last: Vec::new(),
         mic_muted: false,
+        headset_watch: Default::default(),
         mic_status: String::new(),
         ai_prompt_status: String::new(),
     };
@@ -349,6 +352,7 @@ fn main() {
         paths::log("start: hotkeys");
         a.register_hotkeys();
         a.read_mic();
+        a.watch_headset();
         paths::log("start: monitors");
         a.load_monitors();
         paths::log("start: audio refresh");

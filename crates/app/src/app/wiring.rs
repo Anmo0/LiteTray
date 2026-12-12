@@ -109,6 +109,39 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         a.read_mic();
         a.update_settings_window();
     }));
+    // The headset switch: on/off, the device, and the setups for on and off (indexes; -1 = none).
+    w.on_headset_switch_changed(|on, dev, on_i, off_i| with_app(move |a| {
+        let choices = a.headset_choices();
+        let old_key = a.settings.headset_key.clone();
+        a.settings.headset_switch = on;
+        let pick = usize::try_from(dev)
+            .ok()
+            .and_then(|i| choices.get(i))
+            .or_else(|| if old_key.is_empty() { choices.iter().find(|c| c.2 == batteries::Kind::Headset).or(choices.first()) } else { None });
+        if let Some((k, n, _)) = pick {
+            a.settings.headset_key = k.clone();
+            a.settings.headset_name = n.trim_end_matches(" (off now)").to_string();
+        }
+        let names: Vec<String> = a.settings.setups.iter().map(|s| s.name.clone()).collect();
+        let new_device = a.settings.headset_key != old_key;
+        if new_device || (a.settings.headset_on.is_empty() && a.settings.headset_off.is_empty()) {
+            // A new headset: guess its setup from the outputs' names.
+            let outs: Vec<&str> = a.settings.setups.iter().map(|s| s.default_output.name.as_str()).collect();
+            let (g_on, g_off) = litetray_core::headset_switch::guess_setups(&a.settings.headset_name, &outs);
+            a.settings.headset_on = g_on.map(|i| names[i].clone()).unwrap_or_default();
+            a.settings.headset_off = g_off.map(|i| names[i].clone()).unwrap_or_default();
+        } else {
+            if let Some(n) = usize::try_from(on_i).ok().and_then(|i| names.get(i)) {
+                a.settings.headset_on = n.clone();
+            }
+            if let Some(n) = usize::try_from(off_i).ok().and_then(|i| names.get(i)) {
+                a.settings.headset_off = n.clone();
+            }
+        }
+        save_settings(&a.settings);
+        a.watch_headset();
+        a.update_settings_window();
+    }));
     w.on_apply_mic_hotkey(|t| with_app(move |a| {
         let t = t.trim().to_string();
         if !t.is_empty() {

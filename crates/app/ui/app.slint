@@ -558,6 +558,14 @@ export component SettingsWindow inherits Window {
     in property <string> mic-status;
     callback mic-mute-toggled(bool);
     callback apply-mic-hotkey(string);
+    in-out property <bool> headset-switch;
+    in property <[string]> headset-devices;
+    in-out property <int> headset-device;
+    in property <[string]> setup-names;
+    in-out property <int> headset-on-setup;
+    in-out property <int> headset-off-setup;
+    in property <string> headset-status;
+    callback headset-switch-changed(bool, int, int, int);
     in-out property <[CalibrationEdit]> calibrations;
     in property <[string]> monitor-names;
     in-out property <int> notice-monitor;
@@ -769,6 +777,49 @@ export component SettingsWindow inherits Window {
                                 description: "Mutes and unmutes the default microphones, the one Discord uses included.";
                                 mk := LineEdit { width: 170px; text: root.mic-hotkey; accepted => { root.apply-mic-hotkey(self.text); } }
                                 Button { text: "Apply"; clicked => { root.apply-mic-hotkey(mk.text); } }
+                            }
+                        }
+                        Card {
+                            Row {
+                                icon: "\u{E7F6}";
+                                title: "Switch the sound when a headset turns on";
+                                description: root.headset-status != "" ? root.headset-status : "Turn the headset on and the sound moves to it; turn it off or let its battery run out and it moves back.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.headset-switch;
+                                    toggled => { root.headset-switch-changed(self.checked, root.headset-device, root.headset-on-setup, root.headset-off-setup); }
+                                }
+                            }
+                            if root.headset-switch: Divider { }
+                            if root.headset-switch: Row {
+                                title: "Headset";
+                                description: "From the devices with a battery.";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.headset-devices;
+                                    current-index: root.headset-device;
+                                    selected => { root.headset-switch-changed(true, self.current-index, root.headset-on-setup, root.headset-off-setup); }
+                                }
+                            }
+                            if root.headset-switch: Divider { }
+                            if root.headset-switch: Row {
+                                title: "When it turns on";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.setup-names;
+                                    current-index: root.headset-on-setup;
+                                    selected => { root.headset-switch-changed(true, root.headset-device, self.current-index, root.headset-off-setup); }
+                                }
+                            }
+                            if root.headset-switch: Divider { }
+                            if root.headset-switch: Row {
+                                title: "When it turns off";
+                                ComboBox {
+                                    width: 300px;
+                                    model: root.setup-names;
+                                    current-index: root.headset-off-setup;
+                                    selected => { root.headset-switch-changed(true, root.headset-device, root.headset-on-setup, self.current-index); }
+                                }
                             }
                         }
                         HorizontalLayout {
