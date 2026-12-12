@@ -223,6 +223,20 @@ fn restore_clipboard(owner: HWND, saved: &[(u32, Vec<u8>)]) {
     }
 }
 
+/// Puts text on the clipboard for the user to paste (kept in clipboard history like any copy).
+pub fn copy_text(owner: HWND, text: &str) -> bool {
+    if !open_clipboard(owner) {
+        return false;
+    }
+    unsafe {
+        let _ = EmptyClipboard();
+        let w: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        put(13, std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 2)); // CF_UNICODETEXT
+        let _ = CloseClipboard();
+    }
+    true
+}
+
 /// Sets text, marked so clipboard history (Win+V) and cloud clipboard skip it.
 fn set_text(owner: HWND, text: &str) -> bool {
     if !open_clipboard(owner) {

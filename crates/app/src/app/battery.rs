@@ -60,6 +60,46 @@ impl App {
         self.update_settings_window();
     }
 
+    /// The headset switch: one check of the watched device (from a battery round or the
+    /// battery thread's 2-second check), and the setup it calls for.
+    pub(crate) fn headset_seen(&mut self, key: &str, seen: bool) {
+        use litetray_core::headset_switch::Switch;
+        // A check of a device picked before a settings change still in flight: not this one.
+        if !self.settings.headset_switch || self.settings.headset_key != key {
+            return;
+        }
+        let Some(sw) = self.headset_watch.step(seen) else { return };
+        let name = match sw {
+            Switch::On => self.settings.headset_on.clone(),
+            Switch::Off => self.settings.headset_off.clone(),
+        };
+        paths::log(&format!("headset switch {sw:?} -> {name}"));
+        let Some(i) = self.settings.setups.iter().position(|s| s.name == name) else { return };
+        let cur = self.current.or_else(|| matching_setup(&self.settings.setups, &self.state()));
+        if cur != Some(i) {
+            self.apply(i, true);
+        }
+    }
+
+    /// Tells the battery thread which device the headset switch watches (after a settings change
+    /// and at start), and forgets its state so the next round only learns.
+    pub(crate) fn watch_headset(&mut self) {
+        self.headset_watch.reset();
+        let key = (self.settings.headset_switch && !self.settings.headset_key.is_empty()).then(|| self.settings.headset_key.clone());
+        let _ = self.battery_tx.send(batteries::Cmd::Watch(key));
+    }
+
+    /// Devices the headset switch can watch: (key, name, kind). Those here now, then the picked
+    /// one if it's off right now.
+    pub(crate) fn headset_choices(&self) -> Vec<(String, String, batteries::Kind)> {
+        let mut out: Vec<(String, String, batteries::Kind)> = self.present_batteries().iter().map(|s| (s.key.clone(), s.name.clone(), s.kind)).collect();
+        let k = &self.settings.headset_key;
+        if !k.is_empty() && !out.iter().any(|c| c.0 == *k) {
+            out.push((k.clone(), format!("{} (off now)", self.settings.headset_name), batteries::Kind::Headset));
+        }
+        out
+    }
+
     /// The devices this PC has, as listed in Settings (and by index in its toggle callback):
     /// nobody sees a list of someone else's hardware.
     pub(crate) fn present_batteries(&self) -> Vec<&batteries::Status> {

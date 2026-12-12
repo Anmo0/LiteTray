@@ -10,6 +10,11 @@ pub fn settings_file() -> PathBuf {
     dir().join("settings.ini")
 }
 
+/// Extra battery devices the user (or their AI) describes (`litetray_core::custom_battery`).
+pub fn batteries_file() -> PathBuf {
+    dir().join(litetray_core::custom_battery::FILE_NAME)
+}
+
 /// App Pin snapshot saved by a Pin Release.
 pub fn pins_file() -> PathBuf {
     dir().join("pins.txt")
