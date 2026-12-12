@@ -2399,7 +2399,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "litetray"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "base64 0.22.1",
  "embed-resource",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "litetray-core"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "serde_json",
 ]
