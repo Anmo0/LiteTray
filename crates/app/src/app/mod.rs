@@ -7,6 +7,7 @@ mod flyout;
 mod settings_window;
 mod battery;
 mod prayer;
+mod pomodoro;
 mod window;
 mod wiring;
 mod helpers;

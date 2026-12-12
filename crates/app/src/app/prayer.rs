@@ -131,7 +131,7 @@ impl App {
         // Before the adhan: "العصر 1س 05د"; between adhan and iqama: "الإقامة 12د" in green.
         let iqama_word = if ar { "الإقامة" } else { "Iqama" };
         let (text, tint) = if now < n.adhan { (format!("{name} {}", p::short_in(n.adhan - now, lang)), 0xFFFFFF) } else { (format!("{iqama_word} {}", p::short_in(n.iqama - now, lang)), 0x6CCB5F) };
-        let item = taskbar::Item { device: taskbar::MINARET, battery: None, text, tint, group: taskbar::GROUP_PRAYER };
+        let item = taskbar::Item { device: taskbar::MINARET, battery: None, text, tint, group: taskbar::GROUP_PRAYER, text_px: self.settings.counter_size as u8 };
         if self.prayer_item.as_ref() != Some(&item) {
             self.prayer_item = Some(item);
             self.refresh_battery_icons();

@@ -617,6 +617,18 @@ export component SettingsWindow inherits Window {
     // 0 = Arabic, 1 = English.
     in-out property <int> prayer-lang;
     callback prayer-lang-changed(int);
+    // Low-battery notice level, percent.
+    in-out property <int> low-battery: 10;
+    callback low-battery-changed(int);
+    // Pomodoro: on the taskbar or not, and its focus and break minutes.
+    in-out property <bool> pomodoro;
+    in-out property <int> pomodoro-focus: 25;
+    in-out property <int> pomodoro-break: 5;
+    callback pomodoro-toggled(bool);
+    callback pomodoro-minutes-changed(int, int);
+    // Text size of the taskbar countdowns: 0 = Normal, 1 = Large, 2 = Larger.
+    in-out property <int> counter-size: 1;
+    callback counter-size-changed(int);
 
     property <[{icon: string, text: string}]> pages: [
         { icon: "\u{E713}", text: "General" },
@@ -624,6 +636,7 @@ export component SettingsWindow inherits Window {
         { icon: "\u{E706}", text: "Display" },
         { icon: "\u{E83F}", text: "Batteries" },
         { icon: "\u{E787}", text: "Prayer times" },
+        { icon: "\u{E916}", text: "Pomodoro" },
         { icon: "\u{E765}", text: "Keyboard" },
         { icon: "\u{E71B}", text: "Integrations" },
     ];
@@ -702,6 +715,19 @@ export component SettingsWindow inherits Window {
                                     model: root.monitor-names;
                                     current-index <=> root.notice-monitor;
                                     selected => { root.notice-monitor-changed(self.current-index); }
+                                }
+                            }
+                        }
+                        Card {
+                            Row {
+                                icon: "\u{E8E9}";
+                                title: "Taskbar countdown size";
+                                description: "The text of the prayer and Pomodoro countdowns on the taskbar.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Normal", "Large", "Larger"];
+                                    current-index <=> root.counter-size;
+                                    selected => { root.counter-size-changed(self.current-index); }
                                 }
                             }
                         }
@@ -929,6 +955,15 @@ export component SettingsWindow inherits Window {
                         }
                         Card {
                             Row {
+                                icon: "\u{E7BA}";
+                                title: "Low battery notice";
+                                description: "A Windows notification when a device drops below this level. It comes once, then again after a charge.";
+                                SpinBox { width: 110px; minimum: 5; maximum: 50; value: root.low-battery; edited(v) => { root.low-battery-changed(v); } }
+                                Text { text: "%"; vertical-alignment: center; color: SettingsStyle.dim; }
+                            }
+                        }
+                        Card {
+                            Row {
                                 icon: "\u{E9CE}";
                                 title: "A device is missing?";
                                 description: "Saves a list of the receivers and devices on this PC. Send it to the developer so its battery can be added.";
@@ -1007,8 +1042,40 @@ export component SettingsWindow inherits Window {
                         }
                     }
 
-                    // ===== Keyboard =====
+                    // ===== Pomodoro =====
                     if root.page == 5: VerticalLayout {
+                        spacing: 8px;
+                        Card {
+                            Row {
+                                icon: "\u{E916}";
+                                title: "Show a Pomodoro timer on the taskbar";
+                                description: "Click it to start, pause or resume a focus. Right-click it to stop. The break starts on its own.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.pomodoro;
+                                    toggled => { root.pomodoro-toggled(self.checked); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E916}";
+                                title: "Focus";
+                                description: "Minutes of each focus.";
+                                SpinBox { width: 110px; minimum: 1; maximum: 180; value: root.pomodoro-focus; edited(v) => { root.pomodoro-minutes-changed(v, root.pomodoro-break); } }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{EC32}";
+                                title: "Break";
+                                description: "Minutes of the break after each focus.";
+                                SpinBox { width: 110px; minimum: 1; maximum: 60; value: root.pomodoro-break; edited(v) => { root.pomodoro-minutes-changed(root.pomodoro-focus, v); } }
+                            }
+                        }
+                        Note { text: "A notification says when a focus or a break is over. Start and stop are also in the tray icon's menu. The countdown size is under General."; }
+                    }
+
+                    // ===== Keyboard =====
+                    if root.page == 6: VerticalLayout {
                         spacing: 8px;
                         Card {
                             Row {
@@ -1031,7 +1098,7 @@ export component SettingsWindow inherits Window {
                     }
 
                     // ===== Integrations =====
-                    if root.page == 6: VerticalLayout {
+                    if root.page == 7: VerticalLayout {
                         spacing: 8px;
                         Note { text: "Apps LiteTray can work with. Only those installed on this PC can be turned on."; }
                         Card {

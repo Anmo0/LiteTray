@@ -44,6 +44,8 @@ const MENU_EXIT: usize = 3;
 const MENU_RESTART_EXPLORER: usize = 4;
 const MENU_UPDATE: usize = 5;
 const MENU_MIC: usize = 6;
+const MENU_POMODORO: usize = 7;
+const MENU_POMODORO_STOP: usize = 8;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
 /// Segoe Fluent Icons MicOff, drawn red on the tray icon while the microphone is muted.
 const MIC_OFF: char = '\u{EC54}';
@@ -154,6 +156,10 @@ struct App {
     mic_status: String,
     /// The Batteries page's line under "Let your AI add a device" after a copy.
     ai_prompt_status: String,
+    /// The Pomodoro timer, its readout last sent to the strip, and its next wake.
+    pomodoro: litetray_core::pomodoro::Pomodoro,
+    pomodoro_item: Option<taskbar::Item>,
+    pomodoro_timer: slint::Timer,
 }
 
 thread_local! {
@@ -343,6 +349,9 @@ fn main() {
         headset_watch: Default::default(),
         mic_status: String::new(),
         ai_prompt_status: String::new(),
+        pomodoro: Default::default(),
+        pomodoro_item: None,
+        pomodoro_timer: slint::Timer::default(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -383,6 +392,7 @@ fn main() {
     slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
     // Prayer readout and card countdowns (each tick schedules the next one).
     with_app(|a| a.tick_prayer());
+    with_app(|a| a.tick_pomodoro());
     let hourly = slint::Timer::default();
     hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 

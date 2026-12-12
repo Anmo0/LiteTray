@@ -75,7 +75,21 @@ pub struct Settings {
     /// Sound Setups (by name) for when it turns on and when it turns off.
     pub headset_on: String,
     pub headset_off: String,
+    /// Low-battery notification below this percent (5..=50; owner, 2026-12-12: default 10).
+    pub low_battery: u8,
+    /// The Pomodoro timer shows on the taskbar strip.
+    pub pomodoro: bool,
+    /// Minutes of a Pomodoro focus and of its break.
+    pub pomodoro_focus: u32,
+    pub pomodoro_break: u32,
+    /// Text size (px at 100% scaling) of the prayer and Pomodoro countdowns on the taskbar
+    /// (owner, 2026-12-12: larger than the battery percentages). See COUNTER_SIZES.
+    pub counter_size: u32,
 }
+
+/// Sizes offered for the taskbar countdowns: normal (like the battery text), large, larger.
+pub const COUNTER_SIZES: [u32; 3] = [12, 15, 18];
+pub const DEFAULT_COUNTER_SIZE: u32 = 15;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -112,6 +126,11 @@ impl Default for Settings {
             headset_name: String::new(),
             headset_on: String::new(),
             headset_off: String::new(),
+            low_battery: crate::battery::LOW_PERCENT,
+            pomodoro: false,
+            pomodoro_focus: crate::pomodoro::DEFAULT_FOCUS_MIN,
+            pomodoro_break: crate::pomodoro::DEFAULT_BREAK_MIN,
+            counter_size: DEFAULT_COUNTER_SIZE,
         }
     }
 }
@@ -156,6 +175,9 @@ impl Settings {
             "headset_switch = {}\nheadset_key = {}\nheadset_name = {}\nheadset_on = {}\nheadset_off = {}\n",
             self.headset_switch, self.headset_key, self.headset_name, self.headset_on, self.headset_off
         );
+        o += &format!("low_battery = {}\n", self.low_battery);
+        o += &format!("pomodoro = {}\npomodoro_focus = {}\npomodoro_break = {}\n", self.pomodoro, self.pomodoro_focus, self.pomodoro_break);
+        o += &format!("counter_size = {}\n", self.counter_size);
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
@@ -263,6 +285,27 @@ impl Settings {
                     "headset_name" => s.headset_name = v,
                     "headset_on" => s.headset_on = v,
                     "headset_off" => s.headset_off = v,
+                    "low_battery" => {
+                        if let Ok(n) = v.parse::<u8>() {
+                            s.low_battery = n.clamp(crate::battery::LOW_MIN, crate::battery::LOW_MAX);
+                        }
+                    }
+                    "pomodoro" => s.pomodoro = v == "true",
+                    "pomodoro_focus" => {
+                        if let Ok(n) = v.parse::<u32>() {
+                            s.pomodoro_focus = n.clamp(1, crate::pomodoro::MAX_FOCUS_MIN);
+                        }
+                    }
+                    "pomodoro_break" => {
+                        if let Ok(n) = v.parse::<u32>() {
+                            s.pomodoro_break = n.clamp(1, crate::pomodoro::MAX_BREAK_MIN);
+                        }
+                    }
+                    "counter_size" => {
+                        if let Some(n) = v.parse::<u32>().ok().filter(|n| COUNTER_SIZES.contains(n)) {
+                            s.counter_size = n;
+                        }
+                    }
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -419,6 +462,11 @@ mod tests {
             headset_name: "Arctis Nova 7".into(),
             headset_on: "Arctis Nova 7".into(),
             headset_off: "Monitor speakers".into(),
+            low_battery: 20,
+            pomodoro: true,
+            pomodoro_focus: 50,
+            pomodoro_break: 10,
+            counter_size: 18,
         }
     }
 
@@ -464,6 +512,20 @@ mod tests {
         assert!(Settings::from_text("[general]\ntray_batteries = \n").tray_hidden.is_empty());
         // Once saved in the new form, the old key no longer matters.
         assert!(Settings::from_text("[general]\ntray_hidden = \ntray_batteries = viper\n").tray_hidden.is_empty());
+    }
+
+    #[test]
+    fn battery_pomodoro_and_counter_defaults_and_limits() {
+        let d = Settings::default();
+        assert_eq!(d.low_battery, 10, "alert at 10% by default");
+        assert!(!d.pomodoro, "the timer is off until turned on");
+        assert_eq!((d.pomodoro_focus, d.pomodoro_break), (25, 5));
+        assert_eq!(d.counter_size, 15, "countdowns larger than the battery text");
+        let s = Settings::from_text("[general]\nlow_battery = 90\npomodoro_focus = 0\npomodoro_break = 500\ncounter_size = 13\n");
+        assert_eq!(s.low_battery, 50);
+        assert_eq!((s.pomodoro_focus, s.pomodoro_break), (1, 60));
+        assert_eq!(s.counter_size, 15, "a size not offered keeps the default");
+        assert_eq!(Settings::from_text("[general]\nlow_battery = x\n").low_battery, 10);
     }
 
     #[test]
