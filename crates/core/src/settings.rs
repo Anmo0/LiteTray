@@ -64,6 +64,9 @@ pub struct Settings {
     pub fix_hotkeys: [String; 4],
     /// OBS rules per Sound Setup (`[obs SETUP]` sections).
     pub obs: Vec<ObsRule>,
+    /// A hotkey mutes and unmutes the microphone.
+    pub mic_mute: bool,
+    pub mic_hotkey: String,
 }
 
 impl Default for Settings {
@@ -94,6 +97,8 @@ impl Default for Settings {
             beta_updates: false,
             fix_hotkeys: ["Ctrl+K".into(), "Ctrl+Alt+A".into(), "Ctrl+Alt+E".into(), "Ctrl+Shift+Z".into()],
             obs: Vec::new(),
+            mic_mute: false,
+            mic_hotkey: "Ctrl+Alt+M".into(),
         }
     }
 }
@@ -133,6 +138,7 @@ impl Settings {
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
             o += &format!("{k} = {v}\n");
         }
+        o += &format!("mic_mute = {}\nmic_hotkey = {}\n", self.mic_mute, self.mic_hotkey);
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
@@ -233,6 +239,8 @@ impl Settings {
                     "check_updates" => s.check_updates = v != "false",
                     "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
                     "beta_updates" => s.beta_updates = v == "true",
+                    "mic_mute" => s.mic_mute = v == "true",
+                    "mic_hotkey" if !v.is_empty() => s.mic_hotkey = v,
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
@@ -382,6 +390,8 @@ mod tests {
                 },
                 ObsRule { setup: "Voicemeeter".into(), scene: "2p".into(), audio: vec![("Audio Output Capture".into(), "Voicemeeter VAIO".into())] },
             ],
+            mic_mute: true,
+            mic_hotkey: "F15".into(),
         }
     }
 

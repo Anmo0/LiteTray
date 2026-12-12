@@ -13,8 +13,10 @@ impl App {
             windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
         }
         .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)));
+        // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.
+        let ic = if self.mic_muted { icon::make(size, icon::Glyph::Symbol(MIC_OFF), MIC_OFF_RED, self.keep_awake.then_some(KEEP_AWAKE_DOT)).or(ic) } else { ic };
         let setup = self.current.and_then(|i| self.settings.setups.get(i)).map(|s| s.name.as_str()).unwrap_or("—");
-        let tip = format!("LiteTray · {setup}{}", if self.keep_awake { " · Keep Awake on" } else { "" });
+        let tip = format!("LiteTray · {setup}{}{}", if self.mic_muted { " · Mic muted" } else { "" }, if self.keep_awake { " · Keep Awake on" } else { "" });
         self.tray.set(ic, &tip);
     }
 
@@ -33,7 +35,7 @@ impl App {
 
     pub(crate) fn register_hotkeys(&mut self) {
         unsafe {
-            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN] {
+            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN, HK_MIC] {
                 let _ = UnregisterHotKey(Some(self.hwnd), id);
             }
         }
@@ -48,7 +50,51 @@ impl App {
         }
         let _ = reg(HK_BRIGHT_UP, "Ctrl+Alt+Up");
         let _ = reg(HK_BRIGHT_DOWN, "Ctrl+Alt+Down");
+        self.mic_status.clear();
+        if self.settings.mic_mute {
+            if let Err(e) = reg(HK_MIC, &self.settings.mic_hotkey.clone()) {
+                self.mic_status = e;
+            }
+        }
         self.register_fix_hotkeys();
+    }
+
+    /// The mic hotkey: mutes or unmutes the default microphones (on a worker thread, COM).
+    pub(crate) fn toggle_mic(&mut self) {
+        std::thread::spawn(|| {
+            let r = mic::toggle();
+            post(move |a| {
+                paths::log(&format!("mic {r:?}"));
+                match r {
+                    Ok(muted) => {
+                        a.mic_muted = muted;
+                        a.notice(if muted { "Microphone muted" } else { "Microphone on" });
+                    }
+                    Err(e) => a.notice(&e),
+                }
+                a.refresh_tray();
+            });
+        });
+    }
+
+    /// Reads whether the microphone is muted (it may have been muted elsewhere), for the tray icon.
+    pub(crate) fn read_mic(&mut self) {
+        if !self.settings.mic_mute {
+            if self.mic_muted {
+                self.mic_muted = false;
+                self.refresh_tray();
+            }
+            return;
+        }
+        std::thread::spawn(|| {
+            let m = mic::muted();
+            post(move |a| {
+                if a.mic_muted != m {
+                    a.mic_muted = m;
+                    a.refresh_tray();
+                }
+            });
+        });
     }
 
     /// Layout fix hotkeys; released while a full-screen game is in front.
@@ -253,6 +299,11 @@ impl App {
             let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, w!("Settings"));
             let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
             let _ = AppendMenuW(m, flags, MENU_STARTUP, w!("Start with Windows"));
+            if self.settings.mic_mute {
+                let flags = if self.mic_muted { MF_STRING | MF_CHECKED } else { MF_STRING };
+                let label = windows::core::HSTRING::from(format!("Mute microphone\t{}", self.settings.mic_hotkey));
+                let _ = AppendMenuW(m, flags, MENU_MIC, &label);
+            }
             if let Some(r) = &self.update {
                 let label = windows::core::HSTRING::from(format!("Update to {}", r.version));
                 let _ = AppendMenuW(m, MF_STRING, MENU_UPDATE, &label);
@@ -274,6 +325,7 @@ impl App {
                 }
                 MENU_EXIT => self.exit(),
                 MENU_UPDATE => self.install_update(),
+                MENU_MIC => self.toggle_mic(),
                 MENU_RESTART_EXPLORER => {
                     self.ttb_stuck = false;
                     sys::restart_explorer();

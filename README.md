@@ -17,6 +17,7 @@ Everything here works with plain Windows: no other app needed.
 ### Sound
 - **Sound Setups.** A setup is a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes one setup per output, so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now.
 - **Pin Release.** A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
+- **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. The tray menu has the same switch.
 - **Per-app volume** with each app's icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
 
 ### Monitors
@@ -33,6 +34,7 @@ Everything here works with plain Windows: no other app needed.
   - **HyperX:** Cloud II Wireless and Cloud Alpha Wireless. **Corsair:** Void, HS70, HS75 and HS80 wireless.
   - Only read requests are sent. The protocol facts come from Solaar (Logitech), OpenRazer (Razer) and HeadsetControl (headsets); the code is LiteTray's own. Only the Viper V3 Pro and Arctis Nova 7 are tested on hardware so far: if your device reads wrong, open an issue.
   - A "GAMING DONGLE" headset shows as connected (it has no battery report).
+- **A device LiteTray doesn't know yet:** Settings → Batteries → **Let your AI add a device** copies a ready prompt with this PC's device list. Paste it into an AI that can work on your PC (Codex, Claude Code, Antigravity and the like). It finds the device's battery protocol and writes `%APPDATA%\LiteTray\batteries.ini`, a short file that says which request to send and where the level is in the reply. LiteTray reads it when the battery flyout opens, and the Batteries page shows any line it couldn't read. The prompt tells the AI to send read requests only.
 - Every detected device shows on the taskbar; hide one in Settings → **Batteries on the taskbar**. Settings lists only the devices this PC has.
 
 ### Prayer times
@@ -174,9 +176,11 @@ LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB 
 **لايت تراي** تطبيق صغير في شريط المهام لـ Windows 11، يغني عن كم برنامج مع بعض، ويشتغل مع Windows العادي بدون أي برنامج ثاني:
 
 - **إعدادات الصوت:** تبدّل بين السماعات بزر واحد `Ctrl+Alt+S`. من أول تشغيل يسوي لكل سماعة إعداد لحالها.
+- **كتم المايك بزر:** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
 - **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
 - **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشتين مع بعض، و`Ctrl+Alt+أعلى/أسفل`.
 - **البطاريات على شريط المهام:** بطارية الماوس والسماعة جنب زر ابدأ، وتضغط عليها تطلع لك التفاصيل.
+- **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
 - **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
 - **التحديث بضغطة زر:** كل ٣ أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
 

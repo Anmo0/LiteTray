@@ -89,6 +89,7 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 HK_CYCLE => with_app(|a| a.cycle()),
                 HK_BRIGHT_UP => with_app(|a| a.bright_step(10)),
                 HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-10)),
+                HK_MIC => with_app(|a| a.toggle_mic()),
                 id @ 10..=12 => with_app(move |a| {
                     let mode = [layout_fix::Mode::Smart, layout_fix::Mode::ToArabic, layout_fix::Mode::ToEnglish][(id - 10) as usize];
                     let _ = a.fix_tx.send(layout_fix::Cmd::Fix(mode));
