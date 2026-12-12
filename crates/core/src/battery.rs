@@ -372,16 +372,22 @@ pub fn ds4_battery(report: &[u8]) -> Option<Reading> {
 
 // ---------- low-battery alert ----------
 
-pub const LOW_PERCENT: u8 = 15;
-/// Re-arm the alert only after the level climbs back above this (no flapping at 15%).
-pub const REARM_PERCENT: u8 = 20;
+/// The default low-battery level (owner, 2026-12-12: 10%, and the user can pick their own).
+pub const LOW_PERCENT: u8 = 10;
+/// The range Settings allows for the low-battery level.
+pub const LOW_MIN: u8 = 5;
+pub const LOW_MAX: u8 = 50;
+/// Re-arm the alert only after the level climbs this far above the low level (no flapping).
+pub const REARM_ABOVE: u8 = 5;
 
-/// Whether to alert now. `armed` is updated: disarmed after an alert, re-armed on charge.
-pub fn low_battery_alert(armed: &mut bool, r: Reading) -> bool {
-    if r.percent > REARM_PERCENT {
+/// Whether to alert now, below `low` percent. `armed` is updated: disarmed after an alert,
+/// re-armed once the level climbs back past `low + REARM_ABOVE` (a charge).
+pub fn low_battery_alert(armed: &mut bool, r: Reading, low: u8) -> bool {
+    let low = low.clamp(LOW_MIN, LOW_MAX);
+    if r.percent > low + REARM_ABOVE {
         *armed = true;
     }
-    if r.charging || !*armed || r.percent >= LOW_PERCENT {
+    if r.charging || !*armed || r.percent >= low {
         return false;
     }
     *armed = false;
@@ -553,18 +559,32 @@ mod tests {
     }
 
     #[test]
-    fn alert_once_below_15_and_rearm_above_20() {
-        let mut armed = true;
+    fn alert_once_below_the_level_and_rearm_after_a_charge() {
         let r = |p, c| Reading { percent: p, charging: c };
-        assert!(!low_battery_alert(&mut armed, r(40, false)));
-        assert!(low_battery_alert(&mut armed, r(14, false)));
-        assert!(!low_battery_alert(&mut armed, r(12, false)), "only once");
-        assert!(!low_battery_alert(&mut armed, r(18, false)), "not re-armed yet");
-        assert!(!low_battery_alert(&mut armed, r(14, false)));
-        assert!(!low_battery_alert(&mut armed, r(25, true)));
-        assert!(low_battery_alert(&mut armed, r(10, false)), "re-armed after climbing past 20");
+        // The default, 10%: re-armed above 15%.
         let mut armed = true;
-        assert!(!low_battery_alert(&mut armed, r(5, true)), "no alert while charging");
+        assert!(!low_battery_alert(&mut armed, r(40, false), LOW_PERCENT));
+        assert!(!low_battery_alert(&mut armed, r(12, false), LOW_PERCENT), "12% is above 10%");
+        assert!(low_battery_alert(&mut armed, r(9, false), LOW_PERCENT));
+        assert!(!low_battery_alert(&mut armed, r(7, false), LOW_PERCENT), "only once");
+        assert!(!low_battery_alert(&mut armed, r(14, false), LOW_PERCENT), "not re-armed yet");
+        assert!(!low_battery_alert(&mut armed, r(9, false), LOW_PERCENT));
+        assert!(!low_battery_alert(&mut armed, r(25, true), LOW_PERCENT));
+        assert!(low_battery_alert(&mut armed, r(8, false), LOW_PERCENT), "re-armed after climbing past 15");
+        let mut armed = true;
+        assert!(!low_battery_alert(&mut armed, r(5, true), LOW_PERCENT), "no alert while charging");
+        // A level the user picked: 20%, re-armed above 25%.
+        let mut armed = true;
+        assert!(low_battery_alert(&mut armed, r(19, false), 20));
+        assert!(!low_battery_alert(&mut armed, r(25, false), 20));
+        assert!(!low_battery_alert(&mut armed, r(18, false), 20));
+        assert!(!low_battery_alert(&mut armed, r(26, false), 20));
+        assert!(low_battery_alert(&mut armed, r(19, false), 20));
+        // Out of range is held to 5..=50.
+        let mut armed = true;
+        assert!(low_battery_alert(&mut armed, r(3, false), 0), "0 means 5");
+        let mut armed2 = true;
+        assert!(low_battery_alert(&mut armed2, r(49, false), 90), "90 means 50");
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! Battery strip inside the taskbars (the primary one and each secondary one, e.g. on the
 //! ZOWIE), at their far left, left of Start: per device a device glyph, a battery glyph and the
 //! percentage, like Windows' own battery readout; then the next prayer and the time left to
-//! it. Batteries and prayer are two buttons (each with its own hover highlight); a click opens
-//! the battery card or the prayer card above the strip that was clicked.
+//! it; then, when it's on, the Pomodoro timer. Each group is a button with its own hover
+//! highlight: a click opens the battery card or the prayer card above the strip that was
+//! clicked, or starts/pauses the Pomodoro, and a right-click on the Pomodoro stops it. Each item
+//! carries its own text size, so the countdowns can be drawn larger than the battery levels.
 //!
 //! Each strip is a layered child of its taskbar window, so it hides with the taskbar (a
 //! full-screen game) and needs no topmost fight. A child of another process's window shares
@@ -33,10 +35,18 @@ pub struct Item {
     pub tint: u32,
     /// Items of one group share a hover highlight and a click.
     pub group: u8,
+    /// Text size in px at 100% scaling: TEXT_PX for the batteries, larger for countdowns
+    /// (drawn semibold when larger, so they read at a glance).
+    pub text_px: u8,
 }
 
 pub const GROUP_BATTERIES: u8 = 0;
 pub const GROUP_PRAYER: u8 = 1;
+pub const GROUP_POMODORO: u8 = 2;
+/// Added to the group in a click's lParam when it was the right button.
+pub const RIGHT_CLICK: isize = 0x100;
+/// The battery percentages' text size (like Windows' own clock).
+pub const TEXT_PX: u8 = 12;
 /// `device` value that draws a minaret (Segoe Fluent Icons has none) instead of a glyph.
 pub const MINARET: char = '\0';
 
@@ -133,21 +143,32 @@ struct State {
     timer: usize,
     /// Index into `BURST_MS` of the next wait, or `BURST_MS.len()` when back to the slow check.
     burst: usize,
-    /// (dpi, text font, icon font): made once per DPI and kept, instead of two fonts created
-    /// and deleted on every redraw. A PC has one or two DPIs, so this stays tiny.
-    fonts: Vec<(i32, HFONT, HFONT)>,
+    /// (dpi, text px, text font) and (dpi, icon font): made once and kept, instead of fonts
+    /// created and deleted on every redraw. A PC has one or two DPIs and the strip two or three
+    /// text sizes, so this stays tiny.
+    fonts: Vec<(i32, u8, HFONT)>,
+    icon_fonts: Vec<(i32, HFONT)>,
 }
 
-/// The strip's text and icon fonts for `dpi`.
-unsafe fn fonts(st: &mut State, dpi: i32) -> (HFONT, HFONT) {
-    if let Some(&(_, t, i)) = st.fonts.iter().find(|f| f.0 == dpi) {
-        return (t, i);
+/// The strip's text font for `dpi` and `px` (semibold above the battery text size).
+unsafe fn text_font(st: &mut State, dpi: i32, px: u8) -> HFONT {
+    if let Some(&(_, _, f)) = st.fonts.iter().find(|f| f.0 == dpi && f.1 == px) {
+        return f;
     }
-    let s = |v: i32| v * dpi / 96;
-    let text = CreateFontW(-s(12), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
-    let icon = CreateFontW(-s(16), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
-    st.fonts.push((dpi, text, icon));
-    (text, icon)
+    let weight = if px > TEXT_PX { FW_SEMIBOLD } else { FW_NORMAL };
+    let f = CreateFontW(-(px as i32 * dpi / 96), 0, 0, 0, weight.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
+    st.fonts.push((dpi, px, f));
+    f
+}
+
+/// The strip's icon font (Segoe Fluent Icons) for `dpi`.
+unsafe fn icon_font(st: &mut State, dpi: i32) -> HFONT {
+    if let Some(&(_, f)) = st.icon_fonts.iter().find(|f| f.0 == dpi) {
+        return f;
+    }
+    let f = CreateFontW(-(16 * dpi / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
+    st.icon_fonts.push((dpi, f));
+    f
 }
 
 /// (Re)arms the thread timer for the next check: the next burst wait, the slow check, or none
@@ -192,7 +213,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -299,7 +320,12 @@ unsafe fn place(one: &One) {
 unsafe fn render(st: &mut State, idx: usize) {
     let Some(one) = st.strips.get(idx) else { return };
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
-    let (text_font, icon_font) = fonts(st, dpi);
+    let icon_font = icon_font(st, dpi);
+    let mut sizes: Vec<u8> = st.items.iter().map(|i| i.text_px).collect();
+    sizes.sort_unstable();
+    sizes.dedup();
+    let text_fonts: Vec<(u8, HFONT)> = sizes.into_iter().map(|px| (px, text_font(st, dpi, px))).collect();
+    let font_for = |px: u8| text_fonts.iter().find(|f| f.0 == px).map(|f| f.1).unwrap_or_default();
     let one = &st.strips[idx];
     let s = |v: i32| v * dpi / 96;
     let mut pr = RECT::default();
@@ -338,7 +364,7 @@ unsafe fn render(st: &mut State, idx: usize) {
         }
         let dw = if it.device == MINARET { s(13) } else { measure(icon_font, &it.device.to_string()) };
         let bw = it.battery.map(|b| measure(icon_font, &b.to_string()) + gap).unwrap_or(0);
-        let tw = measure(text_font, &it.text);
+        let tw = measure(font_for(it.text_px), &it.text);
         parts.push((width, dw, bw, tw));
         width += dw + gap + bw + tw;
     }
@@ -383,7 +409,7 @@ unsafe fn render(st: &mut State, idx: usize) {
             tints.push((bx, bx + bw - gap, it.tint));
         }
         let tx = bx + bw;
-        draw(text_font, &it.text, tx, *tw);
+        draw(font_for(it.text_px), &it.text, tx, *tw);
         tints.push((tx, tx + tw, text_col));
     }
     let _ = GdiFlush();
@@ -488,6 +514,19 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 }
             }
             LRESULT(0)
+        }
+        // Right-click on the Pomodoro stops it; anywhere else the taskbar's own menu shows.
+        WM_RBUTTONUP => {
+            #[allow(static_mut_refs)]
+            if let Some(st) = STATE.as_ref() {
+                let x = (lp.0 & 0xFFFF) as i16 as i32;
+                let g = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.group_at(x));
+                if g == Some(GROUP_POMODORO) {
+                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(GROUP_POMODORO as isize | RIGHT_CLICK));
+                    return LRESULT(0);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_MOUSEMOVE => {
             set_hover(hwnd, Some((lp.0 & 0xFFFF) as i16 as i32));
