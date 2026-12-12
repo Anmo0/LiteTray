@@ -8,7 +8,10 @@
 //! full-screen game) and needs no topmost fight. A child of another process's window shares
 //! that thread's input queue, so the strips run on their own small thread: if the UI thread is
 //! busy, the taskbar never waits on it. Explorer restarts and monitor changes destroy or add
-//! taskbars; a 2 s thread timer recreates and re-places the strips.
+//! taskbars. The main window hears about those (TaskbarCreated, a display change, the work area
+//! changing) and calls `Strip::recheck`, which looks again a few times over the next seconds
+//! (Explorer brings secondary taskbars up a little after the primary one). Between events a
+//! slow 30 s check catches anything missed, and nothing runs while the strip has no items.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::core::{w, PCWSTR};
@@ -69,11 +72,25 @@ pub struct Strip {
     thread: u32,
 }
 
+/// Thread message: taskbars may have come or gone, look again soon.
+const WM_RECHECK: u32 = WM_APP + 1;
+/// After a recheck: look again after each of these waits (ms), then fall back to `STEADY_MS`.
+const BURST_MS: [u32; 4] = [500, 1500, 4000, 8000];
+/// The slow fallback check while the strip shows something (it used to be every 2 s).
+const STEADY_MS: u32 = 30_000;
+
 impl Strip {
     pub fn set(&self, items: Vec<Item>) {
         let _ = self.tx.send(items);
         unsafe {
             let _ = PostThreadMessageW(self.thread, WM_APP, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    /// Explorer restarted or the displays changed: re-attach and re-place the strips.
+    pub fn recheck(&self) {
+        unsafe {
+            let _ = PostThreadMessageW(self.thread, WM_RECHECK, WPARAM(0), LPARAM(0));
         }
     }
 }
@@ -112,6 +129,55 @@ struct State {
     notify: HWND,
     click_msg: u32,
     hinst: HINSTANCE,
+    /// The thread timer's id (0: none running).
+    timer: usize,
+    /// Index into `BURST_MS` of the next wait, or `BURST_MS.len()` when back to the slow check.
+    burst: usize,
+    /// (dpi, text font, icon font): made once per DPI and kept, instead of two fonts created
+    /// and deleted on every redraw. A PC has one or two DPIs, so this stays tiny.
+    fonts: Vec<(i32, HFONT, HFONT)>,
+}
+
+/// The strip's text and icon fonts for `dpi`.
+unsafe fn fonts(st: &mut State, dpi: i32) -> (HFONT, HFONT) {
+    if let Some(&(_, t, i)) = st.fonts.iter().find(|f| f.0 == dpi) {
+        return (t, i);
+    }
+    let s = |v: i32| v * dpi / 96;
+    let text = CreateFontW(-s(12), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
+    let icon = CreateFontW(-s(16), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
+    st.fonts.push((dpi, text, icon));
+    (text, icon)
+}
+
+/// (Re)arms the thread timer for the next check: the next burst wait, the slow check, or none
+/// while there is nothing to show.
+unsafe fn arm(st: &mut State) {
+    let wait = if st.items.is_empty() { None } else { Some(BURST_MS.get(st.burst).copied().unwrap_or(STEADY_MS)) };
+    match wait {
+        // A thread timer (no window) survives the strips being destroyed with Explorer. Passing
+        // the running timer's id replaces its interval instead of adding a second timer.
+        Some(ms) => st.timer = SetTimer(None, st.timer, ms, None),
+        None if st.timer != 0 => {
+            let _ = KillTimer(None, st.timer);
+            st.timer = 0;
+        }
+        None => {}
+    }
+}
+
+/// One check: create strips for new taskbars (redrawing everything if any were made), or just
+/// keep the existing ones in place.
+unsafe fn check(st: &mut State) {
+    if ensure(st) {
+        for i in 0..st.strips.len() {
+            render(st, i);
+        }
+    } else {
+        for one in &st.strips {
+            place(one);
+        }
+    }
 }
 
 static mut STATE: Option<State> = None;
@@ -126,33 +192,40 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new() });
         }
-        // Thread timer (no window): survives the strips being destroyed with Explorer.
-        let _ = SetTimer(None, 0, 2000, None);
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
             let st = STATE.as_mut().unwrap();
             if msg.hwnd.is_invalid() {
                 match msg.message {
                     WM_APP => {
-                        if let Some(items) = rx.try_iter().last() {
+                        // Battery rounds often bring the same items again: nothing to redraw then.
+                        if let Some(items) = rx.try_iter().last().filter(|i| *i != st.items) {
+                            let was_empty = st.items.is_empty();
                             st.items = items;
                             ensure(st);
                             for i in 0..st.strips.len() {
                                 render(st, i);
                             }
+                            if was_empty != st.items.is_empty() {
+                                // Something to show at last (often right after sign-in, while
+                                // Explorer is still bringing up taskbars): look a few times soon.
+                                st.burst = if was_empty { 0 } else { BURST_MS.len() };
+                                arm(st);
+                            }
                         }
                     }
+                    WM_RECHECK => {
+                        check(st);
+                        st.burst = 0;
+                        arm(st);
+                    }
                     WM_TIMER => {
-                        if ensure(st) {
-                            for i in 0..st.strips.len() {
-                                render(st, i);
-                            }
-                        } else {
-                            for one in &st.strips {
-                                place(one);
-                            }
+                        check(st);
+                        if st.burst < BURST_MS.len() {
+                            st.burst += 1;
+                            arm(st);
                         }
                     }
                     _ => {}
@@ -226,6 +299,8 @@ unsafe fn place(one: &One) {
 unsafe fn render(st: &mut State, idx: usize) {
     let Some(one) = st.strips.get(idx) else { return };
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
+    let (text_font, icon_font) = fonts(st, dpi);
+    let one = &st.strips[idx];
     let s = |v: i32| v * dpi / 96;
     let mut pr = RECT::default();
     let _ = GetWindowRect(one.parent, &mut pr);
@@ -233,11 +308,9 @@ unsafe fn render(st: &mut State, idx: usize) {
     if h <= 0 {
         return;
     }
-    let (glyph_px, text_px, gap, between, pad) = (s(16), s(12), s(4), s(14), s(6));
+    let (gap, between, pad) = (s(4), s(14), s(6));
 
     let dc = CreateCompatibleDC(None);
-    let text_font = CreateFontW(-text_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe UI Variable Text"));
-    let icon_font = CreateFontW(-glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("Segoe Fluent Icons"));
     let measure = |font: HFONT, t: &str| -> i32 {
         let old = SelectObject(dc, font.into());
         let w: Vec<u16> = t.encode_utf16().collect();
@@ -279,8 +352,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
     let Ok(dib) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-        let _ = DeleteObject(text_font.into());
-        let _ = DeleteObject(icon_font.into());
         let _ = DeleteDC(dc);
         return;
     };
@@ -384,8 +455,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     let _ = UpdateLayeredWindow(one.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
     SelectObject(dc, old_bmp);
     let _ = DeleteObject(dib.into());
-    let _ = DeleteObject(text_font.into());
-    let _ = DeleteObject(icon_font.into());
     let _ = DeleteDC(dc);
 }
 

@@ -1,0 +1,213 @@
+//! Sound Setups: applying and cycling them, audio events, volume levels, Sonar and OBS.
+
+use crate::*;
+
+impl App {
+    pub(crate) fn apply(&mut self, i: usize, notify: bool) {
+        if let Some(s) = self.settings.setups.get(i) {
+            // The Voicemeeter setup needs the Voicemeeter app running (owner, 2026-11-30).
+            if self.settings.voicemeeter && (s.default_output.name.contains("Voicemeeter") || s.comms_output.name.contains("Voicemeeter")) {
+                sys::ensure_voicemeeter();
+            }
+            let _ = self.audio.send(audio_thread::Cmd::Apply { setup: s.clone(), notify });
+        }
+    }
+
+    pub(crate) fn cycle(&mut self) {
+        let cur = self.current.or_else(|| matching_setup(&self.settings.setups, &self.state()));
+        if let Some(i) = next_in_cycle(self.settings.setups.len(), cur) {
+            self.apply(i, true);
+        } else {
+            self.notice("No Sound Setups yet");
+        }
+    }
+
+    pub(crate) fn state(&self) -> litetray_core::setup::AudioState {
+        litetray_core::setup::AudioState { default_output: self.snap.default_output.clone(), comms_output: self.snap.comms_output.clone() }
+    }
+
+    pub(crate) fn on_audio(&mut self, ev: Event) {
+        paths::log("on_audio");
+        match ev {
+            Event::Snapshot(s) => {
+                self.snap = s;
+                if let Some(i) = matching_setup(&self.settings.setups, &self.state()) {
+                    self.current = Some(i);
+                }
+                self.ensure_default_setups();
+                self.update_flyout();
+                self.update_settings_window();
+                self.refresh_tray();
+            }
+            Event::Applied { name, released, notify, error } => {
+                self.released = released;
+                self.current = self.settings.setups.iter().position(|s| s.name == name);
+                self.settings.last_setup = Some(name.clone());
+                self.settings.pins_released = released;
+                save_settings(&self.settings);
+                self.status = error.clone().unwrap_or_default();
+                if notify {
+                    match &error {
+                        Some(e) => self.notice(&format!("{name}: {e}")),
+                        None => self.notice(&name),
+                    }
+                }
+                if error.is_none() {
+                    self.sync_obs(&name);
+                }
+                let _ = self.audio.send(audio_thread::Cmd::Refresh);
+            }
+            Event::PinsUnsupported(msg) => {
+                self.status = format!("App Pins can't be saved on this Windows build ({msg}). Sound Setups still switch outputs.");
+                self.update_flyout();
+            }
+        }
+    }
+
+    /// When there are no setups yet: the Sonar and Voicemeeter setups if those integrations are
+    /// on and their devices exist; otherwise one setup per output, so the hotkey switches
+    /// between your speakers and headphones out of the box.
+    pub(crate) fn ensure_default_setups(&mut self) {
+        if !self.settings.setups.is_empty() || self.snap.outputs.is_empty() {
+            return;
+        }
+        self.add_integration_setup(0);
+        self.add_integration_setup(1);
+        if self.settings.setups.is_empty() {
+            let plain: Vec<_> = self.snap.outputs.iter().filter(|d| !is_virtual_output(&d.name)).take(4).cloned().collect();
+            if plain.len() >= 2 {
+                let short = |n: &str| n.split(" (").next().unwrap_or(n).to_string();
+                for d in &plain {
+                    // "Headphones (2- Arctis Nova 7)": the short name, or the part in brackets
+                    // when another output has the same short name.
+                    let mut name = short(&d.name);
+                    if plain.iter().filter(|o| short(&o.name) == name).count() > 1 {
+                        if let Some(inner) = d.name.split_once(" (").map(|(_, r)| r.trim_end_matches(')')) {
+                            name = inner.split_once("- ").filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit())).map(|(_, r)| r).unwrap_or(inner).to_string();
+                        }
+                    }
+                    let dev = DeviceRef { id: d.id.clone(), name: d.name.clone() };
+                    self.settings.setups.push(SoundSetup { name, default_output: dev.clone(), comms_output: dev, pins: PinPolicy::Keep });
+                }
+            }
+        }
+        if !self.settings.setups.is_empty() {
+            save_settings(&self.settings);
+        }
+    }
+
+    /// Adds the Sonar (0) or Voicemeeter (1) setup when that integration is on, its devices
+    /// exist and no setup by that name is there yet.
+    pub(crate) fn add_integration_setup(&mut self, which: usize) {
+        let find = |needle: &str| self.snap.outputs.iter().find(|d| d.name.contains(needle)).map(|d| DeviceRef { id: d.id.clone(), name: d.name.clone() });
+        let setup = match which {
+            0 if self.settings.sonar => match (find("Sonar - Gaming"), find("Sonar - Chat")) {
+                (Some(g), Some(c)) => Some(SoundSetup { name: "Sonar".into(), default_output: g, comms_output: c, pins: PinPolicy::Keep }),
+                _ => None,
+            },
+            1 if self.settings.voicemeeter => find("Voicemeeter VAIO").map(|v| SoundSetup { name: "Voicemeeter".into(), default_output: v.clone(), comms_output: v, pins: PinPolicy::Release }),
+            _ => None,
+        };
+        if let Some(s) = setup {
+            if !self.settings.setups.iter().any(|x| x.name == s.name) {
+                self.settings.setups.push(s);
+            }
+        }
+    }
+
+    pub(crate) fn setup_from_current(&self) -> Option<SoundSetup> {
+        let name_of = |id: &str| self.snap.outputs.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
+        if self.snap.default_output.is_empty() {
+            return None;
+        }
+        let mut n = self.settings.setups.len() + 1;
+        while self.settings.setups.iter().any(|s| s.name == format!("Setup {n}")) {
+            n += 1;
+        }
+        Some(SoundSetup {
+            name: format!("Setup {n}"),
+            default_output: DeviceRef { id: self.snap.default_output.clone(), name: name_of(&self.snap.default_output) },
+            comms_output: DeviceRef { id: self.snap.comms_output.clone(), name: name_of(&self.snap.comms_output) },
+            pins: PinPolicy::Keep,
+        })
+    }
+
+
+    pub(crate) fn set_level(&mut self, i: usize, level: i32) {
+        let level = level.clamp(0, 100);
+        let targets: Vec<usize> = if self.settings.brightness_link { (0..self.monitors.len()).collect() } else { vec![i] };
+        for t in targets {
+            let cal = self.settings.calibration(&self.monitors[t].edid);
+            let m = &mut self.monitors[t];
+            m.level = level;
+            let _ = m.tx.send(ddc::Cmd::Set(cal.to_monitor(level as u32, m.hw_max)));
+        }
+    }
+
+    /// Rows are updated in place: replacing a model rebuilds its rows, and a slider being
+    /// dragged would be destroyed mid-drag (Link made every drag step do that).
+    /// The default output is one of Sonar's virtual devices and Sonar answers: the master
+    /// slider then drives Sonar's own master volume.
+    pub(crate) fn master_is_sonar(&self) -> bool {
+        let default_name = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("");
+        self.settings.sonar && default_name.contains("SteelSeries Sonar") && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
+    }
+
+    /// OBS follows the Sound Setup: its scene, and each named audio input on the right device
+    /// (owner, 2026-11-30: Voicemeeter = scene "2p", Sonar = scene "Record").
+    pub(crate) fn sync_obs(&mut self, setup: &str) {
+        if !self.settings.obs_sync {
+            return;
+        }
+        let Some(rule) = self.settings.obs_rule(setup).cloned() else { return };
+        let mut audio = Vec::new();
+        for (input, device) in &rule.audio {
+            match self.snap.outputs.iter().find(|d| d.name.contains(device.as_str())) {
+                Some(d) => audio.push((input.clone(), d.id.clone())),
+                None => paths::log(&format!("obs: no output matches \"{device}\" for {input}")),
+            }
+        }
+        let _ = self.obs_tx.send(obs::Cmd::Apply { scene: rule.scene, audio });
+    }
+
+    pub(crate) fn on_obs(&mut self, o: obs::Outcome) {
+        paths::log(&format!("obs {o:?}"));
+        match o {
+            obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(&format!("OBS \u{2192} {scene}")),
+            obs::Outcome::Done { scene, fixed } => self.notice(&format!("OBS \u{2192} {scene} (fixed {})", fixed.join(", "))),
+            obs::Outcome::NotRunning => {}
+            obs::Outcome::Failed(e) => self.notice(&format!("OBS: {e}")),
+        }
+    }
+
+    pub(crate) fn on_sonar(&mut self, s: Option<sonar::State>) {
+        paths::log(&format!("sonar {s:?}"));
+        let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
+        let mut s = if self.settings.sonar { s } else { None };
+        // While the master slider is being dragged, keep its value rather than an older reading.
+        if Instant::now() < self.master_dragged_until {
+            if let (Some(new), Some(old)) = (s.as_mut(), self.sonar.as_ref()) {
+                new.master = old.master;
+            }
+        }
+        self.sonar = s;
+        self.update_flyout();
+        // The Sonar row arrives after the flyout opened: once it has grown, move it back up
+        // so it doesn't run past the taskbar.
+        if rows_changed && self.flyout.window().is_visible() {
+            slint::Timer::single_shot(Duration::from_millis(40), || with_app(|a| a.place_flyout()));
+        }
+    }
+
+    /// Sends all of Sonar's output channels to one device (the mic stays where it is).
+    pub(crate) fn set_sonar_output(&mut self, i: usize) {
+        let Some(s) = self.sonar.as_mut() else { return };
+        let Some(d) = s.outputs.get(i).cloned() else { return };
+        s.current = Some(d.id.clone());
+        // Sonar plays through this device: make sure Windows doesn't have it muted.
+        let _ = self.audio.send(audio_thread::Cmd::Unmute(d.id.clone()));
+        let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
+        self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)));
+        self.update_flyout();
+    }
+}
