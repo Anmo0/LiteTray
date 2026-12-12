@@ -61,7 +61,7 @@ impl App {
     }
 
     /// The headset switch: one check of the watched device (from a battery round or the
-    /// battery thread's 1-second check), and the setup it calls for.
+    /// battery thread's 2-second check), and the setup it calls for.
     pub(crate) fn headset_seen(&mut self, key: &str, seen: bool) {
         use litetray_core::headset_switch::Switch;
         // A check of a device picked before a settings change still in flight: not this one.

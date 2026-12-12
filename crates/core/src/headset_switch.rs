@@ -7,8 +7,9 @@
 pub const OFF_ROUNDS: u8 = 2;
 
 /// How often the battery thread asks the watched headset alone (milliseconds), so turning it on
-/// or off switches the sound within about 2 seconds. One small HID request each time.
-pub const WATCH_TICK_MS: u64 = 1000;
+/// switches the sound within about 2 seconds and turning it off within about 3. One small HID
+/// request each time.
+pub const WATCH_TICK_MS: u64 = 2000;
 
 /// Devices with no quick check (Logitech, Bluetooth, Xbox) are looked for this often (seconds)
 /// while they're off, instead of at the next slow 2-minute round.

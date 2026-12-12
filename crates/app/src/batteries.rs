@@ -445,7 +445,7 @@ fn read_built_in(all: &[Info]) -> Vec<Status> {
         .collect()
 }
 
-/// True for devices `read_one` can ask on their own (the headset switch's 1-second check).
+/// True for devices `read_one` can ask on their own (the headset switch's 2-second check).
 fn has_quick_read(key: &str) -> bool {
     DEVICES.iter().any(|t| t.key == key) || ["hs:", "razer:", "ini:"].iter().any(|p| key.starts_with(p))
 }
