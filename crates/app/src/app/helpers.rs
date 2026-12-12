@@ -53,11 +53,11 @@ pub(crate) fn device_glyph(kind: batteries::Kind) -> char {
     }
 }
 
-/// Battery glyph colour: green while charging, red when low, white otherwise.
-pub(crate) fn battery_tint(percent: u32, charging: bool) -> u32 {
+/// Battery glyph colour: green while charging, red below the low-battery level, white otherwise.
+pub(crate) fn battery_tint(percent: u32, charging: bool, low: u8) -> u32 {
     if charging {
         0x6CCB5F
-    } else if percent < litetray_core::battery::LOW_PERCENT as u32 {
+    } else if percent < low as u32 {
         0xFF6B6B
     } else {
         0xFFFFFF

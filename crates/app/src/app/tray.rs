@@ -304,6 +304,13 @@ impl App {
                 let label = windows::core::HSTRING::from(format!("Mute microphone\t{}", self.settings.mic_hotkey));
                 let _ = AppendMenuW(m, flags, MENU_MIC, &label);
             }
+            if self.settings.pomodoro {
+                let label = windows::core::HSTRING::from(self.pomodoro_menu_label());
+                let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO, &label);
+                if self.pomodoro.phase().is_some() {
+                    let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_STOP, w!("Stop Pomodoro"));
+                }
+            }
             if let Some(r) = &self.update {
                 let label = windows::core::HSTRING::from(format!("Update to {}", r.version));
                 let _ = AppendMenuW(m, MF_STRING, MENU_UPDATE, &label);
@@ -326,6 +333,8 @@ impl App {
                 MENU_EXIT => self.exit(),
                 MENU_UPDATE => self.install_update(),
                 MENU_MIC => self.toggle_mic(),
+                MENU_POMODORO => self.pomodoro_click(),
+                MENU_POMODORO_STOP => self.pomodoro_stop(),
                 MENU_RESTART_EXPLORER => {
                     self.ttb_stuck = false;
                     sys::restart_explorer();

@@ -16,3 +16,4 @@ pub mod usage;
 pub mod ai_prompt;
 pub mod custom_battery;
 pub mod headset_switch;
+pub mod pomodoro;
