@@ -5,8 +5,6 @@ use crate::*;
 impl App {
     pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
         paths::log(&format!("on_batteries {v:?}"));
-        // Before the last levels are held below: the switch goes by what answered this round.
-        self.headset_step(&v);
         // The odd read fails: hold the last good level for 3 minutes (a failed read makes the
         // battery thread read again in 15 s, so a good one comes well within that).
         for s in v.iter_mut() {
@@ -62,13 +60,14 @@ impl App {
         self.update_settings_window();
     }
 
-    /// The headset switch: one battery round for the watched device, and the setup it calls for.
-    fn headset_step(&mut self, v: &[batteries::Status]) {
+    /// The headset switch: one check of the watched device (from a battery round or the
+    /// battery thread's 1-second check), and the setup it calls for.
+    pub(crate) fn headset_seen(&mut self, key: &str, seen: bool) {
         use litetray_core::headset_switch::Switch;
-        if !self.settings.headset_switch || self.settings.headset_key.is_empty() {
+        // A check of a device picked before a settings change still in flight: not this one.
+        if !self.settings.headset_switch || self.settings.headset_key != key {
             return;
         }
-        let seen = v.iter().any(|s| s.key == self.settings.headset_key && s.is_on());
         let Some(sw) = self.headset_watch.step(seen) else { return };
         let name = match sw {
             Switch::On => self.settings.headset_on.clone(),

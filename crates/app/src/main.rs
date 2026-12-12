@@ -307,7 +307,7 @@ fn main() {
         fix_status: String::new(),
         fix_taken_told: false,
         batteries: Vec::new(),
-        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
+        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on))),
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),

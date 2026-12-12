@@ -445,10 +445,56 @@ fn read_built_in(all: &[Info]) -> Vec<Status> {
         .collect()
 }
 
+/// True for devices `read_one` can ask on their own (the headset switch's 1-second check).
+fn has_quick_read(key: &str) -> bool {
+    DEVICES.iter().any(|t| t.key == key) || ["hs:", "razer:", "ini:"].iter().any(|p| key.starts_with(p))
+}
+
+/// Whether the device with this key answers right now, asking it alone. None when it has no
+/// quick read; those go by the full rounds.
+pub fn read_one(present: &Present, key: &str) -> Option<bool> {
+    let all = &present.hid;
+    if let Some(t) = DEVICES.iter().find(|t| t.key == key) {
+        let ifaces: Vec<&Info> = all.iter().filter(|i| t.ids.contains(&(i.vid, i.pid))).collect();
+        return Some(
+            !ifaces.is_empty()
+                && match t.key {
+                    "viper" => razer(&ifaces).is_some(),
+                    "nova7" => nova7(&ifaces).is_some(),
+                    "dongle" => true,
+                    _ => false,
+                },
+        );
+    }
+    if let Some(rest) = key.strip_prefix("hs:") {
+        let (v, p) = rest.split_once(':')?;
+        let (vid, pid) = (u16::from_str_radix(v, 16).ok()?, u16::from_str_radix(p, 16).ok()?);
+        if vid == STEELSERIES && NOVA7_FAMILY.iter().any(|f| f.0 == pid) {
+            let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == vid && i.pid == pid).collect();
+            return Some(!ifaces.is_empty() && nova7(&ifaces).is_some());
+        }
+        let proto = HEADSETS.iter().find(|h| h.vid == vid && h.pids.contains(&pid))?;
+        let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == vid && i.pid == pid && !hid::is_bluetooth(&i.path)).collect();
+        return Some(!ifaces.is_empty() && headset(proto, &ifaces).is_some());
+    }
+    if let Some(p) = key.strip_prefix("razer:") {
+        let pid = u16::from_str_radix(p, 16).ok()?;
+        let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == RAZER && i.pid == pid).collect();
+        return Some(!ifaces.is_empty() && razer(&ifaces).is_some());
+    }
+    if key.starts_with("ini:") {
+        let c = present.custom.iter().find(|c| format!("ini:{:04x}:{:04x}:{}", c.vid, c.pid, c.name) == key)?;
+        let ifaces: Vec<&Info> = all.iter().filter(|i| i.vid == c.vid && i.pid == c.pid).collect();
+        return Some(!ifaces.is_empty() && custom(c, &ifaces).is_some());
+    }
+    None
+}
+
 pub enum Cmd {
     ReadNow,
-    /// Watch this battery key for the headset switch: while it's off, read every
-    /// `headset_switch::WATCH_SECS` so turning it on switches within seconds. None = stop.
+    /// Watch this battery key for the headset switch: ask it alone every
+    /// `headset_switch::WATCH_TICK_MS` (or, with no quick read, do a full round every
+    /// `WATCH_SECS` while it's off) and report it to `seen`. None = stop.
     Watch(Option<String>),
     /// A device was plugged in or out: list the devices again, then read.
     DevicesChanged,
@@ -456,8 +502,9 @@ pub enum Cmd {
 }
 
 /// Reads on `ReadNow` and `DevicesChanged`, and on its own every 15 s while anything charges or
-/// changes, every 2 minutes once it all holds still (`Pace`); `emit` gets each round's results.
-pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
+/// changes, every 2 minutes once it all holds still (`Pace`); `emit` gets each round's results,
+/// and `seen` whether the watched headset answered (key, on), after each round and each check.
+pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, bool) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("batteries".into())
@@ -475,23 +522,53 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
                 let round = read_present(&present);
                 let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
                 let mut wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
-                if let Some(k) = &watch {
-                    if !round.iter().any(|s| s.key == *k && s.is_on()) {
+                let watched = watch.as_ref().map(|k| (k.clone(), round.iter().any(|s| s.key == *k && s.is_on())));
+                let quick = watch.as_deref().is_some_and(has_quick_read);
+                if let Some((_, on)) = &watched {
+                    if !quick && !on {
                         wait = wait.min(litetray_core::headset_switch::WATCH_SECS);
                     }
                 }
                 emit(round);
+                let mut last = watched.as_ref().map(|w| w.1);
+                if let Some((k, on)) = watched {
+                    seen(k, on);
+                }
                 relist = false;
                 if relist_again {
                     relist_again = false;
                     relist = true;
                     wait = wait.min(RELIST_AGAIN_SECS);
                 }
+                // Wait for the next round; meanwhile ask the watched headset alone every tick.
+                // When it turns on or off, read everything at once so the flyout shows it too.
+                let tick = Duration::from_millis(litetray_core::headset_switch::WATCH_TICK_MS);
+                let deadline = std::time::Instant::now() + Duration::from_secs(wait);
                 let mut cmds: Vec<Cmd> = Vec::new();
-                match rx.recv_timeout(Duration::from_secs(wait)) {
-                    Ok(c) => cmds.push(c),
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
+                loop {
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    match rx.recv_timeout(if quick { left.min(tick) } else { left }) {
+                        Ok(c) => {
+                            cmds.push(c);
+                            break;
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                    let Some(k) = watch.as_ref().filter(|_| quick) else { continue };
+                    if std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    if let Some(on) = read_one(&present, k) {
+                        seen(k.clone(), on);
+                        if last != Some(on) {
+                            break;
+                        }
+                        last = Some(on);
+                    }
                 }
                 // Several flyout opens in a row only cause one read.
                 cmds.extend(rx.try_iter());
