@@ -553,6 +553,11 @@ export component SettingsWindow inherits Window {
     in-out property <[SetupEdit]> setups;
     in-out property <string> hotkey;
     in property <string> hotkey-status;
+    in-out property <bool> mic-mute;
+    in-out property <string> mic-hotkey;
+    in property <string> mic-status;
+    callback mic-mute-toggled(bool);
+    callback apply-mic-hotkey(string);
     in-out property <[CalibrationEdit]> calibrations;
     in property <[string]> monitor-names;
     in-out property <int> notice-monitor;
@@ -584,6 +589,8 @@ export component SettingsWindow inherits Window {
     callback start-with-windows-toggled(bool);
     callback battery-toggled(int, bool);
     callback save-device-list();
+    callback copy-ai-prompt();
+    in property <string> ai-prompt-status;
     in property <string> usage-status;
     callback measure-usage();
     callback open-tray-settings();
@@ -745,6 +752,25 @@ export component SettingsWindow inherits Window {
                                 Button { text: "Apply"; clicked => { root.apply-hotkey(hk.text); } }
                             }
                         }
+                        Card {
+                            Row {
+                                icon: "\u{EC54}";
+                                title: "Mute the microphone with a hotkey";
+                                description: root.mic-status != "" ? root.mic-status : "Works anywhere, even in a game. While it's muted the tray icon turns into a red microphone.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.mic-mute;
+                                    toggled => { root.mic-mute-toggled(self.checked); }
+                                }
+                            }
+                            if root.mic-mute: Divider { }
+                            if root.mic-mute: Row {
+                                title: "Hotkey";
+                                description: "Mutes and unmutes the default microphones, the one Discord uses included.";
+                                mk := LineEdit { width: 170px; text: root.mic-hotkey; accepted => { root.apply-mic-hotkey(self.text); } }
+                                Button { text: "Apply"; clicked => { root.apply-mic-hotkey(mk.text); } }
+                            }
+                        }
                         HorizontalLayout {
                             padding-top: 12px;
                             GroupTitle { text: "Sound setups"; vertical-alignment: center; horizontal-stretch: 1; }
@@ -856,6 +882,16 @@ export component SettingsWindow inherits Window {
                                 title: "A device is missing?";
                                 description: "Saves a list of the receivers and devices on this PC. Send it to the developer so its battery can be added.";
                                 Button { text: "Save device list"; clicked => { root.save-device-list(); } }
+                            }
+                        }
+                        // Optional extra, last on the page: a prompt for the user's own AI, which writes
+                        // batteries.ini (LiteTray's format for devices it doesn't know yet).
+                        Card {
+                            Row {
+                                icon: "\u{E8C8}";
+                                title: "Let your AI add a device";
+                                description: root.ai-prompt-status != "" ? root.ai-prompt-status : "Copies a ready prompt. Paste it into an AI that can work on this PC, like Codex, Claude Code or Antigravity, and it writes batteries.ini for LiteTray.";
+                                Button { text: "Copy prompt"; clicked => { root.copy-ai-prompt(); } }
                             }
                         }
                     }

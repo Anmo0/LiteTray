@@ -7,6 +7,7 @@
 
 use crate::hid::{self, Dev, Info};
 use litetray_core::battery::*;
+use litetray_core::custom_battery::{self, Custom};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 
@@ -242,12 +243,88 @@ fn is_built_in(i: &Info) -> bool {
 pub struct Present {
     hid: Vec<Info>,
     bt: Vec<String>,
+    custom: Vec<Custom>,
 }
 
 impl Present {
     pub fn list() -> Self {
-        Present { hid: hid::list(), bt: crate::bluetooth::enumerators() }
+        Present { hid: hid::list(), bt: crate::bluetooth::enumerators(), custom: custom_devices().0 }
     }
+}
+
+/// batteries.ini: its entries and its problems, and whether the file is there at all.
+pub fn custom_devices() -> (Vec<Custom>, Vec<String>, bool) {
+    match std::fs::read_to_string(crate::paths::batteries_file()) {
+        Ok(text) => {
+            let (d, e) = custom_battery::parse(&text);
+            (d, e, true)
+        }
+        Err(_) => (Vec::new(), Vec::new(), false),
+    }
+}
+
+/// The Batteries page's line about batteries.ini (empty when there's no file).
+pub fn custom_summary() -> String {
+    let (d, e, found) = custom_devices();
+    custom_battery::summary(found, d.len(), &e)
+}
+
+/// One batteries.ini entry: its request on the collection it names, the reply decoded as it says.
+fn custom(c: &Custom, ifaces: &[&Info]) -> Option<Reading> {
+    let iface = match c.interface {
+        Some((page, usage)) => ifaces.iter().find(|i| i.usage_page == page && i.usage == usage),
+        None => ifaces.iter().find(|i| i.usage_page >= 0xFF00 && if c.feature { i.feature_len > 0 } else { i.output_len > 0 }),
+    }?;
+    let strip = |raw: &[u8]| -> Vec<u8> { if raw.first() == Some(&0) { raw[1..].to_vec() } else { raw.to_vec() } };
+    if c.feature {
+        let dev = Dev::open_for_features(&iface.path)?;
+        let mut req = c.request.clone();
+        req.resize(req.len().max(iface.feature_len), 0);
+        if !dev.set_feature(&req) {
+            return None;
+        }
+        let mut buf = vec![0u8; iface.feature_len.max(c.request.len())];
+        buf[0] = c.request[0];
+        if !dev.get_feature(&mut buf) {
+            return None;
+        }
+        return c.decode(&strip(&buf));
+    }
+    let dev = Dev::open(&iface.path)?;
+    if !dev.write(&c.request, iface.output_len) {
+        return None;
+    }
+    // Other reports can arrive on the same collection, so look at a few.
+    for _ in 0..4 {
+        let raw = dev.read(iface.input_len.max(8), Duration::from_millis(400))?;
+        if let Some(r) = c.decode(&strip(&raw)) {
+            return Some(r);
+        }
+    }
+    None
+}
+
+fn read_custom(present: &Present) -> Vec<Status> {
+    present
+        .custom
+        .iter()
+        .filter_map(|c| {
+            let ifaces: Vec<&Info> = present.hid.iter().filter(|i| i.vid == c.vid && i.pid == c.pid).collect();
+            if ifaces.is_empty() {
+                return None;
+            }
+            let kind = match c.kind.as_str() {
+                "mouse" => Kind::Mouse,
+                "keyboard" => Kind::Keyboard,
+                "headset" => Kind::Headset,
+                "controller" => Kind::Controller,
+                _ => Kind::Other,
+            };
+            // Unknown (a dash) while the device is plugged in but doesn't answer, like the built-in ones.
+            let level = custom(c, &ifaces).map(Level::Battery).unwrap_or(Level::Unknown);
+            Some(Status { key: format!("ini:{:04x}:{:04x}:{}", c.vid, c.pid, c.name), name: c.name.clone(), kind, level })
+        })
+        .collect()
 }
 
 /// Lists the devices again this often even with no device change heard.
@@ -266,6 +343,7 @@ pub fn read_all() -> Vec<Status> {
 pub fn read_present(present: &Present) -> Vec<Status> {
     let all = &present.hid;
     let mut out = read_built_in(all);
+    out.extend(read_custom(present));
     out.extend(read_razer(all));
     out.extend(crate::logitech::read(all));
     out.extend(read_headsets(all));

@@ -31,6 +31,9 @@ impl App {
         w.set_setups(ModelRc::new(VecModel::from(setups)));
         w.set_hotkey(self.settings.cycle_hotkey.as_str().into());
         w.set_hotkey_status(self.hotkey_status.as_str().into());
+        w.set_mic_mute(self.settings.mic_mute);
+        w.set_mic_hotkey(self.settings.mic_hotkey.as_str().into());
+        w.set_mic_status(self.mic_status.as_str().into());
         let cals: Vec<CalibrationEdit> = self
             .monitors
             .iter()
@@ -58,6 +61,8 @@ impl App {
             .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.iter().any(|h| *h == s.key) })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
+        let ai_line: Vec<String> = [self.ai_prompt_status.clone(), batteries::custom_summary()].into_iter().filter(|s| !s.is_empty()).collect();
+        w.set_ai_prompt_status(ai_line.join(" ").into());
         w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
         w.set_check_updates(self.settings.check_updates);
         w.set_beta_updates(self.settings.beta_updates);

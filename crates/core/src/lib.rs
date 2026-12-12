@@ -13,3 +13,5 @@ pub mod update;
 pub mod prayer;
 pub mod crash;
 pub mod usage;
+pub mod ai_prompt;
+pub mod custom_battery;

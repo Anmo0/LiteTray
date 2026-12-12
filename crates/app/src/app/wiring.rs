@@ -102,6 +102,22 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.update_settings_window();
     }));
+    w.on_mic_mute_toggled(|on| with_app(move |a| {
+        a.settings.mic_mute = on;
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.read_mic();
+        a.update_settings_window();
+    }));
+    w.on_apply_mic_hotkey(|t| with_app(move |a| {
+        let t = t.trim().to_string();
+        if !t.is_empty() {
+            a.settings.mic_hotkey = t;
+        }
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
     w.on_calibration_changed(|i, min, max| with_app(move |a| {
         if let Some(m) = a.monitors.get(i as usize) {
             let edid = m.edid.clone();
@@ -140,6 +156,24 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
                 let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
                 open_uri(PCWSTR(p.as_ptr()));
             }
+        });
+    });
+    // Builds the prompt off the UI thread (the device list reads every HID device), then copies it.
+    w.on_copy_ai_prompt(|| {
+        with_app(|a| {
+            a.ai_prompt_status = "Reading the devices on this PC…".into();
+            a.update_settings_window();
+        });
+        std::thread::spawn(|| {
+            let text = litetray_core::ai_prompt::build(env!("CARGO_PKG_VERSION"), &batteries::device_report());
+            post(move |a| {
+                a.ai_prompt_status = if layout_fix::copy_text(a.hwnd, &text) {
+                    "Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini.".into()
+                } else {
+                    "Couldn't reach the clipboard. Try again.".into()
+                };
+                a.update_settings_window();
+            });
         });
     });
     // Samples LiteTray's own CPU, memory and handles for ten minutes, then opens usage.txt.
