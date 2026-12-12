@@ -77,8 +77,11 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_STRIP_CLICK => {
             let strip = HWND(wp.0 as _);
+            let right = lp.0 & taskbar::RIGHT_CLICK != 0;
             if lp.0 as u8 == taskbar::GROUP_PRAYER {
                 with_app(move |a| a.toggle_prayer(strip));
+            } else if lp.0 as u8 == taskbar::GROUP_POMODORO {
+                with_app(move |a| if right { a.pomodoro_stop() } else { a.pomodoro_click() });
             } else {
                 with_app(move |a| a.toggle_card(strip));
             }
@@ -133,6 +136,7 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                     a.reread_monitors();
                     // The clock jumped while asleep: show the right prayer at once.
                     a.tick_prayer();
+                    a.tick_pomodoro();
                 }),
                 _ => {}
             }

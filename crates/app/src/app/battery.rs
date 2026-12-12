@@ -40,10 +40,10 @@ impl App {
                         self.low_armed.last_mut().unwrap()
                     }
                 };
-                if litetray_core::battery::low_battery_alert(&mut slot.1, r) {
+                if litetray_core::battery::low_battery_alert(&mut slot.1, r, self.settings.low_battery) {
                     // "Charge your mouse" with the device's own glyph, not a warning sign.
                     let kind = s.kind.noun();
-                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.kind)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false)));
+                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.kind)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false, self.settings.low_battery)));
                     self.tray.notify_with(&format!("Charge your {kind}"), &format!("{} is at {}%.", s.name, r.percent), pic);
                 }
             }
@@ -118,7 +118,7 @@ impl App {
                         format!("{}%", r.percent),
                         taskbar::battery_glyph(r.percent as u32, r.charging).to_string(),
                         if r.charging { "Charging" } else { "On battery" },
-                        battery_tint(r.percent as u32, r.charging),
+                        battery_tint(r.percent as u32, r.charging, self.settings.low_battery),
                     ),
                     batteries::Level::Connected => (String::new(), String::new(), "Connected", 0xFFFFFF),
                     batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
@@ -146,14 +146,16 @@ impl App {
                     device: device_glyph(s.kind),
                     battery: Some(taskbar::battery_glyph(r.percent as u32, r.charging)),
                     text: format!("{}%", r.percent),
-                    tint: battery_tint(r.percent as u32, r.charging),
+                    tint: battery_tint(r.percent as u32, r.charging, self.settings.low_battery),
                     group: taskbar::GROUP_BATTERIES,
+                    text_px: taskbar::TEXT_PX,
                 }),
                 _ => None,
             })
             .collect();
         let mut items = items;
         items.extend(self.prayer_item.clone());
+        items.extend(self.pomodoro_item.clone());
         self.strip.set(items);
     }
 

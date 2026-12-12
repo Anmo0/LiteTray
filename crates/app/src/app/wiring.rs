@@ -234,6 +234,38 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         a.register_fix_hotkeys();
         a.update_settings_window();
     }));
+    w.on_low_battery_changed(|v| with_app(move |a| {
+        use litetray_core::battery::{LOW_MAX, LOW_MIN};
+        a.settings.low_battery = (v.clamp(LOW_MIN as i32, LOW_MAX as i32)) as u8;
+        save_settings(&a.settings);
+        // A device below the new level gets its notice on the next read, unless it already
+        // had one since its last charge.
+        a.refresh_battery_icons();
+        a.update_flyout();
+    }));
+    w.on_pomodoro_toggled(|on| with_app(move |a| {
+        a.settings.pomodoro = on;
+        save_settings(&a.settings);
+        a.tick_pomodoro();
+    }));
+    w.on_pomodoro_minutes_changed(|focus, brk| with_app(move |a| {
+        use litetray_core::pomodoro::{MAX_BREAK_MIN, MAX_FOCUS_MIN};
+        a.settings.pomodoro_focus = focus.clamp(1, MAX_FOCUS_MIN as i32) as u32;
+        a.settings.pomodoro_break = brk.clamp(1, MAX_BREAK_MIN as i32) as u32;
+        save_settings(&a.settings);
+        // A running focus or break keeps its end; the new lengths apply from the next one.
+        a.tick_pomodoro();
+    }));
+    w.on_counter_size_changed(|i| with_app(move |a| {
+        let sizes = litetray_core::settings::COUNTER_SIZES;
+        a.settings.counter_size = sizes[(i.max(0) as usize).min(sizes.len() - 1)];
+        save_settings(&a.settings);
+        a.prayer_item = None;
+        a.pomodoro_item = None;
+        a.tick_prayer();
+        a.tick_pomodoro();
+        a.refresh_battery_icons();
+    }));
     w.on_prayer_toggled(|on| with_app(move |a| {
         a.settings.prayer = on;
         save_settings(&a.settings);
