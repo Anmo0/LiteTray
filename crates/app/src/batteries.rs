@@ -83,6 +83,11 @@ pub struct Status {
 }
 
 impl Status {
+    /// The device answered: a level, or present without one (the dongle headset).
+    pub fn is_on(&self) -> bool {
+        !matches!(self.level, Level::Unknown)
+    }
+
     pub fn text(&self) -> String {
         match &self.level {
             Level::Battery(r) => format!("{}%{}", r.percent, if r.charging { " ⚡" } else { "" }),
@@ -442,6 +447,9 @@ fn read_built_in(all: &[Info]) -> Vec<Status> {
 
 pub enum Cmd {
     ReadNow,
+    /// Watch this battery key for the headset switch: while it's off, read every
+    /// `headset_switch::WATCH_SECS` so turning it on switches within seconds. None = stop.
+    Watch(Option<String>),
     /// A device was plugged in or out: list the devices again, then read.
     DevicesChanged,
     Quit,
@@ -458,6 +466,7 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
             let mut present = Present::list();
             let mut listed = std::time::Instant::now();
             let (mut relist, mut relist_again) = (false, false);
+            let mut watch: Option<String> = None;
             loop {
                 if relist || listed.elapsed() > RELIST {
                     present = Present::list();
@@ -466,6 +475,11 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
                 let round = read_present(&present);
                 let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
                 let mut wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
+                if let Some(k) = &watch {
+                    if !round.iter().any(|s| s.key == *k && s.is_on()) {
+                        wait = wait.min(litetray_core::headset_switch::WATCH_SECS);
+                    }
+                }
                 emit(round);
                 relist = false;
                 if relist_again {
@@ -484,6 +498,7 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static) -> Sender<Cmd> {
                 for c in cmds {
                     match c {
                         Cmd::Quit => return,
+                        Cmd::Watch(k) => watch = k,
                         Cmd::DevicesChanged => {
                             relist = true;
                             relist_again = true;
