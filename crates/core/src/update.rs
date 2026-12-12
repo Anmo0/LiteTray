@@ -35,7 +35,24 @@ pub struct Release {
 /// its `.sha256` file (a release without a checksum is never offered).
 pub fn parse_latest(json: &str) -> Option<Release> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    if v["draft"].as_bool() == Some(true) || v["prerelease"].as_bool() == Some(true) {
+    release(&v, false)
+}
+
+/// For test versions: the highest-versioned release in GitHub's `/releases` list, pre-releases
+/// included (the owner publishes a test version as a pre-release; unticking "pre-release" later
+/// makes it the latest for everyone). Drafts and releases without exe and checksum are skipped.
+pub fn parse_newest(json: &str) -> Option<Release> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    v.as_array()?
+        .iter()
+        .filter_map(|r| release(r, true))
+        .filter_map(|r| parse_version(&r.version).map(|n| (n, r)))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, r)| r)
+}
+
+fn release(v: &serde_json::Value, prerelease_ok: bool) -> Option<Release> {
+    if v["draft"].as_bool() == Some(true) || (!prerelease_ok && v["prerelease"].as_bool() == Some(true)) {
         return None;
     }
     let tag = v["tag_name"].as_str()?;
@@ -99,6 +116,19 @@ mod tests {
         assert_eq!(parse_latest(&no_sha), None, "never offer a release without a checksum");
         assert_eq!(parse_latest(&LATEST.replace("\"prerelease\": false", "\"prerelease\": true")), None);
         assert_eq!(parse_latest("not json"), None);
+    }
+
+    #[test]
+    fn test_versions_take_the_highest_release_pre_releases_included() {
+        let pre = LATEST.replace("v1.2.0", "v1.3.0").replace("\"prerelease\": false", "\"prerelease\": true");
+        let draft = LATEST.replace("v1.2.0", "v9.0.0").replace("\"draft\": false", "\"draft\": true");
+        let no_sha = LATEST.replace("v1.2.0", "v2.0.0").replace("litetray.exe.sha256\"", "notes.txt\"");
+        let list = format!("[{LATEST}, {pre}, {draft}, {no_sha}]");
+        assert_eq!(parse_newest(&list).map(|r| r.version).as_deref(), Some("1.3.0"), "drafts and releases without a checksum are skipped");
+        assert_eq!(parse_latest(&pre), None, "everyone else never sees a pre-release");
+        assert_eq!(parse_newest(&format!("[{LATEST}]")).map(|r| r.version).as_deref(), Some("1.2.0"));
+        assert_eq!(parse_newest("[]"), None);
+        assert_eq!(parse_newest("{}"), None);
     }
 
     #[test]

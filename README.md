@@ -46,6 +46,7 @@ Everything here works with plain Windows: no other app needed.
 
 ### Updates
 - **One-click updates.** Every 3 days LiteTray asks GitHub whether a newer release is out. When there is one, Windows shows a notification and the tray menu gets *Update to x.y.z*. LiteTray downloads it, checks it against the release's SHA-256 checksum (and refuses it if they differ), replaces itself and restarts. The check can be turned off in Settings.
+- **Test versions first** (off by default). With Settings → Updates → *Get test versions first* on, LiteTray also takes releases marked *pre-release* on GitHub. Publish a release as a pre-release to try it on your own PC; untick *pre-release* once it's good, and everyone else gets it on their next check.
 
 ## Integrations
 
@@ -89,6 +90,8 @@ LiteTray replaced three apps on the PC it was built for. Each was measured idle 
 
 CPU at idle is about 0% for all of them, LiteTray included (0.01% over a 30 s sample). The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
 
+To measure it on your own PC, open Settings → General → *Measure how much LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
+
 LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
 
 ## Install
@@ -105,7 +108,7 @@ LiteTray is for **Windows 11** (x64).
 
   The exe is `target\release\litetray.exe`. `cargo test --workspace` runs the tests for the pure logic in `crates/core`.
 
-**Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.2.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`).
+**Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.2.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`). To try a release before friends get it, tick *Set as a pre-release* when publishing it; only PCs with *Get test versions first* on take it until it's unticked.
 
 On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window.
 
@@ -121,7 +124,7 @@ audio = Game => SteelSeries Sonar - Gaming ; Discord => SteelSeries Sonar - Chat
 
 ## If Windows warns about LiteTray
 
-Until code signing is granted (below), `litetray.exe` is unsigned and new, so SmartScreen may say "Windows protected your PC" and Microsoft Defender's cloud check can flag it as a false positive. What LiteTray does to look like what it is:
+`litetray.exe` is unsigned and new, so SmartScreen may say "Windows protected your PC" and Microsoft Defender's cloud check can flag it as a false positive. What LiteTray does to look like what it is:
 
 - No hidden helper programs: Start with Windows registers its sign-in task through Task Scheduler's own API (no `schtasks.exe`, no temporary files), and **Restart Explorer** goes through Restart Manager, the API installers use (no `taskkill`).
 - Nothing starts with Windows, and nothing is downloaded, unless you turn it on or ask for an update. Updates are checked against the SHA-256 published with each release.
@@ -131,11 +134,15 @@ If Defender removes it anyway, report the false positive at [microsoft.com/wdsi/
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until it is granted, release builds are unsigned).
+Release builds are not code-signed for now. If they are signed later, these rules apply:
 
 - Releases are built only by GitHub Actions from this repository's public source (`.github/workflows/release.yml`); nothing built on a personal PC is signed.
 - Committer and reviewer: [Anmo0](https://github.com/Anmo0). Approver: [Anmo0](https://github.com/Anmo0) approves every signing request.
 - Every release has a SHA-256 checksum next to the exe; the built-in updater refuses a download that doesn't match it.
+
+## If LiteTray stops
+
+If LiteTray closes by itself, it writes what happened to `%APPDATA%\LiteTray\crash.txt`: the time, the version, and where in the code it stopped. Nothing is sent anywhere. Attach that file to an [issue](../../issues) so it can be fixed. The file keeps only the newest entries and stays under 32 KB.
 
 ## Privacy
 
@@ -144,7 +151,7 @@ LiteTray doesn't collect, send or share any data. Its only internet connection i
 ## Uninstall
 
 1. Right-click the tray icon, untick *Start with Windows*, then choose *Exit*.
-2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins and kept wallpaper pictures).
+2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins, kept wallpaper pictures and any crash.txt).
 
 If the wallpaper keeper set your wallpaper, pick another one in Windows Settings first, since the pictures live in that folder. LiteTray installs nothing else.
 

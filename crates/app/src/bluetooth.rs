@@ -2,6 +2,10 @@
 //! Bluetooth & devices). Works for any Bluetooth headset, mouse or keyboard that reports one,
 //! with no vendor code. Windows keeps the level on one of the device's driver nodes; the
 //! device's own name is on its BTHENUM\DEV_ / BTHLE\DEV_ node in the same container.
+//!
+//! Listing every device node on the PC is the costly part (hundreds of nodes), so that is done
+//! only by `enumerators`, when devices change; each read then asks just the Bluetooth
+//! enumerators it found (BTHENUM, BTHLE, BTHLEDEVICE, ...).
 
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -50,10 +54,12 @@ fn text(buf: &[u8]) -> String {
     String::from_utf16_lossy(&w)
 }
 
-fn nodes() -> Vec<Node> {
-    let mut out = Vec::new();
+/// Calls `each` with every present device node of `enumerator` (None: every node on the PC).
+fn for_each_node(enumerator: Option<&str>, mut each: impl FnMut(HDEVINFO, &SP_DEVINFO_DATA)) {
+    let wide: Option<Vec<u16>> = enumerator.map(|e| e.encode_utf16().chain(Some(0)).collect());
+    let filter = wide.as_ref().map(|w| PCWSTR(w.as_ptr())).unwrap_or(PCWSTR::null());
     unsafe {
-        let Ok(set) = SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { return out };
+        let Ok(set) = SetupDiGetClassDevsW(None, filter, None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { return };
         let mut i = 0;
         loop {
             let mut dev = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
@@ -61,25 +67,49 @@ fn nodes() -> Vec<Node> {
                 break;
             }
             i += 1;
-            let Some(instance) = prop(set, &dev, &DEVPKEY_Device_InstanceId).map(|b| text(&b)) else { continue };
-            // Only Bluetooth devices: their nodes sit under BTHENUM, BTHLE, BTHLEDEVICE or BTHHFENUM.
-            if !instance.to_ascii_uppercase().starts_with("BTH") {
-                continue;
-            }
-            let Some(container) = prop(set, &dev, &DEVPKEY_Device_ContainerId).filter(|b| b.len() >= 16).map(|b| GUID::from_u128(u128::from_le_bytes(b[..16].try_into().unwrap()))) else { continue };
-            let name = prop(set, &dev, &DEVPKEY_Device_FriendlyName).or_else(|| prop(set, &dev, &DEVPKEY_Device_DeviceDesc)).map(|b| text(&b)).unwrap_or_default();
-            let battery = prop(set, &dev, &BATTERY).and_then(|b| b.first().copied()).filter(|&p| p <= 100);
-            let connected = prop(set, &dev, &CONNECTED).and_then(|b| b.first().copied()).map(|b| b != 0);
-            out.push(Node { instance, name, container, battery, connected });
+            each(set, &dev);
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+}
+
+/// The Bluetooth enumerators present now ("BTHENUM", "BTHLEDEVICE", ...), from one pass over
+/// every device node. Bluetooth nodes are those whose instance id starts with BTH.
+pub fn enumerators() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for_each_node(None, |set, dev| {
+        let Some(instance) = prop(set, dev, &DEVPKEY_Device_InstanceId).map(|b| text(&b)) else { return };
+        let Some(e) = instance.split('\\').next().map(|e| e.to_ascii_uppercase()) else { return };
+        if e.starts_with("BTH") && !out.contains(&e) {
+            out.push(e);
+        }
+    });
+    out
+}
+
+fn nodes(enumerators: &[String]) -> Vec<Node> {
+    let mut out = Vec::new();
+    for e in enumerators {
+        for_each_node(Some(e), |set, dev| {
+            let Some(instance) = prop(set, dev, &DEVPKEY_Device_InstanceId).map(|b| text(&b)) else { return };
+            // Only Bluetooth devices: their nodes sit under BTHENUM, BTHLE, BTHLEDEVICE or BTHHFENUM.
+            if !instance.to_ascii_uppercase().starts_with("BTH") {
+                return;
+            }
+            let Some(container) = prop(set, dev, &DEVPKEY_Device_ContainerId).filter(|b| b.len() >= 16).map(|b| GUID::from_u128(u128::from_le_bytes(b[..16].try_into().unwrap()))) else { return };
+            let name = prop(set, dev, &DEVPKEY_Device_FriendlyName).or_else(|| prop(set, dev, &DEVPKEY_Device_DeviceDesc)).map(|b| text(&b)).unwrap_or_default();
+            let battery = prop(set, dev, &BATTERY).and_then(|b| b.first().copied()).filter(|&p| p <= 100);
+            let connected = prop(set, dev, &CONNECTED).and_then(|b| b.first().copied()).map(|b| b != 0);
+            out.push(Node { instance, name, container, battery, connected });
+        });
     }
     out
 }
 
-/// Connected Bluetooth devices that report a battery level, one per physical device.
-pub fn read() -> Vec<Device> {
-    let all = nodes();
+/// Connected Bluetooth devices that report a battery level, one per physical device, from the
+/// nodes of `enumerators` (see `enumerators`).
+pub fn read(enumerators: &[String]) -> Vec<Device> {
+    let all = nodes(enumerators);
     let mut out: Vec<Device> = Vec::new();
     for n in all.iter().filter(|n| n.battery.is_some()) {
         let id = format!("{:?}", n.container);
