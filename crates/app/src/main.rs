@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{apollo, batteries, usage, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -30,6 +30,7 @@ use app::*;
 const HK_CYCLE: i32 = 1;
 const HK_BRIGHT_UP: i32 = 2;
 const HK_BRIGHT_DOWN: i32 = 3;
+const HK_MIC: i32 = 4;
 /// Layout fix: smart, to Arabic, to English, undo.
 const HK_FIX: [i32; 4] = [10, 11, 12, 13];
 const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
@@ -42,7 +43,11 @@ const MENU_STARTUP: usize = 2;
 const MENU_EXIT: usize = 3;
 const MENU_RESTART_EXPLORER: usize = 4;
 const MENU_UPDATE: usize = 5;
+const MENU_MIC: usize = 6;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
+/// Segoe Fluent Icons MicOff, drawn red on the tray icon while the microphone is muted.
+const MIC_OFF: char = '\u{EC54}';
+const MIC_OFF_RED: u32 = 0xFF6B6B;
 
 struct Mon {
     edid: String,
@@ -141,6 +146,14 @@ struct App {
     prayer_day: Option<litetray_core::prayer::Day>,
     /// The next prayer tick: at the turn of each minute, or each second while the card is open.
     prayer_timer: slint::Timer,
+    /// The default microphones are muted (shown on the tray icon).
+    mic_muted: bool,
+    /// The headset the sound switch watches (on/off between battery rounds).
+    headset_watch: litetray_core::headset_switch::Watch,
+    /// Why the mic hotkey isn't working (taken by another app); empty when it is.
+    mic_status: String,
+    /// The Batteries page's line under "Let your AI add a device" after a copy.
+    ai_prompt_status: String,
 }
 
 thread_local! {
@@ -294,7 +307,7 @@ fn main() {
         fix_status: String::new(),
         fix_taken_told: false,
         batteries: Vec::new(),
-        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v))),
+        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on))),
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
@@ -326,6 +339,10 @@ fn main() {
         card_anchor: None,
         low_armed: Vec::new(),
         battery_last: Vec::new(),
+        mic_muted: false,
+        headset_watch: Default::default(),
+        mic_status: String::new(),
+        ai_prompt_status: String::new(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -334,6 +351,8 @@ fn main() {
         a.refresh_tray();
         paths::log("start: hotkeys");
         a.register_hotkeys();
+        a.read_mic();
+        a.watch_headset();
         paths::log("start: monitors");
         a.load_monitors();
         paths::log("start: audio refresh");

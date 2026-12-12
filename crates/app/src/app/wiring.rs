@@ -102,6 +102,55 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.update_settings_window();
     }));
+    w.on_mic_mute_toggled(|on| with_app(move |a| {
+        a.settings.mic_mute = on;
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.read_mic();
+        a.update_settings_window();
+    }));
+    // The headset switch: on/off, the device, and the setups for on and off (indexes; -1 = none).
+    w.on_headset_switch_changed(|on, dev, on_i, off_i| with_app(move |a| {
+        let choices = a.headset_choices();
+        let old_key = a.settings.headset_key.clone();
+        a.settings.headset_switch = on;
+        let pick = usize::try_from(dev)
+            .ok()
+            .and_then(|i| choices.get(i))
+            .or_else(|| if old_key.is_empty() { choices.iter().find(|c| c.2 == batteries::Kind::Headset).or(choices.first()) } else { None });
+        if let Some((k, n, _)) = pick {
+            a.settings.headset_key = k.clone();
+            a.settings.headset_name = n.trim_end_matches(" (off now)").to_string();
+        }
+        let names: Vec<String> = a.settings.setups.iter().map(|s| s.name.clone()).collect();
+        let new_device = a.settings.headset_key != old_key;
+        if new_device || (a.settings.headset_on.is_empty() && a.settings.headset_off.is_empty()) {
+            // A new headset: guess its setup from the outputs' names.
+            let outs: Vec<&str> = a.settings.setups.iter().map(|s| s.default_output.name.as_str()).collect();
+            let (g_on, g_off) = litetray_core::headset_switch::guess_setups(&a.settings.headset_name, &outs);
+            a.settings.headset_on = g_on.map(|i| names[i].clone()).unwrap_or_default();
+            a.settings.headset_off = g_off.map(|i| names[i].clone()).unwrap_or_default();
+        } else {
+            if let Some(n) = usize::try_from(on_i).ok().and_then(|i| names.get(i)) {
+                a.settings.headset_on = n.clone();
+            }
+            if let Some(n) = usize::try_from(off_i).ok().and_then(|i| names.get(i)) {
+                a.settings.headset_off = n.clone();
+            }
+        }
+        save_settings(&a.settings);
+        a.watch_headset();
+        a.update_settings_window();
+    }));
+    w.on_apply_mic_hotkey(|t| with_app(move |a| {
+        let t = t.trim().to_string();
+        if !t.is_empty() {
+            a.settings.mic_hotkey = t;
+        }
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
     w.on_calibration_changed(|i, min, max| with_app(move |a| {
         if let Some(m) = a.monitors.get(i as usize) {
             let edid = m.edid.clone();
@@ -140,6 +189,24 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
                 let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
                 open_uri(PCWSTR(p.as_ptr()));
             }
+        });
+    });
+    // Builds the prompt off the UI thread (the device list reads every HID device), then copies it.
+    w.on_copy_ai_prompt(|| {
+        with_app(|a| {
+            a.ai_prompt_status = "Reading the devices on this PC…".into();
+            a.update_settings_window();
+        });
+        std::thread::spawn(|| {
+            let text = litetray_core::ai_prompt::build(env!("CARGO_PKG_VERSION"), &batteries::device_report());
+            post(move |a| {
+                a.ai_prompt_status = if layout_fix::copy_text(a.hwnd, &text) {
+                    "Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini.".into()
+                } else {
+                    "Couldn't reach the clipboard. Try again.".into()
+                };
+                a.update_settings_window();
+            });
         });
     });
     // Samples LiteTray's own CPU, memory and handles for ten minutes, then opens usage.txt.
