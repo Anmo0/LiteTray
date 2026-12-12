@@ -2,12 +2,16 @@
 //! when it shows up and another when it goes away. Pure state; the app reads the batteries and
 //! applies the setups.
 
-/// Missed battery rounds before the headset counts as off: one failed read is often just a
-/// headset that answered late.
+/// Missed checks before the headset counts as off: one failed read is often just a headset
+/// that answered late.
 pub const OFF_ROUNDS: u8 = 2;
 
-/// While the headset is off, the battery thread looks for it this often (seconds), so turning it
-/// on switches within seconds instead of at the next slow 2-minute round.
+/// How often the battery thread asks the watched headset alone (milliseconds), so turning it on
+/// or off switches the sound within about 2 seconds. One small HID request each time.
+pub const WATCH_TICK_MS: u64 = 1000;
+
+/// Devices with no quick check (Logitech, Bluetooth, Xbox) are looked for this often (seconds)
+/// while they're off, instead of at the next slow 2-minute round.
 pub const WATCH_SECS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
