@@ -78,10 +78,13 @@ impl App {
         w.set_headset_status(
             if !self.settings.headset_switch {
                 ""
-            } else if self.settings.setups.len() < 2 {
-                "Add a sound setup for the headset and one for the speakers below first."
             } else if self.settings.headset_key.is_empty() {
                 "Turn the headset on, then pick it here."
+            } else if self.settings.sonar {
+                // Sonar's output follows the headset; the setups are optional then.
+                "Sonar's output moves to the headset when it turns on, and back when it turns off."
+            } else if self.settings.setups.len() < 2 {
+                "Add a sound setup for the headset and one for the speakers below first."
             } else if setup_idx(&self.settings.headset_on) < 0 || setup_idx(&self.settings.headset_off) < 0 {
                 "Pick a setup for when it turns on and one for when it turns off."
             } else {

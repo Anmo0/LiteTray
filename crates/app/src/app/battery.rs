@@ -74,10 +74,19 @@ impl App {
             Switch::Off => self.settings.headset_off.clone(),
         };
         paths::log(&format!("headset switch {sw:?} -> {name}"));
-        let Some(i) = self.settings.setups.iter().position(|s| s.name == name) else { return };
-        let cur = self.current.or_else(|| matching_setup(&self.settings.setups, &self.state()));
-        if cur != Some(i) {
-            self.apply(i, true);
+        // With Sonar, Windows plays to Sonar's virtual devices and Sonar picks the real one:
+        // move Sonar's output too, or the sound never reaches the headset (owner, 2026-12-13:
+        // the switch did nothing with the Arctis Nova 7 and Sonar).
+        if self.settings.sonar {
+            let _ = self.sonar_tx.send(sonar::Cmd::Headset(sw == Switch::On, self.settings.headset_name.clone()));
+        }
+        if let Some(i) = self.settings.setups.iter().position(|s| s.name == name) {
+            // What Windows plays to now first: `current` is only the last setup applied and goes
+            // stale when the output is changed elsewhere, which skipped the switch.
+            let cur = matching_setup(&self.settings.setups, &self.state()).or(self.current);
+            if cur != Some(i) {
+                self.apply(i, true);
+            }
         }
     }
 

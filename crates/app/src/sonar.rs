@@ -4,6 +4,7 @@
 //! is found through GG: `coreProps.json` gives GG's local HTTPS address (self-signed, localhost
 //! only), whose `/subApps` reply names Sonar's HTTP address.
 
+use litetray_core::headset_switch::{self, Switch};
 use litetray_core::sonar::{self, Device, OUTPUT_CHANNELS};
 use std::sync::mpsc::{channel, Sender};
 use windows::core::{w, HSTRING, PCWSTR};
@@ -15,6 +16,9 @@ pub enum Cmd {
     Set(String),
     /// Sonar's own master volume, 0.0-1.0 (the Windows volume of its devices does nothing).
     SetMaster(f32),
+    /// The headset switch: this headset (its name) turned on (true) or off. Moves Sonar's output
+    /// to the headset, and back to where it was (`headset_switch::sonar_target`).
+    Headset(bool, String),
     Quit,
 }
 
@@ -24,6 +28,8 @@ pub struct State {
     pub current: Option<String>,
     /// Sonar's master volume, 0.0-1.0.
     pub master: Option<f32>,
+    /// The output the headset switch just moved Sonar to (its name), for the notice.
+    pub moved: Option<String>,
 }
 
 /// Starts the worker. `on` gets the state after every refresh or switch; None = Sonar not reachable.
@@ -33,15 +39,25 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
         .name("sonar".into())
         .spawn(move || {
             let mut addr: Option<(String, u16)> = None;
+            // The output Sonar played through before the headset turned on (its id).
+            let mut before: Option<String> = None;
             while let Ok(cmd) = rx.recv() {
                 // Coalesce: only the newest switch matters; a refresh rides along.
                 let mut set = None;
                 let mut master = None;
+                let mut headset = None;
                 let mut quit = false;
                 for c in std::iter::once(cmd).chain(rx.try_iter()) {
                     match c {
-                        Cmd::Set(id) => set = Some(id),
+                        Cmd::Set(id) => {
+                            set = Some(id);
+                            headset = None;
+                        }
                         Cmd::SetMaster(v) => master = Some(v),
+                        Cmd::Headset(on, device) => {
+                            headset = Some((on, device));
+                            set = None;
+                        }
                         Cmd::Refresh => {}
                         Cmd::Quit => quit = true,
                     }
@@ -50,11 +66,27 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                     break;
                 }
                 let mut state = None;
+                let mut moved = None;
                 for attempt in 0..2 {
                     if addr.is_none() || attempt == 1 {
                         addr = discover();
                     }
                     let Some((host, port)) = addr.clone() else { break };
+                    // The headset switch decides from Sonar's outputs as they are now.
+                    if let Some((on, device)) = &headset {
+                        let Some(now) = read_state(&host, port) else { continue };
+                        let names: Vec<&str> = now.outputs.iter().map(|d| d.name.as_str()).collect();
+                        let index = |id: &Option<String>| id.as_ref().and_then(|id| now.outputs.iter().position(|d| &d.id == id));
+                        let sw = if *on { Switch::On } else { Switch::Off };
+                        let target = headset_switch::sonar_target(sw, device, &names, index(&now.current), index(&before));
+                        crate::paths::log(&format!("sonar headset {sw:?} {device}: {:?} -> {:?}", now.current, target.map(|t| &now.outputs[t].name)));
+                        if let Some(t) = target {
+                            set = Some(now.outputs[t].id.clone());
+                            moved = Some(now.outputs[t].name.clone());
+                        }
+                        before = if *on && target.is_some() { now.current.clone() } else { None };
+                        headset = None;
+                    }
                     if let Some(id) = &set {
                         for ch in OUTPUT_CHANNELS {
                             let _ = request(false, &host, port, "PUT", &sonar::redirect_path(ch, id));
@@ -67,6 +99,9 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                         state = Some(s);
                         break;
                     }
+                }
+                if let Some(s) = state.as_mut() {
+                    s.moved = moved;
                 }
                 on(state);
             }
@@ -86,7 +121,7 @@ fn read_state(host: &str, port: u16) -> Option<State> {
     }
     let r = sonar::parse_redirections(&redirections);
     let master = request(false, host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
-    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master })
+    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None })
 }
 
 /// Sonar's (host, port), via GG.
