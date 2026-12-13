@@ -140,7 +140,7 @@ impl App {
         let items: Vec<taskbar::Item> = self
             .batteries
             .iter()
-            .filter(|s| !self.settings.tray_hidden.iter().any(|h| *h == s.key))
+            .filter(|s| !self.settings.tray_hidden.contains(&s.key))
             .filter_map(|s| match &s.level {
                 batteries::Level::Battery(r) => Some(taskbar::Item {
                     device: device_glyph(s.kind),

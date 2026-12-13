@@ -88,7 +88,7 @@ fn main() {
             std::fs::write("assets/litetray_64.png", render(&big, 64).encode_png().unwrap()).unwrap();
         }
     }
-    // Preview: real sizes (16, 20, 24, 32, 48) on a taskbar colour, normal and awake, shown 4x.
+    // Preview (not kept in the repo): real sizes (16, 20, 24, 32, 48) on a taskbar colour, normal and awake, shown 4x.
     let shown = [16u32, 20, 24, 32, 48];
     let (w, h) = (shown.iter().map(|s| s + 12).sum::<u32>() + 12, 2 * (48 + 12) + 12);
     let mut strip = Pixmap::new(w, h).unwrap();
@@ -104,6 +104,6 @@ fn main() {
     let mut big = Pixmap::new(w * 4, h * 4).unwrap();
     let paint = PixmapPaint { quality: resvg::tiny_skia::FilterQuality::Nearest, ..Default::default() };
     big.draw_pixmap(0, 0, strip.as_ref(), &paint, Transform::from_scale(4.0, 4.0), None);
-    std::fs::write("assets/preview_sizes.png", big.encode_png().unwrap()).unwrap();
-    println!("wrote assets/litetray.ico, assets/litetray_awake.ico, SVGs, 512 px PNG and preview_sizes.png");
+    std::fs::write("target/preview_sizes.png", big.encode_png().unwrap()).unwrap();
+    println!("wrote assets/litetray.ico, assets/litetray_awake.ico, SVGs, 512 px PNG and target/preview_sizes.png");
 }

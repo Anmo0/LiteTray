@@ -139,17 +139,6 @@ pub fn spawn_worker(m: Monitor, on_read: impl Fn(&str, u32, u32) + Send + 'stati
     tx
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn edid_parse() {
-        assert_eq!(edid_from_device_id(r"MONITOR\BNQ7F32\{4d36e96e-e325-11ce-bfc1-08002be10318}\0007").as_deref(), Some("BNQ7F32"));
-        assert_eq!(edid_from_device_id(r"PCI\VEN_10DE"), None);
-        assert_eq!(edid_from_device_id(""), None);
-    }
-}
-
 /// Monitor name from the EDID Windows stored for this EDID ID (first instance with a name).
 pub fn friendly_name(edid: &str) -> Option<String> {
     use windows::Win32::System::Registry::*;
@@ -180,4 +169,15 @@ pub fn friendly_name(edid: &str) -> Option<String> {
         let _ = RegCloseKey(key);
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edid_parse() {
+        assert_eq!(edid_from_device_id(r"MONITOR\BNQ7F32\{4d36e96e-e325-11ce-bfc1-08002be10318}\0007").as_deref(), Some("BNQ7F32"));
+        assert_eq!(edid_from_device_id(r"PCI\VEN_10DE"), None);
+        assert_eq!(edid_from_device_id(""), None);
+    }
 }
