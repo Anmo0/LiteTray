@@ -87,11 +87,40 @@ fn words(s: &str) -> Vec<String> {
 /// words with the headset's name is the "on" setup; the first other setup is the "off" one.
 /// `outputs` = each setup's default output name, in setup order.
 pub fn guess_setups(device: &str, outputs: &[&str]) -> (Option<usize>, Option<usize>) {
-    let want = words(device);
-    let score = |o: &str| words(o).iter().filter(|w| want.contains(w)).count();
-    let on = (0..outputs.len()).filter(|&i| score(outputs[i]) > 0).max_by_key(|&i| (score(outputs[i]), std::cmp::Reverse(i)));
+    let on = best_match(device, outputs);
     let off = (0..outputs.len()).find(|&i| Some(i) != on);
     (on, off)
+}
+
+/// How many words (past the generic ones) `output` shares with the headset's name.
+fn score(device: &str, output: &str) -> usize {
+    let want = words(device);
+    words(output).iter().filter(|w| want.contains(w)).count()
+}
+
+/// The output named most like the headset (the first on a tie), if any shares a word with it.
+pub fn best_match(device: &str, outputs: &[&str]) -> Option<usize> {
+    (0..outputs.len()).filter(|&i| score(device, outputs[i]) > 0).max_by_key(|&i| (score(device, outputs[i]), std::cmp::Reverse(i)))
+}
+
+/// Where SteelSeries Sonar's output goes when the headset turns on or off. With Sonar, Windows
+/// plays to Sonar's own virtual devices and Sonar picks the real device, so switching the
+/// Windows default alone never reaches the headset. `outputs` = Sonar's real outputs (names),
+/// `current` = the one Sonar plays through now, `before` = the one it played through before the
+/// headset turned on. On: the headset's output, unless Sonar is already there. Off: only while
+/// Sonar still plays through the headset (otherwise it was moved by hand): back to `before`,
+/// else the first output not named like the headset. None = leave Sonar as it is.
+pub fn sonar_target(sw: Switch, device: &str, outputs: &[&str], current: Option<usize>, before: Option<usize>) -> Option<usize> {
+    let headset = best_match(device, outputs)?;
+    match sw {
+        Switch::On => (current != Some(headset)).then_some(headset),
+        Switch::Off => {
+            if current != Some(headset) {
+                return None;
+            }
+            before.filter(|&b| b != headset && b < outputs.len()).or_else(|| (0..outputs.len()).find(|&i| score(device, outputs[i]) == 0))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -138,5 +167,24 @@ mod tests {
         // Only generic words in common: no guess for "on".
         assert_eq!(guess_setups("Wireless headset", &["Speakers", "Headphones (USB Audio)"]), (None, Some(0)));
         assert_eq!(guess_setups("Viper", &[]), (None, None));
+    }
+
+    // Sonar's real outputs on the owner's PC (2026-11-30).
+    const SONAR: [&str; 4] = ["Headphones (GAMING DONGLE)", "VG27AQ3A (NVIDIA High Definition Audio)", "Speakers (VB-Audio Voicemeeter VAIO)", "Headphones (2- Arctis Nova 7)"];
+
+    #[test]
+    fn sonar_moves_to_the_headset_and_back() {
+        // On: from the monitor to the Nova 7.
+        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(1), None), Some(3));
+        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(3), None), None, "already there");
+        // Off: back where it was before.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(3), Some(1)), Some(1));
+        // Off with nothing remembered (LiteTray started with the headset on): the first other output.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(3), None), Some(0));
+        // Off after Sonar was moved by hand: leave it.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(2), Some(1)), None);
+        // No output named like the headset: nothing to do.
+        assert_eq!(sonar_target(Switch::On, "Viper V3 Pro", &SONAR, Some(1), None), None);
+        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &[], None, None), None);
     }
 }

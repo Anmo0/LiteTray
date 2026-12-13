@@ -184,6 +184,10 @@ impl App {
         paths::log(&format!("sonar {s:?}"));
         let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
         let mut s = if self.settings.sonar { s } else { None };
+        // The headset switch moved Sonar's output.
+        if let Some(name) = s.as_mut().and_then(|s| s.moved.take()) {
+            self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)));
+        }
         // While the master slider is being dragged, keep its value rather than an older reading.
         if Instant::now() < self.master_dragged_until {
             if let (Some(new), Some(old)) = (s.as_mut(), self.sonar.as_ref()) {
