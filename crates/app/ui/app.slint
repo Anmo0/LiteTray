@@ -809,7 +809,8 @@ export component SettingsWindow inherits Window {
                                     width: 260px;
                                     model: root.devices;
                                     current-index: s.default-index;
-                                    selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: s.comms-index, release: s.release }); }
+                                    // With "More options" off the calls output isn't shown, so it follows the output.
+                                    selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: root.sound-more ? s.comms-index : self.current-index, release: s.release }); }
                                 }
                                 IconButton { icon: "\u{E70E}"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
                                 IconButton { icon: "\u{E70D}"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
