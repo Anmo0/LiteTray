@@ -565,6 +565,13 @@ export component SettingsWindow inherits Window {
     in-out property <int> headset-on-setup;
     in-out property <int> headset-off-setup;
     in property <string> headset-status;
+    // SteelSeries Sonar is on: the headset switch moves Sonar's output, with no setups to pick.
+    in property <bool> sonar-on;
+    // Calls output and Pin Release for each setup: shown when chosen, or always when a setup
+    // already uses them (so nothing set is hidden).
+    in property <bool> sound-more-needed;
+    in-out property <bool> sound-more-chosen;
+    property <bool> sound-more: root.sound-more-chosen || root.sound-more-needed;
     callback headset-switch-changed(bool, int, int, int);
     in-out property <[CalibrationEdit]> calibrations;
     in property <[string]> monitor-names;
@@ -775,15 +782,112 @@ export component SettingsWindow inherits Window {
                     }
 
                     // ===== Sound =====
+                    // Setups first (what the panel and the hotkey switch between), then the
+                    // optional extras. Per-setup details most people never change stay hidden
+                    // behind "More options" (owner, 2026-12-13: "the sound settings got
+                    // complicated, simplify them").
                     if root.page == 1: VerticalLayout {
                         spacing: 8px;
+                        HorizontalLayout {
+                            GroupTitle { text: "Sound setups"; vertical-alignment: center; horizontal-stretch: 1; }
+                            Button { text: "Add from current state"; clicked => { root.add-from-current(); } }
+                        }
+                        Note { text: "A setup is where the sound goes. Pick one in the panel, or go through them with the hotkey."; }
+                        if root.setups.length == 0: Card {
+                            Row { icon: "\u{E946}"; title: "No sound setups yet"; description: "Pick your output in Windows, then press Add from current state."; }
+                        }
+                        for s[i] in root.setups: Card {
+                            Row {
+                                icon: "\u{E767}";
+                                title: "";
+                                LineEdit {
+                                    width: 220px;
+                                    text: s.name;
+                                    edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
+                                }
+                                ComboBox {
+                                    width: 260px;
+                                    model: root.devices;
+                                    current-index: s.default-index;
+                                    // With "More options" off the calls output isn't shown, so it follows the output.
+                                    selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: root.sound-more ? s.comms-index : self.current-index, release: s.release }); }
+                                }
+                                IconButton { icon: "\u{E70E}"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
+                                IconButton { icon: "\u{E70D}"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
+                                IconButton { icon: "\u{E74D}"; clicked => { root.delete-setup(i); } }
+                            }
+                            if root.sound-more: Divider { }
+                            if root.sound-more: Row {
+                                title: "Calls output";
+                                description: "Discord, Teams and calls. Usually the same as the setup's output.";
+                                ComboBox {
+                                    width: 260px;
+                                    model: root.devices;
+                                    current-index: s.comms-index;
+                                    selected => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
+                                }
+                            }
+                            if root.sound-more: Divider { }
+                            if root.sound-more: Row {
+                                title: "Pin Release";
+                                description: "Release apps pinned to one output, so every app follows this setup.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked: s.release;
+                                    toggled => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); }
+                                }
+                            }
+                        }
                         Card {
                             Row {
                                 icon: "\u{E765}";
-                                title: "Cycle hotkey";
-                                description: root.hotkey-status != "" ? root.hotkey-status : "Switches to the next sound setup, e.g. Ctrl+Alt+S or F13.";
+                                title: "Hotkey for the next setup";
+                                description: root.hotkey-status != "" ? root.hotkey-status : "For example Ctrl+Alt+S or F13.";
                                 hk := LineEdit { width: 170px; text: root.hotkey; accepted => { root.apply-hotkey(self.text); } }
                                 Button { text: "Apply"; clicked => { root.apply-hotkey(hk.text); } }
+                            }
+                        }
+
+                        GroupTitle { text: "Optional"; }
+                        Card {
+                            Row {
+                                icon: "\u{E7F6}";
+                                title: "Switch the sound when a headset turns on";
+                                description: root.headset-status != "" ? root.headset-status : "Turn the headset on and the sound moves to it; turn it off and it moves back.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.headset-switch;
+                                    toggled => { root.headset-switch-changed(self.checked, root.headset-device, root.headset-on-setup, root.headset-off-setup); }
+                                }
+                            }
+                            if root.headset-switch: Divider { }
+                            if root.headset-switch: Row {
+                                title: "Headset";
+                                description: "From the devices with a battery.";
+                                ComboBox {
+                                    width: 260px;
+                                    model: root.headset-devices;
+                                    current-index: root.headset-device;
+                                    selected => { root.headset-switch-changed(true, self.current-index, root.headset-on-setup, root.headset-off-setup); }
+                                }
+                            }
+                            // With Sonar, Sonar's output follows the headset by itself: no setups to pick.
+                            if root.headset-switch && !root.sonar-on: Divider { }
+                            if root.headset-switch && !root.sonar-on: Row {
+                                title: "Setups";
+                                description: "When it turns on, and when it turns off.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: root.setup-names;
+                                    current-index: root.headset-on-setup;
+                                    selected => { root.headset-switch-changed(true, root.headset-device, self.current-index, root.headset-off-setup); }
+                                }
+                                ComboBox {
+                                    width: 160px;
+                                    model: root.setup-names;
+                                    current-index: root.headset-off-setup;
+                                    selected => { root.headset-switch-changed(true, root.headset-device, root.headset-on-setup, self.current-index); }
+                                }
                             }
                         }
                         Card {
@@ -807,99 +911,14 @@ export component SettingsWindow inherits Window {
                         }
                         Card {
                             Row {
-                                icon: "\u{E7F6}";
-                                title: "Switch the sound when a headset turns on";
-                                description: root.headset-status != "" ? root.headset-status : "Turn the headset on and the sound moves to it; turn it off or let its battery run out and it moves back.";
+                                icon: "\u{E713}";
+                                title: "More options for each setup";
+                                description: root.sound-more-needed ? "On because a setup uses them." : "A separate calls output, and Pin Release.";
                                 Switch {
                                     text: self.checked ? "On" : "Off";
-                                    checked <=> root.headset-switch;
-                                    toggled => { root.headset-switch-changed(self.checked, root.headset-device, root.headset-on-setup, root.headset-off-setup); }
-                                }
-                            }
-                            if root.headset-switch: Divider { }
-                            if root.headset-switch: Row {
-                                title: "Headset";
-                                description: "From the devices with a battery.";
-                                ComboBox {
-                                    width: 300px;
-                                    model: root.headset-devices;
-                                    current-index: root.headset-device;
-                                    selected => { root.headset-switch-changed(true, self.current-index, root.headset-on-setup, root.headset-off-setup); }
-                                }
-                            }
-                            if root.headset-switch: Divider { }
-                            if root.headset-switch: Row {
-                                title: "When it turns on";
-                                ComboBox {
-                                    width: 300px;
-                                    model: root.setup-names;
-                                    current-index: root.headset-on-setup;
-                                    selected => { root.headset-switch-changed(true, root.headset-device, self.current-index, root.headset-off-setup); }
-                                }
-                            }
-                            if root.headset-switch: Divider { }
-                            if root.headset-switch: Row {
-                                title: "When it turns off";
-                                ComboBox {
-                                    width: 300px;
-                                    model: root.setup-names;
-                                    current-index: root.headset-off-setup;
-                                    selected => { root.headset-switch-changed(true, root.headset-device, root.headset-on-setup, self.current-index); }
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-top: 12px;
-                            GroupTitle { text: "Sound setups"; vertical-alignment: center; horizontal-stretch: 1; }
-                            Button { text: "Add from current state"; clicked => { root.add-from-current(); } }
-                        }
-                        Note { text: "The hotkey goes through them in this order."; }
-                        if root.setups.length == 0: Card {
-                            Row { icon: "\u{E946}"; title: "No sound setups yet"; description: "Pick your outputs in Windows, then add them here as a setup."; }
-                        }
-                        for s[i] in root.setups: Card {
-                            Row {
-                                icon: "\u{E767}";
-                                title: "";
-                                LineEdit {
-                                    width: 260px;
-                                    text: s.name;
-                                    edited(t) => { root.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
-                                }
-                                IconButton { icon: "\u{E70E}"; enabled: i > 0; clicked => { root.move-setup(i, i - 1); } }
-                                IconButton { icon: "\u{E70D}"; enabled: i < root.setups.length - 1; clicked => { root.move-setup(i, i + 1); } }
-                                IconButton { icon: "\u{E74D}"; clicked => { root.delete-setup(i); } }
-                            }
-                            Divider { }
-                            Row {
-                                title: "Default output";
-                                description: "Games, music and most apps.";
-                                ComboBox {
-                                    width: 300px;
-                                    model: root.devices;
-                                    current-index: s.default-index;
-                                    selected => { root.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: s.comms-index, release: s.release }); }
-                                }
-                            }
-                            Divider { }
-                            Row {
-                                title: "Communications output";
-                                description: "Discord, Teams and calls.";
-                                ComboBox {
-                                    width: 300px;
-                                    model: root.devices;
-                                    current-index: s.comms-index;
-                                    selected => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
-                                }
-                            }
-                            Divider { }
-                            Row {
-                                title: "Pin Release";
-                                description: "Release apps pinned to one output, so every app follows this setup.";
-                                Switch {
-                                    text: self.checked ? "On" : "Off";
-                                    checked: s.release;
-                                    toggled => { root.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); }
+                                    enabled: !root.sound-more-needed;
+                                    checked: root.sound-more;
+                                    toggled => { root.sound-more-chosen = self.checked; }
                                 }
                             }
                         }

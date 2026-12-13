@@ -133,6 +133,8 @@ fn nova7(ifaces: &[&Info]) -> Option<Reading> {
         // Windows prefixes the report ID (0 for unnumbered reports); hidapi strips it.
         let r = if raw.first() == Some(&0) { &raw[1..] } else { &raw[..] };
         if r.first() == Some(&0xB0) {
+            // The headset switch goes by this reply: log it to see what "off" looks like.
+            crate::paths::log(&format!("nova7 {:04x} reply {:02x?}", iface.pid, &r[..r.len().min(8)]));
             // Newer dongles (22A1 and the rest of the family since 2026) report a percentage;
             // older ones (2202) a 0..4 level.
             let percent = NOVA7_FAMILY.iter().any(|&(pid, pct)| pid == iface.pid && pct);

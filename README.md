@@ -4,7 +4,7 @@
 
 **One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors over DDC/CI, shows your mouse and headset batteries right on the taskbar, and fixes text typed in the wrong keyboard layout. It updates itself with one click.
 
-It's written in Rust with native Windows APIs and stays out of the way: **about 3 MB of memory and ~0% CPU at idle.**
+It's written in Rust with native Windows APIs and stays out of the way: **about 40 MB of memory (20 MB of it its own) and about 0.2% of one CPU core once it has settled**, measured over 10 minutes on the owner's PC.
 
 [العربية ↓](#بالعربي)
 
@@ -15,10 +15,12 @@ It's written in Rust with native Windows APIs and stays out of the way: **about 
 Everything here works with plain Windows: no other app needed.
 
 ### Sound
-- **Sound Setups.** A setup is a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes one setup per output, so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now.
-- **Pin Release.** A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
+- **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes one setup per output, so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists the setups first, each on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
+- **Pin Release** (under *More options for each setup*). A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
 - **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. The tray menu has the same switch.
-- **Switch the sound when a headset turns on** (Settings → Sound, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it within about 2 seconds; turn it off or let the battery run out and it moves back within about 3 seconds. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle: LiteTray asks the headset every 2 seconds with one small request. Starting LiteTray never switches by itself.
+- **Switch the sound when a headset turns on** (optional: Settings → Sound → *Optional*, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it within about 2 seconds; turn it off or let the battery run out and it moves back within about 3 seconds. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle: LiteTray asks the headset every 2 seconds with one small request. Starting LiteTray never switches by itself.
+  - **With SteelSeries Sonar** (the Sonar integration on, and Sonar lists the headset): LiteTray moves Sonar's output instead, since Windows plays to Sonar and Sonar picks the real device. On: Sonar goes to the headset. Off: Sonar goes back to where it played before, or to your speakers or monitor, never to another headset or dongle that isn't worn, and outputs that play in another room (like Steam's streaming speakers) come last. No setups are needed then, so Settings hides the two setup pickers.
+  - **Using SteelSeries GG already?** Its own *Backup device switch* (GG → Settings → Sonar) does the same for SteelSeries headsets: put the headset first and your monitor or speakers next in its priority list and turn on the switch for when the wireless headset turns off. Use one of the two, not both.
 - **Per-app volume** with each app's icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
 
 ### Monitors
@@ -62,7 +64,7 @@ For apps you may already use. Settings → **Integrations** lists them, shows wh
 
 | Integration | What LiteTray does with it |
 |---|---|
-| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). The microphone is never touched. Turning it on adds a "Sonar" Sound Setup. |
+| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). The headset switch moves Sonar's output when the headset turns on or off. The microphone is never touched. Turning it on adds a "Sonar" Sound Setup. |
 | **Voicemeeter** | Picking a setup that outputs to Voicemeeter starts Voicemeeter in the background (minimised, About box closed). Turning it on adds a "Voicemeeter" Sound Setup. |
 | **OBS Studio** | Each setup can switch OBS to a scene and make sure each audio source captures the right device, through OBS's built-in WebSocket server (rules in `settings.ini`, below). |
 | **TranslucentTB** | Started again if it stops; the tray menu offers *Restart Explorer*, since TranslucentTB's helper can stay stuck inside Explorer after a crash. |
@@ -96,7 +98,18 @@ LiteTray replaced three apps on the PC it was built for. Each was measured idle 
 | radd | Layout fix | WebView2 | 8 | 64 MB private (Task Manager) | 3.2-9.9 MB | **85-95%** |
 | **All three** | | | **13-14** | **at least 596 MB** working set | **24-44 MB, 1 process** | **93-96%** |
 
-CPU at idle is about 0% for all of them, LiteTray included (0.01% over a 30 s sample). The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
+CPU at idle is about 0% for all of them. The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
+
+**Latest measurement** (v1.5.2, owner's PC with 16 cores, 13 December 2026, 10 minutes of normal use, with Settings → General → *Measure how much LiteTray uses*):
+
+| | First 4 minutes | Minutes 5-10 |
+|---|---|---|
+| CPU (of one core) | 8-11% | 0.2-0.3% |
+| Memory in use | 49-58 MB | 40-50 MB, settling at 40 MB |
+| Private memory | 17-20 MB | 20 MB, flat |
+| Handles / threads | 706-773 / 21-25 | 725-740 / 17-23 |
+
+Average CPU over the 10 minutes was 3.8% of one core (0.24% of the whole PC). Nothing kept growing: from first to last sample handles went down by 8 and GDI and USER objects moved by 1-2. The extra CPU in the first minutes after start is the one thing left to trim.
 
 To measure it on your own PC, open Settings → General → *Measure how much LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
@@ -182,18 +195,21 @@ LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB 
 **لايت تراي** تطبيق صغير في شريط المهام لـ Windows 11، يغني عن كم برنامج مع بعض، ويشتغل مع Windows العادي بدون أي برنامج ثاني:
 
 - **إعدادات الصوت:** تبدّل بين السماعات بزر واحد `Ctrl+Alt+S`. من أول تشغيل يسوي لكل سماعة إعداد لحالها.
-- **الصوت يتحول للسماعة لما تشتغل:** تختار السماعة وإعداد الصوت لما تشتغل ولما تطفى. تشغّلها ويتحول الصوت لها خلال ثانيتين تقريبًا، وتطفيها أو تخلص بطاريتها ويرجع للسماعات خلال 3 ثواني تقريبًا. تفعّله من الإعدادات > Sound.
+- **صفحة الصوت صارت أبسط:** الإعدادات أول شي، وكل إعداد في سطر واحد فيه اسمه ومخرجه. مخرج المكالمات وPin Release تحت "خيارات أكثر لكل إعداد".
+- **الصوت يتحول للسماعة لما تشتغل (اختياري):** تختار السماعة وإعداد الصوت لما تشتغل ولما تطفى. تشغّلها ويتحول الصوت لها خلال ثانيتين تقريبًا، وتطفيها أو تخلص بطاريتها ويرجع خلال 3 ثواني تقريبًا. مع السونار ينقل مخرج السونار نفسه، ولما تطفيها يروح للسماعات أو الشاشة مو لسماعة ثانية. ولو تستخدم SteelSeries GG، فيه ميزة "Backup device switch" تسوي نفس الشي، فشغّل وحدة منهم بس. تفعّله من الإعدادات > Sound > Optional.
 - **كتم المايك بزر:** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
 - **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
 - **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشتين مع بعض، و`Ctrl+Alt+أعلى/أسفل`.
-- **البطاريات على شريط المهام:** بطارية الماوس والسماعة جنب زر ابدأ، وتضغط عليها تطلع لك التفاصيل.
+- **البطاريات على شريط المهام:** بطارية الماوس والسماعة جنب زر ابدأ، وتضغط عليها تطلع لك التفاصيل. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
+- **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. على تقويم أم القرى وبدون إنترنت.
+- **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة على شريط المهام، تشغّله من الإعدادات.
 - **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
 - **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
 - **التحديث بضغطة زر:** كل ٣ أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
 
 **التكاملات (اختيارية):** من الإعدادات تقدر تفعّل Sonar وVoicemeeter وOBS وTranslucentTB وWallpaper Engine بزر، والبرنامج يوريك أيها مثبت عندك.
 
-كل هذا وهو ياخذ **تقريباً ٣ ميقا رام وصفر معالج** وهو شغال بالخلفية، يعني ذاكرة أقل بـ **٩٣-٩٦٪** من البرامج الثلاثة اللي استبدلها مع بعض.
+كل هذا وهو ياخذ **تقريباً ٤٠ ميقا رام (٢٠ منها خاصة فيه) و٠.٢٪ من نواة معالج وحدة** بعد ما يستقر، حسب قياس ١٠ دقايق على جهازي، يعني ذاكرة أقل بـ **٩٣٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض. أول ٤ دقايق بعد التشغيل ياخذ أكثر (٨ إلى ١١٪ من نواة).
 
 <p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
 

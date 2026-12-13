@@ -131,3 +131,25 @@ Owner switched Sonar's output to the VG27AQ3A and heard nothing. Sonar routed al
 
 ## Start with Windows came up late (2026-12-05, v1.2.2)
 Owner: LiteTray didn't start at power-on. The Shell-Core log showed it did, but Windows started the Run-key apps in batches: sign-in at 6:20:19, LiteTray at 6:22:04. *Start with Windows* now creates a Task Scheduler task with a sign-in trigger (no admin needed), which runs right at sign-in; the Run key is the fallback if the task can't be created, and an install that used the Run key moves to the task on its next start. Tested: the owner's install moved over (task created, Run entry removed), and `schtasks /run /tn LiteTray` started it.
+
+## 10-minute resource measurement (2026-12-13, v1.5.2)
+Owner's PC, 16 cores, normal use, Settings → General → *Measure how much LiteTray uses* (the exe still called itself 1.5.0; the version fix came later in v1.5.3).
+
+| Minute | CPU % (one core) | Memory MB | Private MB | Handles | GDI | USER | Threads |
+|---|---|---|---|---|---|---|---|
+| 0 | - | 56.6 | 16.6 | 733 | 69 | 47 | 25 |
+| 1 | 11.11 | 57.7 | 17.4 | 706 | 69 | 48 | 22 |
+| 2 | 9.08 | 53.8 | 17.6 | 733 | 69 | 47 | 21 |
+| 3 | 8.22 | 48.7 | 19.4 | 731 | 71 | 49 | 21 |
+| 4 | 8.07 | 48.6 | 20.3 | 773 | 71 | 47 | 23 |
+| 5 | 0.26 | 49.6 | 20.3 | 739 | 71 | 47 | 23 |
+| 6 | 0.18 | 48.1 | 20.3 | 740 | 71 | 48 | 23 |
+| 7 | 0.18 | 40.3 | 20.2 | 730 | 71 | 48 | 20 |
+| 8 | 0.26 | 41.4 | 20.2 | 732 | 71 | 48 | 20 |
+| 9 | 0.29 | 40.4 | 20.1 | 725 | 71 | 48 | 17 |
+| 10 | 0.18 | 40.4 | 20.2 | 725 | 71 | 48 | 20 |
+
+Average CPU 3.78% of one core (0.236% of the PC). Peak 57.7 MB in use, 20.3 MB private. First to last: handles -8, GDI +2, USER +1, private +3.7 MB, flat from minute 4: no leak. Left to look at: the 8-11% CPU in the first 4 minutes.
+
+## Headset switch with the Arctis Nova 7 and Sonar (2026-12-13)
+With Sonar on, the switch changed only the Windows default (a Sonar virtual device), so nothing moved (PR 16 now moves Sonar's output). Off then picked the first other Sonar output, "Headphones (GAMING DONGLE)", an unworn headset; PR 17 sends it to the speakers or monitor instead, the previous output first, outputs in another room ("Speakers (Steam Streaming Speakers)", the living room TV) last. The owner's goal (Nova 7 off → VG27AQ3A) works with SteelSeries GG's own Sonar *Backup device switch* (priority Nova 7, VG27AQ3A, Steam Streaming; "auto-switch when Nova Wireless headset is powered off" on), confirmed on the PC; LiteTray's switch stays optional and off there.
