@@ -63,7 +63,7 @@ impl App {
         let picks: Vec<BatteryPick> = self
             .present_batteries()
             .iter()
-            .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.iter().any(|h| *h == s.key) })
+            .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key) })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
         let choices = self.headset_choices();

@@ -5,7 +5,7 @@ slint::include_modules!();
 use litetray::{capture, taskbar};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -45,7 +45,7 @@ fn hwnd(w: &slint::Window) -> windows::Win32::Foundation::HWND {
     }
 }
 
-fn shot(w: &slint::Window, out: &PathBuf, name: &str) {
+fn shot(w: &slint::Window, out: &Path, name: &str) {
     match capture::window(hwnd(w)) {
         Ok(f) => {
             f.save_bmp(&out.join(format!("{name}.bmp"))).unwrap();
