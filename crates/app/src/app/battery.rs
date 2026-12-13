@@ -82,8 +82,11 @@ impl App {
         // With Sonar, Windows plays to Sonar's virtual devices and Sonar picks the real one:
         // move Sonar's output too, or the sound never reaches the headset (owner, 2026-12-13:
         // the switch did nothing with the Arctis Nova 7 and Sonar).
+        // Only Sonar's output then: a setup would point Windows past Sonar to a real device
+        // (the settings page hides the setup pickers with Sonar on).
         if self.settings.sonar {
             let _ = self.sonar_tx.send(sonar::Cmd::Headset(sw == Switch::On, self.settings.headset_name.clone()));
+            return;
         }
         if let Some(i) = self.settings.setups.iter().position(|s| s.name == name) {
             // What Windows plays to now first: `current` is only the last setup applied and goes
