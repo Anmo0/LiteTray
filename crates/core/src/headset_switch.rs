@@ -120,13 +120,13 @@ pub fn sonar_target(sw: Switch, device: &str, outputs: &[&str], current: Option<
             }
             // Speakers or the monitor, never another headset or dongle that may sit unworn
             // (owner, 2026-12-13: "when the headset turns off, switch to my monitor's output").
+            // Virtual outputs ("Speakers (Steam Streaming Speakers)") play to no one in the room,
+            // so they come last even when Sonar lists them first (owner's log, 2026-12-13).
             let other = |i: usize| i != headset && score(device, outputs[i]) == 0;
-            let speaker = |i: usize| other(i) && !is_headset_output(outputs[i]);
-            before
-                .filter(|&b| b < outputs.len() && speaker(b))
-                .or_else(|| (0..outputs.len()).find(|&i| speaker(i)))
-                .or_else(|| before.filter(|&b| b < outputs.len() && other(b)))
-                .or_else(|| (0..outputs.len()).find(|&i| other(i)))
+            let real = |i: usize| other(i) && !is_virtual_output(outputs[i]);
+            let speaker = |i: usize| real(i) && !is_headset_output(outputs[i]);
+            let pick = |ok: &dyn Fn(usize) -> bool| before.filter(|&b| b < outputs.len() && ok(b)).or_else(|| (0..outputs.len()).find(|&i| ok(i)));
+            pick(&speaker).or_else(|| pick(&real)).or_else(|| pick(&other))
         }
     }
 }
@@ -135,6 +135,12 @@ pub fn sonar_target(sw: Switch, device: &str, outputs: &[&str], current: Option<
 fn is_headset_output(name: &str) -> bool {
     let n = name.to_lowercase();
     ["headphone", "headset", "earphone", "hands-free", "dongle", "earbud", "buds"].iter().any(|w| n.contains(w))
+}
+
+/// Outputs that reach no speaker in the room: streaming and virtual cables.
+fn is_virtual_output(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["steam streaming", "virtual", "voicemeeter", "vb-audio", "cable", "broadcast", "remote audio"].iter().any(|w| n.contains(w))
 }
 
 #[cfg(test)]
@@ -205,6 +211,12 @@ mod tests {
         assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(0), Some(1)), None);
         // No output named like the headset: nothing to do.
         assert_eq!(sonar_target(Switch::On, "Viper V3 Pro", &SONAR, Some(1), None), None);
+        // The owner's Sonar also lists Steam's streaming speakers, first: off still goes to the monitor.
+        let steam = ["Speakers (Steam Streaming Speakers)", "Headphones (GAMING DONGLE)", "VG27AQ3A (NVIDIA High Definition Audio)", "Headphones (2- Arctis Nova 7)"];
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &steam, Some(3), None), Some(2));
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &steam, Some(3), Some(0)), Some(2));
+        // Only virtual outputs and the headset: the virtual one beats nothing.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &steam[..1].iter().chain(&steam[3..]).copied().collect::<Vec<_>>(), Some(1), None), Some(0));
         assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &[], None, None), None);
     }
 }
