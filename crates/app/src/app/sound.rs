@@ -194,8 +194,13 @@ impl App {
                 new.master = old.master;
             }
         }
+        let had_headset = self.sonar_has_headset();
         self.sonar = s;
         self.update_flyout();
+        // The headset switch's part of Settings depends on whether Sonar lists the headset.
+        if self.sonar_has_headset() != had_headset {
+            self.update_settings_window();
+        }
         // The Sonar row arrives after the flyout opened: once it has grown, move it back up
         // so it doesn't run past the taskbar.
         if rows_changed && self.flyout.window().is_visible() {

@@ -68,7 +68,12 @@ impl App {
         if !self.settings.headset_switch || self.settings.headset_key != key {
             return;
         }
-        let Some(sw) = self.headset_watch.step(seen) else { return };
+        let was_on = self.headset_watch.is_on();
+        let step = self.headset_watch.step(seen);
+        if seen != was_on {
+            paths::log(&format!("headset {key} seen={seen}"));
+        }
+        let Some(sw) = step else { return };
         let name = match sw {
             Switch::On => self.settings.headset_on.clone(),
             Switch::Off => self.settings.headset_off.clone(),
@@ -77,8 +82,15 @@ impl App {
         // With Sonar, Windows plays to Sonar's virtual devices and Sonar picks the real one:
         // move Sonar's output too, or the sound never reaches the headset (owner, 2026-12-13:
         // the switch did nothing with the Arctis Nova 7 and Sonar).
+        // Only Sonar's output when Sonar lists the headset: a setup would point Windows past
+        // Sonar to a real device (the settings page hides the setup pickers then). A headset
+        // Sonar doesn't list, or Sonar not answering, still gets the setups.
         if self.settings.sonar {
+            let sonar_has_it = self.sonar_has_headset();
             let _ = self.sonar_tx.send(sonar::Cmd::Headset(sw == Switch::On, self.settings.headset_name.clone()));
+            if sonar_has_it {
+                return;
+            }
         }
         if let Some(i) = self.settings.setups.iter().position(|s| s.name == name) {
             // What Windows plays to now first: `current` is only the last setup applied and goes
@@ -90,10 +102,24 @@ impl App {
         }
     }
 
+    /// Whether Sonar lists an output named like the watched headset: the headset switch then
+    /// moves Sonar's output only. False while Sonar's outputs are unknown.
+    pub(crate) fn sonar_has_headset(&self) -> bool {
+        self.settings.sonar
+            && self.sonar.as_ref().is_some_and(|s| {
+                let names: Vec<&str> = s.outputs.iter().map(|d| d.name.as_str()).collect();
+                litetray_core::headset_switch::best_match(&self.settings.headset_name, &names).is_some()
+            })
+    }
+
     /// Tells the battery thread which device the headset switch watches (after a settings change
     /// and at start), and forgets its state so the next round only learns.
     pub(crate) fn watch_headset(&mut self) {
         self.headset_watch.reset();
+        // Learn Sonar's outputs now, so the first switch knows whether Sonar has the headset.
+        if self.settings.sonar && self.settings.headset_switch {
+            let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+        }
         let key = (self.settings.headset_switch && !self.settings.headset_key.is_empty()).then(|| self.settings.headset_key.clone());
         let _ = self.battery_tx.send(batteries::Cmd::Watch(key));
     }

@@ -28,6 +28,8 @@ impl App {
             .iter()
             .map(|s| SetupEdit { name: s.name.as_str().into(), default_index: idx(&s.default_output.id), comms_index: idx(&s.comms_output.id), release: s.pins == PinPolicy::Release })
             .collect();
+        // A setup with its own calls output or Pin Release keeps "More options" showing.
+        w.set_sound_more_needed(setups.iter().any(|s| s.comms_index != s.default_index || s.release));
         w.set_setups(ModelRc::new(VecModel::from(setups)));
         w.set_hotkey(self.settings.cycle_hotkey.as_str().into());
         w.set_hotkey_status(self.hotkey_status.as_str().into());
@@ -70,6 +72,7 @@ impl App {
         let names: Vec<SharedString> = self.settings.setups.iter().map(|s| SharedString::from(s.name.as_str())).collect();
         let setup_idx = |n: &str| self.settings.setups.iter().position(|s| s.name == n).map(|i| i as i32).unwrap_or(-1);
         w.set_headset_switch(self.settings.headset_switch);
+        w.set_sonar_on(self.sonar_has_headset());
         w.set_headset_devices(ModelRc::new(VecModel::from(choices.iter().map(|c| SharedString::from(c.1.as_str())).collect::<Vec<_>>())));
         w.set_headset_device(choices.iter().position(|c| c.0 == self.settings.headset_key).map(|i| i as i32).unwrap_or(-1));
         w.set_setup_names(ModelRc::new(VecModel::from(names)));
@@ -80,9 +83,9 @@ impl App {
                 ""
             } else if self.settings.headset_key.is_empty() {
                 "Turn the headset on, then pick it here."
-            } else if self.settings.sonar {
-                // Sonar's output follows the headset; the setups are optional then.
-                "Sonar's output moves to the headset when it turns on, and back when it turns off."
+            } else if self.sonar_has_headset() {
+                // Sonar's output follows the headset; no setups are applied then.
+                "Sonar's output moves to the headset when it turns on, and to your speakers or monitor when it turns off."
             } else if self.settings.setups.len() < 2 {
                 "Add a sound setup for the headset and one for the speakers below first."
             } else if setup_idx(&self.settings.headset_on) < 0 || setup_idx(&self.settings.headset_off) < 0 {
