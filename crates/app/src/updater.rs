@@ -72,7 +72,7 @@ fn check(beta: bool) -> Result<Option<Release>, String> {
     let body = crate::net::get(url, "application/vnd.github+json", 15_000)?;
     let text = String::from_utf8_lossy(&body);
     let r = if beta { parse_newest(&text) } else { parse_latest(&text) }.ok_or("no usable release on GitHub")?;
-    Ok(is_newer(&r.version, env!("CARGO_PKG_VERSION")).then_some(r))
+    Ok(is_newer(&r.version, env!("LT_VERSION")).then_some(r))
 }
 
 fn install(r: &Release) -> Result<(), String> {
