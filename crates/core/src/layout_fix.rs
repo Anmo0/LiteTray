@@ -115,6 +115,7 @@ mod tests {
                 k(0x41, false, "a"), k(0x41, true, "A"), k(0x44, true, "D"), k(0x55, true, "U"),
                 k(0x49, false, "i"), k(0x49, true, "I"), k(0x4B, false, "k"), k(0x4B, true, "K"),
                 k(0x53, true, "S"), k(0x4C, true, "L"),
+                k(0xC0, false, "`"), k(0x4E, false, "n"), k(0x4E, true, "N"), k(0x45, true, "E"),
             ],
         }
     }
@@ -131,6 +132,7 @@ mod tests {
                 k(0x41, false, "ش"), k(0x41, true, "\u{0650}"), k(0x44, true, "]"), k(0x55, true, "‘"),
                 k(0x49, false, "ه"), k(0x49, true, "÷"), k(0x4B, false, "ن"), k(0x4B, true, "،"),
                 k(0x53, true, "\u{064D}"), k(0x4C, true, "/"),
+                k(0xC0, false, "ذ"), k(0x4E, false, "ى"), k(0x4E, true, "آ"), k(0x45, true, "\u{064F}"),
             ],
         }
     }
@@ -196,6 +198,8 @@ mod tests {
         assert_eq!(convert("HGSGHL UGD;L", &us(), &ar()), "السلام عليكم");
         // Caps Lock on, Shift held for one key: the small letter was the shifted one (H = أ).
         assert_eq!(convert("hGSGHL", &us(), &ar()), "ألسلام");
+        // The owner's real case: typed with Caps Lock, it used to come out "و÷ذأ /ُألأ ‘لأآ كلأأ/ك".
+        assert_eq!(convert(",I`H LEHG UGN ;GHHL;", &us(), &ar()), "وهذا مثال على كلاامك");
         // One capital alone is not Caps Lock.
         assert_eq!(convert("He,?", &us(), &ar()), "أثو؟");
     }
