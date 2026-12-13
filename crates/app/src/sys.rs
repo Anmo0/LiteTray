@@ -110,7 +110,7 @@ pub fn create_task(name: &str, exe: &str) -> Result<(), String> {
 </Task>
 "#,
         user = xml_escape(&user),
-        exe = xml_escape(&exe)
+        exe = xml_escape(exe)
     );
     use windows::core::BSTR;
     use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN};
