@@ -118,9 +118,23 @@ pub fn sonar_target(sw: Switch, device: &str, outputs: &[&str], current: Option<
             if current != Some(headset) {
                 return None;
             }
-            before.filter(|&b| b != headset && b < outputs.len()).or_else(|| (0..outputs.len()).find(|&i| score(device, outputs[i]) == 0))
+            // Speakers or the monitor, never another headset or dongle that may sit unworn
+            // (owner, 2026-12-13: "when the headset turns off, switch to my monitor's output").
+            let other = |i: usize| i != headset && score(device, outputs[i]) == 0;
+            let speaker = |i: usize| other(i) && !is_headset_output(outputs[i]);
+            before
+                .filter(|&b| b < outputs.len() && speaker(b))
+                .or_else(|| (0..outputs.len()).find(|&i| speaker(i)))
+                .or_else(|| before.filter(|&b| b < outputs.len() && other(b)))
+                .or_else(|| (0..outputs.len()).find(|&i| other(i)))
         }
     }
+}
+
+/// Outputs that are worn: "Headphones (GAMING DONGLE)", "Headset Earphone (...)" and the like.
+fn is_headset_output(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["headphone", "headset", "earphone", "hands-free", "dongle", "earbud", "buds"].iter().any(|w| n.contains(w))
 }
 
 #[cfg(test)]
@@ -170,19 +184,25 @@ mod tests {
     }
 
     // Sonar's real outputs on the owner's PC (2026-11-30).
-    const SONAR: [&str; 4] = ["Headphones (GAMING DONGLE)", "VG27AQ3A (NVIDIA High Definition Audio)", "Speakers (VB-Audio Voicemeeter VAIO)", "Headphones (2- Arctis Nova 7)"];
+    // (Sonar's API also lists Voicemeeter and digital outputs; LiteTray leaves those out.)
+    const SONAR: [&str; 3] = ["Headphones (GAMING DONGLE)", "VG27AQ3A (NVIDIA High Definition Audio)", "Headphones (2- Arctis Nova 7)"];
 
     #[test]
     fn sonar_moves_to_the_headset_and_back() {
         // On: from the monitor to the Nova 7.
-        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(1), None), Some(3));
-        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(3), None), None, "already there");
+        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(1), None), Some(2));
+        assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &SONAR, Some(2), None), None, "already there");
         // Off: back where it was before.
-        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(3), Some(1)), Some(1));
-        // Off with nothing remembered (LiteTray started with the headset on): the first other output.
-        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(3), None), Some(0));
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(2), Some(1)), Some(1));
+        // Off with nothing remembered (LiteTray started with the headset on): the monitor, not
+        // the dongle headset listed first.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(2), None), Some(1));
+        // Off when it was on the dongle headset before: still the monitor.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(2), Some(0)), Some(1));
+        // Only headsets left: the other one rather than nothing.
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &["Headphones (GAMING DONGLE)", "Headphones (Arctis Nova 7)"], Some(1), None), Some(0));
         // Off after Sonar was moved by hand: leave it.
-        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(2), Some(1)), None);
+        assert_eq!(sonar_target(Switch::Off, "Arctis Nova 7", &SONAR, Some(0), Some(1)), None);
         // No output named like the headset: nothing to do.
         assert_eq!(sonar_target(Switch::On, "Viper V3 Pro", &SONAR, Some(1), None), None);
         assert_eq!(sonar_target(Switch::On, "Arctis Nova 7", &[], None, None), None);
