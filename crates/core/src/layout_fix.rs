@@ -33,11 +33,41 @@ pub fn detect(text: &str) -> Option<Direction> {
     }
 }
 
+/// A letter, not a mark or a symbol. Arabic harakat (fatha, kasra, …) count as alphabetic in
+/// Unicode, so they are left out by hand: on their own they look like stray symbols.
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && !matches!(c as u32, 0x0300..=0x036F | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06ED | 0x0640)
+}
+
+/// Text typed on a Latin layout with Caps Lock on: most letters are capitals, and Shift gave
+/// the few small ones. Two capitals at least, so "OK" or a single "A" alone stays as typed.
+fn caps_lock_typed(chars: &[char]) -> bool {
+    let upper = chars.iter().filter(|c| c.is_ascii_uppercase()).count();
+    let lower = chars.iter().filter(|c| c.is_ascii_lowercase()).count();
+    upper >= 2 && upper > lower
+}
+
 /// Converts `text` from the `from` layout to the `to` layout. Longest match first, so a
 /// two-character key output ("لا") is taken as one key. Characters that the `from`
 /// layout can't type (other script, newlines, emoji) are kept as they are.
+///
+/// Capital letters need care, because on the Arabic layout Shift gives harakat and symbols
+/// (Shift+A = kasra, Shift+D = "]", Shift+I = "÷"). A capital is often not the owner's Shift:
+/// - Caps Lock on while typing: most letters are capitals. Caps Lock doesn't change the
+///   Arabic letters, so the case is flipped back first and each key is taken unshifted.
+/// - A capital at the start of a word (apps like Word capitalize the first letter of a
+///   sentence): if Shift on that key gives no letter in `to`, the key's plain output is used.
 pub fn convert(text: &str, from: &KeyMap, to: &KeyMap) -> String {
-    let chars: Vec<char> = text.chars().collect();
+    let mut chars: Vec<char> = text.chars().collect();
+    let latin_from = from.keys.iter().any(|(_, s, t)| !s && t == "a");
+    if latin_from && caps_lock_typed(&chars) {
+        for c in chars.iter_mut() {
+            if c.is_ascii_alphabetic() {
+                *c = if c.is_ascii_uppercase() { c.to_ascii_lowercase() } else { c.to_ascii_uppercase() };
+            }
+        }
+    }
+    let lookup = |vk: u16, shift: bool| to.keys.iter().find(|(v, s, _)| *v == vk && *s == shift).map(|(_, _, t)| t.as_str());
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     'outer: while i < chars.len() {
@@ -46,8 +76,16 @@ pub fn convert(text: &str, from: &KeyMap, to: &KeyMap) -> String {
                 continue;
             }
             let piece: String = chars[i..i + len].iter().collect();
-            if let Some((vk, shift, _)) = from.keys.iter().find(|(_, _, t)| *t == piece) {
-                if let Some((_, _, t)) = to.keys.iter().find(|(v, s, _)| v == vk && s == shift) {
+            if let Some(&(vk, shift, _)) = from.keys.iter().find(|(_, _, t)| *t == piece) {
+                if let Some(t) = lookup(vk, shift) {
+                    let c = chars[i];
+                    let word_start = i == 0 || !chars[i - 1].is_ascii_alphabetic();
+                    let next_small = chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+                    let auto_capital = latin_from && len == 1 && shift && c.is_ascii_uppercase() && word_start && next_small;
+                    let t = match lookup(vk, false) {
+                        Some(plain) if auto_capital && !t.chars().any(is_letter) => plain,
+                        _ => t,
+                    };
                     out.push_str(t);
                     i += len;
                     continue 'outer;
@@ -74,6 +112,9 @@ mod tests {
                 k(0xBA, false, ";"), k(0x42, false, "b"), k(0x42, true, "B"), k(0x46, false, "f"),
                 k(0x20, false, " "), k(0xBC, false, ","), k(0xBF, true, "?"), k(0x31, false, "1"),
                 k(0x45, false, "e"), k(0x4F, false, "o"),
+                k(0x41, false, "a"), k(0x41, true, "A"), k(0x44, true, "D"), k(0x55, true, "U"),
+                k(0x49, false, "i"), k(0x49, true, "I"), k(0x4B, false, "k"), k(0x4B, true, "K"),
+                k(0x53, true, "S"), k(0x4C, true, "L"),
             ],
         }
     }
@@ -86,6 +127,10 @@ mod tests {
                 k(0xBA, false, "ك"), k(0x42, false, "لا"), k(0x42, true, "لآ"), k(0x46, false, "ب"),
                 k(0x20, false, " "), k(0xBC, false, "و"), k(0xBF, true, "؟"), k(0x31, false, "1"),
                 k(0x45, false, "ث"), k(0x4F, false, "خ"),
+                // Arabic (101) Shift layer: harakat and symbols, not letters.
+                k(0x41, false, "ش"), k(0x41, true, "\u{0650}"), k(0x44, true, "]"), k(0x55, true, "‘"),
+                k(0x49, false, "ه"), k(0x49, true, "÷"), k(0x4B, false, "ن"), k(0x4B, true, "،"),
+                k(0x53, true, "\u{064D}"), k(0x4C, true, "/"),
             ],
         }
     }
@@ -118,7 +163,7 @@ mod tests {
 
     #[test]
     fn characters_the_layout_cannot_type_are_kept() {
-        assert_eq!(convert("hgsghl\nok 😀", &us(), &ar()), "السلام\nخk 😀");
+        assert_eq!(convert("hgsghl\noz 😀", &us(), &ar()), "السلام\nخz 😀");
         assert_eq!(convert("hgsghl اثممخ", &us(), &ar()), "السلام اثممخ");
         assert_eq!(convert("", &us(), &ar()), "");
     }
@@ -131,5 +176,32 @@ mod tests {
         assert_eq!(detect("اثممخ hi"), Some(Direction::ToEnglish));
         assert_eq!(detect("123 ,.?"), None);
         assert_eq!(detect(""), None);
+    }
+
+    #[test]
+    fn capital_at_word_start_is_not_shift() {
+        // Word and others capitalize the first letter; Shift+U (‘) and Shift+A (kasra) are no letters.
+        assert_eq!(convert("Ugd;l", &us(), &ar()), "عليكم");
+        assert_eq!(convert("hgsghl Ugd;l", &us(), &ar()), "السلام عليكم");
+        assert_eq!(convert("Ahg", &us(), &ar()), "شال");
+        // Shift that gives a letter stays: H is أ.
+        assert_eq!(convert("He", &us(), &ar()), "أث");
+        // After a letter, or alone, a capital is the owner's Shift: the Arabic comma, "]".
+        assert_eq!(convert("ugd;lK hgsghl", &us(), &ar()), "عليكم، السلام");
+        assert_eq!(convert("D", &us(), &ar()), "]");
+    }
+
+    #[test]
+    fn caps_lock_text_is_taken_unshifted() {
+        assert_eq!(convert("HGSGHL UGD;L", &us(), &ar()), "السلام عليكم");
+        // Caps Lock on, Shift held for one key: the small letter was the shifted one (H = أ).
+        assert_eq!(convert("hGSGHL", &us(), &ar()), "ألسلام");
+        // One capital alone is not Caps Lock.
+        assert_eq!(convert("He,?", &us(), &ar()), "أثو؟");
+    }
+
+    #[test]
+    fn arabic_to_english_keeps_shift() {
+        assert_eq!(convert("\u{0650}]÷", &ar(), &us()), "ADI");
     }
 }
