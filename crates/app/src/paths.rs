@@ -47,7 +47,7 @@ pub fn crash(what: &str) {
     use litetray_core::crash::{append_capped, entry, MAX_BYTES};
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
-    let e = entry(secs, env!("CARGO_PKG_VERSION"), &thread, what);
+    let e = entry(secs, env!("LT_VERSION"), &thread, what);
     let file = crash_file();
     let old = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = write_atomic(&file, &append_capped(&old, &e, MAX_BYTES));
