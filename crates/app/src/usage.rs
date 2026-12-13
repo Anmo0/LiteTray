@@ -66,7 +66,7 @@ pub fn start(done: impl FnOnce(String) + Send + 'static) -> bool {
         }
         let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
         RUNNING.store(false, Ordering::Release);
-        done(report(env!("CARGO_PKG_VERSION"), cores, &samples));
+        done(report(env!("LT_VERSION"), cores, &samples));
     });
     if spawned.is_err() {
         RUNNING.store(false, Ordering::Release);
