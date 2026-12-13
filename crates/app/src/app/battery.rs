@@ -68,7 +68,12 @@ impl App {
         if !self.settings.headset_switch || self.settings.headset_key != key {
             return;
         }
-        let Some(sw) = self.headset_watch.step(seen) else { return };
+        let was_on = self.headset_watch.is_on();
+        let step = self.headset_watch.step(seen);
+        if seen != was_on {
+            paths::log(&format!("headset {key} seen={seen}"));
+        }
+        let Some(sw) = step else { return };
         let name = match sw {
             Switch::On => self.settings.headset_on.clone(),
             Switch::Off => self.settings.headset_off.clone(),
