@@ -417,7 +417,7 @@ pub fn device_report() -> String {
     let found: Vec<String> = read_all().iter().map(|s| format!("{} = {:?}", s.name, s.level)).collect();
     format!(
         "LiteTray {} device list\r\n\r\nRead now:\r\n{}\r\n\r\nAll HID devices (vendor:product, connection, name):\r\n{}\r\n",
-        env!("CARGO_PKG_VERSION"),
+        env!("LT_VERSION"),
         if found.is_empty() { "(none)".to_string() } else { found.join("\r\n") },
         lines.join("\r\n")
     )

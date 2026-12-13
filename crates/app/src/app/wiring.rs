@@ -198,7 +198,7 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
             a.update_settings_window();
         });
         std::thread::spawn(|| {
-            let text = litetray_core::ai_prompt::build(env!("CARGO_PKG_VERSION"), &batteries::device_report());
+            let text = litetray_core::ai_prompt::build(env!("LT_VERSION"), &batteries::device_report());
             post(move |a| {
                 a.ai_prompt_status = if layout_fix::copy_text(a.hwnd, &text) {
                     "Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini.".into()

@@ -262,7 +262,7 @@ impl App {
                 save_settings(&self.settings);
             }
             updater::Event::Available(r) => {
-                self.update_status = format!("LiteTray {} is available (you have {}).", r.version, env!("CARGO_PKG_VERSION"));
+                self.update_status = format!("LiteTray {} is available (you have {}).", r.version, env!("LT_VERSION"));
                 if self.update_told.as_deref() != Some(r.version.as_str()) {
                     self.update_told = Some(r.version.clone());
                     self.tray.notify("LiteTray update", &format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version));
@@ -274,7 +274,7 @@ impl App {
             }
             updater::Event::UpToDate => {
                 self.update = None;
-                self.update_status = format!("You have the latest version ({}).", env!("CARGO_PKG_VERSION"));
+                self.update_status = format!("You have the latest version ({}).", env!("LT_VERSION"));
             }
             updater::Event::CheckFailed(e) => self.update_status = format!("Couldn't check for updates: {e}"),
             updater::Event::Downloading(v) => {

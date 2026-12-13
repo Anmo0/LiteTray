@@ -21,6 +21,9 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # The exe reports the tag's version (crates/app/build.rs), so the updater stops
+      # offering a release to the copy that already is that release.
+      LITETRAY_VERSION: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,6 +37,14 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked -p litetray
+
+      - name: Check the exe's version
+        shell: pwsh
+        run: |
+          $want = $env:TAG.TrimStart('v')
+          $got = (Get-Item target/release/litetray.exe).VersionInfo.ProductVersion
+          "exe version: $got, tag: $want"
+          if ($got -ne $want) { throw "litetray.exe reports $got, but the tag is $($env:TAG)" }
 
       - name: Checksum
         shell: pwsh
