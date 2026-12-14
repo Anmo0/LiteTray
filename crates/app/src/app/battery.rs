@@ -124,11 +124,17 @@ impl App {
         let _ = self.battery_tx.send(batteries::Cmd::Watch(key));
     }
 
-    /// Devices the headset switch can watch: (key, name, kind). Those here now, then the picked
-    /// one if it's off right now.
+    /// Devices the headset switch can watch: (key, name, kind). Audio devices here now (a mouse or
+    /// keyboard can't be a headset), then the picked one if it's off right now. A device picked
+    /// before this filter stays listed, so an old pick isn't lost silently.
     pub(crate) fn headset_choices(&self) -> Vec<(String, String, batteries::Kind)> {
-        let mut out: Vec<(String, String, batteries::Kind)> = self.present_batteries().iter().map(|s| (s.key.clone(), s.name.clone(), s.kind)).collect();
         let k = &self.settings.headset_key;
+        let mut out: Vec<(String, String, batteries::Kind)> = self
+            .present_batteries()
+            .iter()
+            .filter(|s| s.kind == batteries::Kind::Headset || s.key == *k)
+            .map(|s| (s.key.clone(), s.name.clone(), s.kind))
+            .collect();
         if !k.is_empty() && !out.iter().any(|c| c.0 == *k) {
             out.push((k.clone(), format!("{} (off now)", self.settings.headset_name), batteries::Kind::Headset));
         }
