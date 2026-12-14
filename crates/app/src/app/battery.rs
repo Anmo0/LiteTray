@@ -158,6 +158,11 @@ impl App {
                     batteries::Level::Connected => (String::new(), String::new(), "Connected", 0xFFFFFF),
                     batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
                 };
+                // For the card's other looks: the level to draw, or -1 for no reading.
+                let (level, charging) = match &s.level {
+                    batteries::Level::Battery(r) => (r.percent as i32, r.charging),
+                    _ => (-1, false),
+                };
                 BatteryRow {
                     device: device_glyph(s.kind).to_string().into(),
                     name: s.name.as_str().into(),
@@ -165,6 +170,9 @@ impl App {
                     battery: battery.into(),
                     status: status.into(),
                     tint: slint::Color::from_rgb_u8((tint >> 16) as u8, (tint >> 8) as u8, tint as u8),
+                    level,
+                    charging,
+                    low: level >= 0 && !charging && level < self.settings.low_battery as i32,
                 }
             })
             .collect()

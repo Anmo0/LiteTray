@@ -234,6 +234,15 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         a.register_fix_hotkeys();
         a.update_settings_window();
     }));
+    w.on_battery_style_changed(|i| with_app(move |a| {
+        a.settings.battery_style = (i.max(0) as u32).min(litetray_core::settings::BATTERY_STYLES.len() as u32 - 1);
+        save_settings(&a.settings);
+        a.card.set_style(a.settings.battery_style as i32);
+        // An open card changes size with its look: place it again.
+        if a.card.window().is_visible() {
+            post(|a| a.place_card());
+        }
+    }));
     w.on_low_battery_changed(|v| with_app(move |a| {
         use litetray_core::battery::{LOW_MAX, LOW_MIN};
         a.settings.low_battery = (v.clamp(LOW_MIN as i32, LOW_MAX as i32)) as u8;
