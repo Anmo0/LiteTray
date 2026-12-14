@@ -235,7 +235,7 @@ impl App {
     pub(crate) fn place_card(&mut self) {
         let size = self.card.window().size();
         let anchor = self.card_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
-        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let work = popup_work(&anchor);
         let gap = 12;
         let (w, h) = (size.width as i32, size.height as i32);
         let x = anchor.left.clamp(work.left + gap, (work.right - w - gap).max(work.left));

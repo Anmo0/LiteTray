@@ -17,7 +17,7 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT};
@@ -202,6 +202,20 @@ fn monitor_info(h: windows::Win32::Graphics::Gdi::HMONITOR) -> (RECT, RECT, u32)
         let _ = GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
     }
     (mi.rcMonitor, mi.rcWork, dx)
+}
+
+/// The work area a popup opened at `anchor` may use. Its bottom stays above the taskbar of that
+/// monitor even when the taskbar auto-hides (the work area then runs to the screen's bottom, and
+/// a popup there would end up under the taskbar when it slides in).
+fn popup_work(anchor: &RECT) -> RECT {
+    let mon = unsafe { MonitorFromRect(anchor, MONITOR_DEFAULTTONEAREST) };
+    let (screen, mut work, _) = monitor_info(mon);
+    let bar = taskbar::taskbars().into_iter().filter(|h| unsafe { MonitorFromWindow(*h, MONITOR_DEFAULTTONEAREST) } == mon).find_map(|h| {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r) }.ok().map(|_| (r.left, r.top, r.right, r.bottom))
+    });
+    work.bottom = litetray_core::placement::popup_bottom(work.bottom, (screen.left, screen.top, screen.right, screen.bottom), bar);
+    work
 }
 
 /// Opens a URI (e.g. ms-settings:) on a short-lived thread with its own COM apartment.
