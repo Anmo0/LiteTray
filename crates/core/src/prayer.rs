@@ -526,6 +526,28 @@ pub fn next(now: u32, today: &[u32; 6], tomorrow_fajr: u32, iqama: &[u32; 5]) ->
     Next { prayer: 0, adhan, iqama: adhan + iqama[0] * 60 }
 }
 
+/// How far along the wait is, 0.0 to 1.0, for the progress ring of the timeline card: from the
+/// time before the next prayer (sunrise counts, so Dhuhr fills from sunrise) to its adhan, then
+/// from the adhan to the iqama. `now` and `n` are seconds, as from `next`; `today` is minutes.
+pub fn progress(now: u32, today: &[u32; 6], n: &Next) -> f32 {
+    let now = now as i64;
+    let (from, to) = if now < n.adhan as i64 {
+        let from = if n.prayer == 0 {
+            // Fajr: from tonight's Isha when it is tomorrow's, else from last night's.
+            today[5] as i64 * 60 - if n.adhan >= 86_400 { 0 } else { 86_400 }
+        } else {
+            today[n.prayer - 1] as i64 * 60
+        };
+        (from, n.adhan as i64)
+    } else {
+        (n.adhan as i64, n.iqama as i64)
+    };
+    if to <= from {
+        return 1.0;
+    }
+    ((now - from) as f32 / (to - from) as f32).clamp(0.0, 1.0)
+}
+
 /// Civil date and seconds after midnight at UTC offset `tz` hours, from Unix seconds.
 pub fn local(unix: u64, tz: f64) -> (i32, u32, u32, u32) {
     let t = unix as i64 + (tz * 3600.0) as i64;
@@ -730,6 +752,28 @@ mod tests {
         // After Isha's iqama: tomorrow's Fajr.
         let n = next(1030 * 60, &today, 301, &iq);
         assert_eq!((n.prayer, n.adhan), (0, 86_400 + 301 * 60));
+    }
+
+    #[test]
+    fn progress_fills_toward_the_adhan_then_the_iqama() {
+        let today = [300, 380, 708, 889, 915, 1005];
+        let iq = DEFAULT_IQAMA;
+        let at = |min: u32| {
+            let n = next(min * 60, &today, 301, &iq);
+            progress(min * 60, &today, &n)
+        };
+        // Dhuhr fills from sunrise (380) to its adhan (708): halfway at 544.
+        assert!((at(544) - 0.5).abs() < 0.01);
+        assert_eq!(at(380), 0.0);
+        // At the adhan the ring starts over toward the iqama (20 minutes later).
+        assert_eq!(at(708), 0.0);
+        assert!((at(718) - 0.5).abs() < 0.01);
+        // After Isha: tomorrow's Fajr fills from tonight's Isha.
+        let n = next(1200 * 60, &today, 301, &iq);
+        let p = progress(1200 * 60, &today, &n);
+        assert!(p > 0.0 && p < 1.0);
+        // Before Fajr: from last night's Isha, so it is well along by 4 AM.
+        assert!(at(240) > 0.7 && at(240) < 1.0);
     }
 
     #[test]

@@ -5,7 +5,9 @@ export struct SetupChip { name: string, active: bool, index: int }
 export struct ChipRow { chips: [SetupChip] }
 export struct AppRow { pid: int, name: string, volume: float, icon: image }
 export struct MonitorRow { name: string, level: int }
-export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color }
+// `level`: 0..100, or -1 when the device is connected but gives no reading. `low`: below the
+// low-battery level and not charging. Used by the battery card's other looks.
+export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color, level: int, charging: bool, low: bool }
 
 component Section inherits Text {
     font-size: 12px;
@@ -105,30 +107,199 @@ component BatteryTile inherits Rectangle {
     }
 }
 
+// Fill colour of a level: green while charging, red when low, else the look's own colour.
+global BatteryLook {
+    out property <color> green: #6ccb5f;
+    out property <color> red: #ff6b6b;
+    out property <color> blue: #60cdff;
+    public pure function fill(b: BatteryRow, normal: color) -> color {
+        return b.charging ? self.green : (b.low ? self.red : normal);
+    }
+}
+
+// Bars: a Windows 11 tile per device with a charge bar under its name.
+component BarTile inherits Rectangle {
+    in property <BatteryRow> b;
+    height: 64px;
+    border-radius: 8px;
+    background: #2b2b2b;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 22px; width: 26px; vertical-alignment: center; color: #ffffffd9; }
+        VerticalLayout {
+            spacing: 6px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: root.b.name; font-size: 13px; color: white; overflow: elide; horizontal-stretch: 1; }
+                if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: BatteryLook.green; vertical-alignment: center; }
+                Text { text: root.b.percent; font-size: 15px; font-weight: 700; color: BatteryLook.fill(root.b, white); horizontal-alignment: right; }
+            }
+            if root.b.level >= 0: Rectangle {
+                height: 5px;
+                border-radius: 3px;
+                background: #ffffff1a;
+                Rectangle { x: 0; width: parent.width * root.b.level / 100; height: 100%; border-radius: 3px; background: BatteryLook.fill(root.b, BatteryLook.blue); }
+            }
+            Text { text: root.b.status; font-size: 11px; color: #ffffff80; }
+        }
+    }
+}
+
+// Rings: a ring per device, the level drawn clockwise from the top.
+component RingTile inherits Rectangle {
+    in property <BatteryRow> b;
+    height: 150px;
+    border-radius: 12px;
+    background: #ffffff0a;
+    property <float> f: max(0, root.b.level) / 100;
+    property <angle> a: min(root.f, 0.9999) * 360deg;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        Rectangle {
+            height: 96px;
+            Path { width: 96px; height: 96px; viewbox-width: 100; viewbox-height: 100; stroke: #ffffff1f; stroke-width: 7px; commands: "M 50 6 A 44 44 0 1 1 49.99 6"; }
+            if root.f > 0.001: Path {
+                width: 96px; height: 96px; viewbox-width: 100; viewbox-height: 100; stroke: BatteryLook.fill(root.b, BatteryLook.blue); stroke-width: 7px;
+                commands: "M 50 6 A 44 44 0 " + (root.f > 0.5 ? "1" : "0") + " 1 " + (50 + 44 * sin(root.a)) + " " + (50 - 44 * cos(root.a));
+            }
+            Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #ffffffcc; x: (parent.width - self.width) / 2; y: 24px; }
+            Text { text: root.b.level >= 0 ? root.b.percent : "\u{2014}"; font-size: 17px; font-weight: 700; color: BatteryLook.fill(root.b, white); x: (parent.width - self.width) / 2; y: 50px; }
+        }
+        Text { text: root.b.name; font-size: 12px; color: #ffffffd9; horizontal-alignment: center; overflow: elide; }
+    }
+}
+
+// Cells: each device as a big battery that fills with the colour of its state.
+component CellTile inherits HorizontalLayout {
+    in property <BatteryRow> b;
+    spacing: 4px;
+    height: 46px;
+    Rectangle {
+        border-radius: 9px;
+        border-width: 2px;
+        border-color: #ffffff40;
+        clip: true;
+        Rectangle {
+            x: 3px; y: 3px;
+            width: (parent.width - 6px) * max(0, root.b.level) / 100;
+            height: parent.height - 6px;
+            border-radius: 6px;
+            background: @linear-gradient(90deg, BatteryLook.fill(root.b, #3a7bd5).darker(0.2) 0%, BatteryLook.fill(root.b, #3a7bd5) 100%);
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: white; vertical-alignment: center; }
+            Text { text: root.b.name; font-size: 13px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: white; vertical-alignment: center; }
+            Text { text: root.b.level >= 0 ? root.b.percent : root.b.status; font-size: root.b.level >= 0 ? 16px : 12px; font-weight: 700; color: white; vertical-alignment: center; }
+        }
+    }
+    Rectangle { width: 5px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 2px; background: #ffffff40; }
+}
+
+// Segments: a light list, the level as ten small blocks.
+component SegmentRow inherits HorizontalLayout {
+    in property <BatteryRow> b;
+    padding: 12px;
+    spacing: 12px;
+    property <color> ink: root.b.charging ? #2f9e44 : (root.b.low ? #e03131 : #1d1d1f);
+    Rectangle {
+        width: 36px; height: 36px; border-radius: 18px; background: #f0f0f3;
+        y: (parent.height - self.height) / 2;
+        Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #3a3a3c; }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        alignment: center;
+        HorizontalLayout {
+            Text { text: root.b.name; font-size: 13px; font-weight: 600; color: #1d1d1f; horizontal-stretch: 1; overflow: elide; }
+            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 13px; font-weight: 700; color: root.ink; }
+        }
+        if root.b.level >= 0: HorizontalLayout {
+            spacing: 3px;
+            height: 6px;
+            for k in 10: Rectangle {
+                border-radius: 2px;
+                background: k < round(root.b.level / 10) ? (root.b.charging ? #40c057 : (root.b.low ? #fa5252 : #1d1d1f)) : #e5e5ea;
+            }
+        }
+        Text { text: root.b.status; font-size: 11px; color: #86868b; }
+    }
+}
+
 export component BatteryCard inherits Window {
     title: "LiteTray Batteries";
     no-frame: true;
     always-on-top: true;
     width: 340px;
-    background: Palette.background;
+    // 0 classic, 1 bars, 2 rings, 3 cells, 4 segments (Settings > Batteries > Card style).
+    in property <int> style;
+    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #f5f5f7 : Palette.background;
     in property <[BatteryRow]> batteries;
     VerticalLayout {
         padding: 12px;
-        spacing: 6px;
+        spacing: root.style == 0 ? 6px : 8px;
         HorizontalLayout {
             alignment: start;
             spacing: 8px;
             padding-left: 2px;
             padding-bottom: 4px;
             Text { text: "\u{E83F}"; font-family: "Segoe Fluent Icons"; font-size: 16px; color: #6ccb5f; vertical-alignment: center; }
-            Text { text: "Battery Status"; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+            Text {
+                text: "Battery Status";
+                font-size: root.style == 0 ? 14px : 15px;
+                font-weight: 600;
+                vertical-alignment: center;
+                color: root.style == 0 ? Palette.foreground : (root.style == 4 ? #1d1d1f : white);
+            }
         }
-        for b in root.batteries: BatteryTile { info: b; }
+        if root.style == 0: VerticalLayout {
+            spacing: 6px;
+            for b in root.batteries: BatteryTile { info: b; }
+        }
+        if root.style == 1: VerticalLayout {
+            spacing: 8px;
+            for b in root.batteries: BarTile { b: b; }
+        }
+        // Two rings to a row; an odd last one keeps its half width.
+        if root.style == 2: VerticalLayout {
+            spacing: 10px;
+            for row in ceil(root.batteries.length / 2): HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                for k in 2: Rectangle {
+                    width: (340px - 24px - 10px) / 2;
+                    height: 150px;
+                    if row * 2 + k < root.batteries.length: RingTile { b: root.batteries[row * 2 + k]; }
+                }
+            }
+        }
+        if root.style == 3: VerticalLayout {
+            spacing: 10px;
+            for b in root.batteries: CellTile { b: b; }
+        }
+        if root.style == 4: Rectangle {
+            border-radius: 12px;
+            background: white;
+            VerticalLayout {
+                for b[i] in root.batteries: VerticalLayout {
+                    if i > 0: Rectangle { height: 1px; background: #0000000f; }
+                    SegmentRow { b: b; }
+                }
+            }
+        }
     }
 }
 
 // One line of today's times in the prayer card; `next` marks the prayer coming up.
-export struct PrayerRow { name: string, adhan: string, iqama: string, next: bool }
+// `past`: its time has gone today (dimmed in the timeline and mihrab cards). `sub`: the small
+// line under a mihrab tile ("Iqama 5:30 AM", for sunrise when its time ends).
+export struct PrayerRow { name: string, adhan: string, iqama: string, next: bool, past: bool, sub: string }
 
 // Islamic geometric palette for the prayer card: deep green, gold and ivory.
 global Islamic {
@@ -175,13 +346,54 @@ component Countdown inherits VerticalLayout {
     Text { text: root.at; font-size: 17px; color: Islamic.muted; horizontal-alignment: center; }
 }
 
+// The timeline card's ring: the wait so far drawn as a gold arc, clockwise from the top,
+// with the next prayer, its countdown and its adhan time inside.
+component TimelineRing inherits Rectangle {
+    in property <float> progress;
+    in property <string> name;
+    in property <string> value;
+    in property <string> note;
+    width: 170px;
+    height: 170px;
+    property <angle> a: clamp(root.progress, 0, 0.9999) * 360deg;
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; stroke: #ffffff14; stroke-width: 6px; commands: "M 50 6 A 44 44 0 1 1 49.99 6"; }
+    if root.progress > 0.001: Path {
+        width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; stroke: Islamic.gold; stroke-width: 6px;
+        commands: "M 50 6 A 44 44 0 " + (root.progress > 0.5 ? "1" : "0") + " 1 " + (50 + 44 * sin(root.a)) + " " + (50 - 44 * cos(root.a));
+    }
+    VerticalLayout {
+        alignment: center;
+        Text { text: root.name; font-size: 30px; font-weight: 700; color: Islamic.gold; horizontal-alignment: center; }
+        Text { text: root.value; font-size: 26px; font-weight: 700; color: Islamic.ivory; horizontal-alignment: center; }
+        Text { text: root.note; font-size: 14px; color: Islamic.muted; horizontal-alignment: center; }
+    }
+}
+
+// One prayer in the mihrab card's grid.
+component MihrabTile inherits Rectangle {
+    in property <PrayerRow> r;
+    height: 76px;
+    border-radius: 8px;
+    background: r.next ? #d4af3726 : #ffffff08;
+    border-width: 1px;
+    border-color: r.next ? Islamic.gold : #d4af3722;
+    VerticalLayout {
+        alignment: center;
+        Text { text: r.name; font-size: 15px; font-weight: r.next ? 700 : 400; color: r.next ? Islamic.gold : (r.past ? #f3ead377 : Islamic.ivory); horizontal-alignment: center; }
+        Text { text: r.adhan; font-size: 17px; color: r.past ? #f3ead377 : Islamic.ivory; horizontal-alignment: center; }
+        Text { text: r.sub; font-size: 12px; color: r.past ? #f3ead355 : Islamic.muted; horizontal-alignment: center; }
+    }
+}
+
 // Opened from the prayer readout on the taskbar: the next prayer with countdowns to its adhan
 // and iqama, then today's times, in an Islamic style. Arabic lays out right to left.
 export component PrayerCard inherits Window {
     title: "LiteTray Prayer Times";
     no-frame: true;
     always-on-top: true;
-    width: 420px;
+    // 0 classic, 1 timeline, 2 mihrab (Settings > Prayer times > Card style).
+    in property <int> style;
+    width: root.style == 1 ? 400px : (root.style == 2 ? 380px : 420px);
     default-font-family: root.face;
     background: @linear-gradient(165deg, Islamic.green 0%, Islamic.green-deep 100%);
     /// Font for the card: an elegant Arabic face (Amiri, else Sakkal Majalla) or Segoe UI.
@@ -201,9 +413,14 @@ export component PrayerCard inherits Window {
     in property <string> col-adhan: "Adhan";
     in property <string> col-iqama: "Iqama";
     in property <[PrayerRow]> rows;
+    /// The adhan has gone and the iqama is next.
+    in property <bool> passed;
+    /// How far along the wait is, 0 to 1 (the timeline card's ring).
+    in property <float> progress;
 
-    // A faint band of stars across the top, like a tile frieze.
+    // A faint band of stars across the top, like a tile frieze (classic card only).
     Rectangle {
+        visible: root.style == 0;
         x: 0; y: 0; width: 100%; height: 26px;
         clip: true;
         opacity: 0.16;
@@ -214,7 +431,9 @@ export component PrayerCard inherits Window {
         }
     }
 
+    // One layout around the three looks, so the window takes its height from the one shown.
     VerticalLayout {
+    if root.style == 0: VerticalLayout {
         padding: 18px;
         padding-top: 32px;
         spacing: 8px;
@@ -275,6 +494,106 @@ export component PrayerCard inherits Window {
             }
         }
         Ornament { }
+    }
+
+    // Timeline: a ring that fills toward the adhan (then the iqama) around the next prayer,
+    // the iqama beside it, and the day as a line of six dots. Arabic reads from the right.
+    if root.style == 1: VerticalLayout {
+        padding: 18px;
+        padding-bottom: 26px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 10px;
+            if root.rtl: Text { text: root.city; font-size: 15px; color: Islamic.gold; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: root.title-text; font-size: 20px; font-weight: 700; color: Islamic.ivory; horizontal-alignment: root.rtl ? right : left; }
+                Text { text: root.hijri; font-size: 13px; color: Islamic.gold; horizontal-alignment: root.rtl ? right : left; }
+            }
+            if !root.rtl: Text { text: root.city; font-size: 15px; color: Islamic.gold; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: center;
+            if !root.rtl: TimelineRing { progress: root.progress; name: root.next-name; value: root.adhan-in; note: root.passed ? root.adhan-label : root.col-adhan + " " + root.adhan-at; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.iqama-label; font-size: 15px; color: Islamic.muted; horizontal-alignment: center; }
+                Text { text: root.iqama-in; font-size: 28px; font-weight: 700; color: Islamic.gold; horizontal-alignment: center; }
+                Text { text: root.iqama-at; font-size: 15px; color: Islamic.muted; horizontal-alignment: center; }
+            }
+            if root.rtl: TimelineRing { progress: root.progress; name: root.next-name; value: root.adhan-in; note: root.passed ? root.adhan-label : root.col-adhan + " " + root.adhan-at; }
+        }
+        Rectangle {
+            height: 80px;
+            Rectangle { y: 40px; height: 2px; x: 20px; width: parent.width - 40px; background: Islamic.gold-soft; }
+            HorizontalLayout {
+                for i in root.rows.length: VerticalLayout {
+                    property <PrayerRow> r: root.rows[root.rtl ? root.rows.length - 1 - i : i];
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { text: r.name; font-size: 15px; font-weight: r.next ? 700 : 400; color: r.next ? Islamic.gold : (r.past ? #f3ead366 : Islamic.ivory); horizontal-alignment: center; }
+                    Rectangle {
+                        height: 14px;
+                        Rectangle { width: r.next ? 14px : 9px; height: self.width; border-radius: self.width / 2; background: r.next ? Islamic.gold : (r.past ? #f3ead355 : Islamic.ivory); }
+                    }
+                    Text { text: r.adhan; font-size: 13px; color: r.past ? #f3ead366 : Islamic.ivory; horizontal-alignment: center; }
+                    Text { text: r.iqama; font-size: 12px; color: r.past ? #f3ead344 : Islamic.muted; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+
+    // Mihrab: the classic look, shorter: the next prayer under a pointed arch with both
+    // countdowns, then today as six tiles, three to a row, read from the reading side.
+    if root.style == 2: VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            if !root.rtl: Star { size: 16px; y: (parent.height - 16px) / 2; }
+            if !root.rtl: Text { text: root.hijri; font-size: 13px; color: Islamic.gold; vertical-alignment: center; }
+            if root.rtl: Text { text: root.city; font-size: 14px; color: Islamic.gold; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.rtl: Text { text: root.city; font-size: 14px; color: Islamic.gold; vertical-alignment: center; }
+            if root.rtl: Text { text: root.hijri; font-size: 13px; color: Islamic.gold; vertical-alignment: center; }
+            if root.rtl: Star { size: 16px; y: (parent.height - 16px) / 2; }
+        }
+        Rectangle {
+            height: 200px;
+            Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 60; fill: Islamic.panel; stroke: Islamic.gold-soft; stroke-width: 1px; commands: "M 1 59 L 1 26 Q 1 11 26 6 Q 44 3 50 0.5 Q 56 3 74 6 Q 99 11 99 26 L 99 59 Z"; }
+            VerticalLayout {
+                padding-top: 30px;
+                padding-bottom: 14px;
+                spacing: 6px;
+                Text { text: root.next-name; font-size: 36px; font-weight: 700; color: Islamic.gold; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 28px;
+                    // Adhan first in reading order: left in English, right in Arabic.
+                    VerticalLayout {
+                        Text { text: root.rtl ? root.iqama-label : root.adhan-label; font-size: 14px; color: Islamic.muted; horizontal-alignment: center; }
+                        Text { text: root.rtl ? root.iqama-in : root.adhan-in; font-size: 26px; font-weight: 700; color: root.rtl ? Islamic.gold : Islamic.ivory; horizontal-alignment: center; }
+                    }
+                    Rectangle { width: 1px; background: Islamic.gold-soft; }
+                    VerticalLayout {
+                        Text { text: root.rtl ? root.adhan-label : root.iqama-label; font-size: 14px; color: Islamic.muted; horizontal-alignment: center; }
+                        Text { text: root.rtl ? root.adhan-in : root.iqama-in; font-size: 26px; font-weight: 700; color: root.rtl ? Islamic.ivory : Islamic.gold; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+        GridLayout {
+            spacing: 8px;
+            Row {
+                for i in 3: MihrabTile { r: root.rows[root.rtl ? 2 - i : i]; }
+            }
+            Row {
+                for i in 3: MihrabTile { r: root.rows[root.rtl ? 5 - i : 3 + i]; }
+            }
+        }
+    }
     }
 }
 
@@ -624,9 +943,15 @@ export component SettingsWindow inherits Window {
     // 0 = Arabic, 1 = English.
     in-out property <int> prayer-lang;
     callback prayer-lang-changed(int);
+    // Prayer card look: 0 = Classic, 1 = Timeline, 2 = Mihrab.
+    in-out property <int> prayer-style;
+    callback prayer-style-changed(int);
     // Low-battery notice level, percent.
     in-out property <int> low-battery: 10;
     callback low-battery-changed(int);
+    // Battery card look: 0 = Classic, 1 = Bars, 2 = Rings, 3 = Cells, 4 = Segments.
+    in-out property <int> battery-style;
+    callback battery-style-changed(int);
     // Pomodoro: on the taskbar or not, and its focus and break minutes.
     in-out property <bool> pomodoro;
     in-out property <int> pomodoro-focus: 25;
@@ -980,6 +1305,18 @@ export component SettingsWindow inherits Window {
                                 SpinBox { width: 110px; minimum: 5; maximum: 50; value: root.low-battery; edited(v) => { root.low-battery-changed(v); } }
                                 Text { text: "%"; vertical-alignment: center; color: SettingsStyle.dim; }
                             }
+                            Divider { }
+                            Row {
+                                icon: "\u{E790}";
+                                title: "Card style";
+                                description: "How the card looks when you click the batteries on the taskbar.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Classic", "Bars", "Rings", "Cells", "Segments"];
+                                    current-index <=> root.battery-style;
+                                    selected => { root.battery-style-changed(self.current-index); }
+                                }
+                            }
                         }
                         Card {
                             Row {
@@ -1037,6 +1374,18 @@ export component SettingsWindow inherits Window {
                                     model: ["العربية", "English"];
                                     current-index <=> root.prayer-lang;
                                     selected => { root.prayer-lang-changed(self.current-index); }
+                                }
+                            }
+                            Divider { }
+                            Row {
+                                icon: "\u{E790}";
+                                title: "Card style";
+                                description: "How the card looks when you click the prayer time on the taskbar.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Classic", "Timeline", "Mihrab"];
+                                    current-index <=> root.prayer-style;
+                                    selected => { root.prayer-style-changed(self.current-index); }
                                 }
                             }
                         }

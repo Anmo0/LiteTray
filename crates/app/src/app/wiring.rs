@@ -234,6 +234,15 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         a.register_fix_hotkeys();
         a.update_settings_window();
     }));
+    w.on_battery_style_changed(|i| with_app(move |a| {
+        a.settings.battery_style = (i.max(0) as u32).min(litetray_core::settings::BATTERY_STYLES.len() as u32 - 1);
+        save_settings(&a.settings);
+        a.card.set_style(a.settings.battery_style as i32);
+        // An open card changes size with its look: place it again.
+        if a.card.window().is_visible() {
+            post(|a| a.place_card());
+        }
+    }));
     w.on_low_battery_changed(|v| with_app(move |a| {
         use litetray_core::battery::{LOW_MAX, LOW_MIN};
         a.settings.low_battery = (v.clamp(LOW_MIN as i32, LOW_MAX as i32)) as u8;
@@ -276,6 +285,15 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
         a.prayer_item = None;
         a.tick_prayer();
+    }));
+    w.on_prayer_style_changed(|i| with_app(move |a| {
+        a.settings.prayer_style = (i.max(0) as u32).min(litetray_core::settings::PRAYER_STYLES.len() as u32 - 1);
+        save_settings(&a.settings);
+        // An open card changes size with its style: redraw it and place it again.
+        if a.prayer_card.window().is_visible() {
+            a.tick_prayer();
+            post(|a| a.place_prayer());
+        }
     }));
     w.on_prayer_city_changed(|i| with_app(move |a| {
         // The menu is the found city (when one is chosen) and then the Saudi list.

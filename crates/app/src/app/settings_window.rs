@@ -51,10 +51,12 @@ impl App {
         w.set_layout_fix(self.settings.layout_fix);
         w.set_prayer(self.settings.prayer);
         w.set_low_battery(self.settings.low_battery as i32);
+        w.set_battery_style(self.settings.battery_style as i32);
         w.set_pomodoro(self.settings.pomodoro);
         w.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
         w.set_pomodoro_break(self.settings.pomodoro_break as i32);
         w.set_counter_size(litetray_core::settings::COUNTER_SIZES.iter().position(|s| *s == self.settings.counter_size).unwrap_or(1) as i32);
+        w.set_prayer_style(self.settings.prayer_style as i32);
         w.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
         let (labels, current) = self.city_menu();
         w.set_prayer_cities(ModelRc::new(VecModel::from(labels.into_iter().map(SharedString::from).collect::<Vec<_>>())));
