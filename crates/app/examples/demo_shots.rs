@@ -26,6 +26,9 @@ fn battery(device: char, name: &str, percent: u32, charging: bool) -> BatteryRow
         battery: taskbar::battery_glyph(percent, charging).to_string().into(),
         status: (if charging { "Charging" } else { "On battery" }).into(),
         tint,
+        level: percent as i32,
+        charging,
+        low: !charging && percent < 10,
     }
 }
 
@@ -33,7 +36,7 @@ fn batteries() -> Vec<BatteryRow> {
     vec![
         battery('\u{E962}', "Wireless mouse", 82, false),
         battery('\u{E7F6}', "Wireless headset", 64, true),
-        BatteryRow { device: "\u{E7F6}".into(), name: "USB headset".into(), percent: "".into(), battery: "".into(), status: "Connected".into(), tint: Color::from_rgb_u8(255, 255, 255) },
+        BatteryRow { device: "\u{E7F6}".into(), name: "USB headset".into(), percent: "".into(), battery: "".into(), status: "Connected".into(), tint: Color::from_rgb_u8(255, 255, 255), level: -1, charging: false, low: false },
     ]
 }
 
