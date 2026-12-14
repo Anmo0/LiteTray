@@ -54,6 +54,9 @@ pub struct Settings {
     pub prayer_lang: String,
     /// Minutes from adhan to iqama: Fajr, Dhuhr, Asr, Maghrib, Isha.
     pub iqama: [u32; 5],
+    /// Look of the prayer card, an index into PRAYER_STYLES (owner, 2026-12-15: classic,
+    /// timeline and mihrab, picked in Settings).
+    pub prayer_style: u32,
     /// Look for a newer release on GitHub every few days.
     pub check_updates: bool,
     /// When the last update check ran (Unix seconds; 0 = never).
@@ -91,6 +94,9 @@ pub struct Settings {
 pub const COUNTER_SIZES: [u32; 3] = [12, 15, 18];
 pub const DEFAULT_COUNTER_SIZE: u32 = 15;
 
+/// Prayer card styles as saved in settings.ini, in the order of the Settings menu.
+pub const PRAYER_STYLES: [&str; 3] = ["classic", "timeline", "mihrab"];
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -114,6 +120,7 @@ impl Default for Settings {
             prayer_city: "Riyadh".into(),
             prayer_lang: "ar".into(),
             iqama: crate::prayer::DEFAULT_IQAMA,
+            prayer_style: 0,
             check_updates: true,
             last_update_check: 0,
             beta_updates: false,
@@ -165,6 +172,7 @@ impl Settings {
         o += &format!("apollo = {}\n", self.apollo);
         let iq: Vec<String> = self.iqama.iter().map(u32::to_string).collect();
         o += &format!("prayer = {}\nprayer_city = {}\nprayer_lang = {}\niqama = {}\n", self.prayer, self.prayer_city, self.prayer_lang, iq.join(","));
+        o += &format!("prayer_style = {}\n", PRAYER_STYLES[(self.prayer_style as usize).min(PRAYER_STYLES.len() - 1)]);
         o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
         o += &format!("beta_updates = {}\n", self.beta_updates);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
@@ -269,6 +277,11 @@ impl Settings {
                     "prayer" => s.prayer = v != "false",
                     "prayer_city" if !v.is_empty() => s.prayer_city = v,
                     "prayer_lang" if !v.is_empty() => s.prayer_lang = v,
+                    "prayer_style" => {
+                        if let Some(i) = PRAYER_STYLES.iter().position(|n| *n == v) {
+                            s.prayer_style = i as u32;
+                        }
+                    }
                     "iqama" => {
                         let n: Vec<u32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                         if let Ok(a) = <[u32; 5]>::try_from(n) {
@@ -443,6 +456,7 @@ mod tests {
             prayer_city: "Jazan".into(),
             prayer_lang: "en".into(),
             iqama: [20, 15, 15, 5, 15],
+            prayer_style: 2,
             check_updates: false,
             last_update_check: 1_796_000_000,
             beta_updates: true,
@@ -525,6 +539,9 @@ mod tests {
         assert_eq!(s.low_battery, 50);
         assert_eq!((s.pomodoro_focus, s.pomodoro_break), (1, 60));
         assert_eq!(s.counter_size, 15, "a size not offered keeps the default");
+        assert_eq!(d.prayer_style, 0, "the classic card by default");
+        assert_eq!(Settings::from_text("[general]\nprayer_style = timeline\n").prayer_style, 1);
+        assert_eq!(Settings::from_text("[general]\nprayer_style = neon\n").prayer_style, 0, "an unknown style keeps the classic card");
         assert_eq!(Settings::from_text("[general]\nlow_battery = x\n").low_battery, 10);
     }
 
