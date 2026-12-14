@@ -138,11 +138,14 @@ impl App {
         }
         if self.prayer_card.window().is_visible() {
             let c = &self.prayer_card;
+            c.set_style(self.settings.prayer_style as i32);
             c.set_rtl(ar);
             c.set_face(if ar { sys::arabic_face() } else { "Segoe UI Variable Text" }.into());
             c.set_title_text(if ar { "مواقيت الصلاة" } else { "Prayer Times" }.into());
             // Once the adhan has gone, count the time since it (owner, 2026-12-05: not "Now").
             let passed = now >= n.adhan;
+            c.set_passed(passed);
+            c.set_progress(p::progress(now, &today, &n));
             c.set_adhan_label(match (ar, passed) {
                 (true, false) => "الأذان بعد",
                 (true, true) => "مضى على الأذان",
@@ -167,14 +170,25 @@ impl App {
             let rows: Vec<PrayerRow> = (0..6)
                 .map(|i| {
                     // Sunrise has no iqama: its column shows when the sunrise time ends instead.
-                    let iqama = if i == 1 {
-                        p::clock_in(today[1] + p::SUNRISE_ENDS, lang)
+                    let (iqama, sub) = if i == 1 {
+                        let t = p::clock_in(today[1] + p::SUNRISE_ENDS, lang);
+                        let sub = if ar { format!("حتى {t}") } else { format!("Until {t}") };
+                        (t, sub)
                     } else {
-                        let s = p::clock_in(today[i] + self.settings.iqama[k], lang);
+                        let t = p::clock_in(today[i] + self.settings.iqama[k], lang);
                         k += 1;
-                        s
+                        let sub = if ar { format!("الإقامة {t}") } else { format!("Iqama {t}") };
+                        (t, sub)
                     };
-                    PrayerRow { name: lang.name(i).into(), adhan: p::clock_in(today[i], lang).into(), iqama: iqama.into(), next: i == n.prayer && n.adhan < 86_400 }
+                    PrayerRow {
+                        name: lang.name(i).into(),
+                        adhan: p::clock_in(today[i], lang).into(),
+                        iqama: iqama.into(),
+                        next: i == n.prayer && n.adhan < 86_400,
+                        // After Isha's iqama the whole day has gone (the next is tomorrow's Fajr).
+                        past: tomorrow || i < n.prayer,
+                        sub: sub.into(),
+                    }
                 })
                 .collect();
             sync(c.get_rows(), rows, |m| c.set_rows(m));
