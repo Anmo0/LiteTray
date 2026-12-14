@@ -260,7 +260,11 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
 }
 
 /// Every taskbar: the primary `Shell_TrayWnd` and each `Shell_SecondaryTrayWnd`.
-unsafe fn taskbars() -> Vec<HWND> {
+pub fn taskbars() -> Vec<HWND> {
+    unsafe { taskbars_() }
+}
+
+unsafe fn taskbars_() -> Vec<HWND> {
     let mut out = Vec::new();
     if let Ok(p) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) {
         out.push(p);
@@ -278,7 +282,7 @@ unsafe fn taskbars() -> Vec<HWND> {
 
 /// Brings the strips in line with the taskbars that exist now. True if any strip was created.
 unsafe fn ensure(st: &mut State) -> bool {
-    let bars = if st.items.is_empty() { Vec::new() } else { taskbars() };
+    let bars = if st.items.is_empty() { Vec::new() } else { taskbars_() };
     // Drop strips whose taskbar is gone (or that Explorer destroyed).
     st.strips.retain(|o| {
         let keep = bars.contains(&o.parent) && IsWindow(Some(o.hwnd)).as_bool();
