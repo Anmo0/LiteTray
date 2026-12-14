@@ -51,6 +51,7 @@ impl App {
         w.set_layout_fix(self.settings.layout_fix);
         w.set_prayer(self.settings.prayer);
         w.set_low_battery(self.settings.low_battery as i32);
+        w.set_battery_style(self.settings.battery_style as i32);
         w.set_pomodoro(self.settings.pomodoro);
         w.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
         w.set_pomodoro_break(self.settings.pomodoro_break as i32);
