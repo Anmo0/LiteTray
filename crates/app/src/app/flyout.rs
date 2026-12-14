@@ -105,7 +105,7 @@ impl App {
             }
             RECT { left: p.x, top: p.y, right: p.x, bottom: p.y }
         });
-        let (_, work, _) = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) });
+        let work = popup_work(&anchor);
         let gap = 12;
         let w = size.width as i32;
         let h = size.height as i32;
