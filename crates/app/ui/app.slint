@@ -241,7 +241,11 @@ export component BatteryCard inherits Window {
     in property <int> style;
     background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #f5f5f7 : Palette.background;
     in property <[BatteryRow]> batteries;
-    VerticalLayout {
+    // The window is exactly as tall as what it shows. Left to itself it keeps an older, taller
+    // size (another look, more devices), and the spare space pushed the header down.
+    height: body.preferred-height;
+    body := VerticalLayout {
+        alignment: start;
         padding: 12px;
         spacing: root.style == 0 ? 6px : 8px;
         HorizontalLayout {
@@ -266,16 +270,16 @@ export component BatteryCard inherits Window {
             spacing: 8px;
             for b in root.batteries: BarTile { b: b; }
         }
-        // Two rings to a row; an odd last one keeps its half width.
+        // Two rings to a row; a lone last ring sits in the middle.
         if root.style == 2: VerticalLayout {
             spacing: 10px;
             for row in ceil(root.batteries.length / 2): HorizontalLayout {
                 spacing: 10px;
-                alignment: start;
-                for k in 2: Rectangle {
+                alignment: center;
+                for k in min(2, root.batteries.length - row * 2): Rectangle {
                     width: (340px - 24px - 10px) / 2;
                     height: 150px;
-                    if row * 2 + k < root.batteries.length: RingTile { b: root.batteries[row * 2 + k]; }
+                    RingTile { b: root.batteries[row * 2 + k]; }
                 }
             }
         }
@@ -431,8 +435,11 @@ export component PrayerCard inherits Window {
         }
     }
 
-    // One layout around the three looks, so the window takes its height from the one shown.
-    VerticalLayout {
+    // One layout around the three looks, and the window exactly as tall as the one shown
+    // (otherwise it keeps the height of a taller look after switching).
+    height: looks.preferred-height;
+    looks := VerticalLayout {
+        alignment: start;
     if root.style == 0: VerticalLayout {
         padding: 18px;
         padding-top: 32px;
