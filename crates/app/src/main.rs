@@ -104,6 +104,8 @@ struct App {
     obs_tx: Sender<obs::Cmd>,
     /// Sonar's outputs and the current one; None while Sonar isn't reachable.
     sonar: Option<sonar::State>,
+    /// A "Save Sonar's arrangement" waits for the Sonar thread's reply.
+    sonar_save_pending: bool,
     /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
     /// in progress must not be pulled back by a slightly older reading).
     master_dragged_until: Instant,
@@ -352,6 +354,7 @@ fn main() {
         update_told: None,
         update_now: std::env::args().any(|a| a == "--update-now"),
         sonar: None,
+        sonar_save_pending: false,
         master_dragged_until: Instant::now(),
         card: BatteryCard::new().expect("battery card"),
         card_hwnd: None,
@@ -376,6 +379,7 @@ fn main() {
         a.register_hotkeys();
         a.read_mic();
         a.watch_headset();
+        a.sync_sonar_keep();
         paths::log("start: monitors");
         a.load_monitors();
         paths::log("start: audio refresh");
