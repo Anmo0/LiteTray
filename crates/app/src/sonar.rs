@@ -1,12 +1,16 @@
 //! Talks to SteelSeries Sonar's local web API on its own thread (WinHTTP, built into Windows):
 //! lists Sonar's real outputs and switches all its output channels (game, chat, media, aux) to
-//! one of them. The mic channel is never touched. Sonar's address changes every launch, so it
+//! one of them (the mic channel stays as it is). Sonar's address changes every launch, so it
 //! is found through GG: `coreProps.json` gives GG's local HTTPS address (self-signed, localhost
 //! only), whose `/subApps` reply names Sonar's HTTP address.
+//!
+//! With "Keep Sonar's devices" on, the thread also checks Sonar every few seconds and puts the
+//! saved arrangement back (`litetray_core::sonar::plan`): the only time the mic channel is set.
 
 use litetray_core::headset_switch::{self, Switch};
-use litetray_core::sonar::{self, Device, OUTPUT_CHANNELS};
-use std::sync::mpsc::{channel, Sender};
+use litetray_core::sonar::{self, Device, Saved, OUTPUT_CHANNELS};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
 
@@ -19,8 +23,18 @@ pub enum Cmd {
     /// The headset switch: this headset (its name) turned on (true) or off. Moves Sonar's output
     /// to the headset, and back to where it was (`headset_switch::sonar_target`).
     Headset(bool, String),
+    /// Keep Sonar's devices as saved (None = stop).
+    Keep(Option<Saved>),
+    /// Read Sonar's Device Manager into a new save, on top of this older one (`State::saved`).
+    Save(Saved),
     Quit,
 }
+
+/// How often Sonar is checked while its devices are kept: about 3 small requests each time.
+const KEEP_TICK: Duration = Duration::from_secs(5);
+
+/// At most one "LiteTray put your list back" notice this often.
+const RESTORE_NOTICE_EVERY: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
@@ -30,6 +44,10 @@ pub struct State {
     pub master: Option<f32>,
     /// The output the headset switch just moved Sonar to (its name), for the notice.
     pub moved: Option<String>,
+    /// Notices from keeping Sonar's devices (what was put back, new devices).
+    pub notices: Vec<String>,
+    /// Reply to `Cmd::Save`.
+    pub saved: Option<Saved>,
 }
 
 /// Starts the worker. `on` gets the state after every refresh or switch; None = Sonar not reachable.
@@ -41,14 +59,41 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
             let mut addr: Option<(String, u16)> = None;
             // The output Sonar played through before the headset turned on (its id).
             let mut before: Option<String> = None;
-            while let Ok(cmd) = rx.recv() {
+            let mut keeper = Keeper::default();
+            loop {
+                let cmd = if keeper.saved.is_some() {
+                    match rx.recv_timeout(KEEP_TICK) {
+                        Ok(c) => c,
+                        Err(RecvTimeoutError::Timeout) => {
+                            let notices = keeper.round(&mut addr);
+                            if !notices.is_empty() {
+                                if let Some((host, port)) = addr.clone() {
+                                    if let Some(mut s) = read_state(&host, port) {
+                                        s.notices = notices;
+                                        on(Some(s));
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                } else {
+                    match rx.recv() {
+                        Ok(c) => c,
+                        Err(_) => break,
+                    }
+                };
                 // Coalesce: only the newest switch matters; a refresh rides along.
                 let mut set = None;
                 let mut master = None;
                 let mut headset = None;
+                let mut save = None;
                 let mut quit = false;
                 for c in std::iter::once(cmd).chain(rx.try_iter()) {
                     match c {
+                        Cmd::Keep(s) => keeper = Keeper { saved: s, ..Keeper::default() },
+                        Cmd::Save(old) => save = Some(old),
                         Cmd::Set(id) => {
                             set = Some(id);
                             headset = None;
@@ -95,10 +140,21 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                     if let Some(v) = master {
                         let _ = request(false, &host, port, "PUT", &sonar::master_volume_path(v));
                     }
-                    if let Some(s) = read_state(&host, port) {
+                    if let Some(mut s) = read_state(&host, port) {
+                        if let Some(old) = &save {
+                            s.saved = request(false, &host, port, "GET", "/fallbackSettings/lists")
+                                .filter(|(c, _)| *c == 200)
+                                .map(|(_, b)| Saved::from_lists(&sonar::parse_lists(&b), old))
+                                // Empty: the app says Sonar's devices couldn't be read.
+                                .or(Some(Saved::default()));
+                        }
                         state = Some(s);
                         break;
                     }
+                }
+                // A move from the panel or the headset switch has its own notice already.
+                if let Some(id) = &set {
+                    keeper.last[0] = Some(id.clone());
                 }
                 if let Some(s) = state.as_mut() {
                     s.moved = moved;
@@ -108,6 +164,109 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
         })
         .expect("sonar thread");
     tx
+}
+
+/// Keeping Sonar's devices between checks.
+#[derive(Default)]
+struct Keeper {
+    saved: Option<Saved>,
+    /// Could the best saved output, and mic, be used at the last check.
+    was: [Option<bool>; 2],
+    /// New devices already reported (keys).
+    told: Vec<String>,
+    restore_told: Option<Instant>,
+    /// The output and mic Sonar used at the last check, to tell the owner when either moves,
+    /// whoever moved it (Sonar's own backup switch is often first).
+    last: [Option<String>; 2],
+}
+
+impl Keeper {
+    /// One check: puts back what drifted, returns the notices.
+    fn round(&mut self, addr: &mut Option<(String, u16)>) -> Vec<String> {
+        let Some(saved) = self.saved.clone() else { return Vec::new() };
+        // The owner may be arranging Sonar's Device Manager right now: don't fight it.
+        if gg_in_front() {
+            return Vec::new();
+        }
+        if addr.is_none() {
+            *addr = discover();
+        }
+        let Some((host, port)) = addr.clone() else { return Vec::new() };
+        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let (Some(lists), Some(red)) = (get("/fallbackSettings/lists"), get("/classicRedirections")) else {
+            *addr = None; // Sonar restarted on another port, or is gone.
+            return Vec::new();
+        };
+        let lists = sonar::parse_lists(&lists);
+        let red = sonar::parse_redirections(&red);
+        let channel = |ch: &str| red.iter().find(|(c, _)| c == ch).map(|(_, d)| d.as_str());
+        let top = |names: &[String], role: &str| names.first().map(|n| lists.iter().any(|e| e.role == role && e.usable() && sonar::key(&e.label) == sonar::key(n)));
+        let tops = [top(&saved.outputs, "game"), top(&saved.mics, sonar::MIC_ROLE)];
+        let came = |i: usize| self.was[i] == Some(false) && tops[i] == Some(true);
+        let now = sonar::Now { lists: &lists, output: channel("game"), mic: channel("mic"), output_came_back: came(0), mic_came_back: came(1) };
+        self.was = tops;
+        // Notices, least important first: the notice window shows one line, the last one wins.
+        let mut notices = Vec::new();
+        let mut list_fixed = false;
+        let mut moved: [Option<String>; 2] = [None, None];
+        for a in sonar::plan(&saved, &now) {
+            crate::paths::log(&format!("sonar keep {a:?}"));
+            let mut ok = true;
+            for p in sonar::act_paths(&a) {
+                ok &= matches!(request(false, &host, port, "PUT", &p), Some((200, _)));
+                // Sonar logs a warning past 3 calls in half a second.
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            match a {
+                sonar::Act::Output { id, .. } if ok => moved[0] = Some(id),
+                sonar::Act::Mic { id, .. } if ok => moved[1] = Some(id),
+                sonar::Act::Output { .. } | sonar::Act::Mic { .. } => {}
+                _ => list_fixed |= ok,
+            }
+        }
+        if list_fixed && self.restore_told.is_none_or(|t| t.elapsed() > RESTORE_NOTICE_EVERY) {
+            self.restore_told = Some(Instant::now());
+            notices.push("Sonar order restored".into());
+        }
+        for name in sonar::unknown_devices(&saved, &lists) {
+            let k = sonar::key(&name);
+            if !self.told.contains(&k) {
+                self.told.push(k);
+                notices.push(format!("New in Sonar: {}", short(&sonar::inner_name(&name))));
+            }
+        }
+        // The output and the mic: the device used now (after LiteTray's own move, if any).
+        let current = [moved[0].clone().or_else(|| now.output.map(str::to_string)), moved[1].clone().or_else(|| now.mic.map(str::to_string))];
+        for (i, (role, label)) in [("game", "Sonar"), (sonar::MIC_ROLE, "Mic")].into_iter().enumerate().rev() {
+            let changed = self.last[i].is_some() && current[i] != self.last[i];
+            if changed || moved[i].is_some() {
+                if let Some(e) = current[i].as_ref().and_then(|id| lists.iter().find(|e| e.role == role && &e.id == id)) {
+                    let name = if i == 0 { sonar::short_name(&e.label) } else { sonar::inner_name(&e.label) };
+                    notices.push(format!("{label} \u{2192} {}", short(&name)));
+                }
+            }
+        }
+        self.last = current;
+        notices
+    }
+}
+
+/// A device name cut to fit the one-line notice.
+fn short(name: &str) -> String {
+    const MAX: usize = 22;
+    if name.chars().count() <= MAX {
+        name.to_string()
+    } else {
+        format!("{}\u{2026}", name.chars().take(MAX - 1).collect::<String>().trim_end())
+    }
+}
+
+/// SteelSeries GG (where Sonar's Device Manager is) is the window in front.
+fn gg_in_front() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid != 0 && crate::audio::process_name(pid).is_some_and(|n| n.to_lowercase().starts_with("steelseriesgg"))
 }
 
 fn read_state(host: &str, port: u16) -> Option<State> {
@@ -121,7 +280,7 @@ fn read_state(host: &str, port: u16) -> Option<State> {
     }
     let r = sonar::parse_redirections(&redirections);
     let master = request(false, host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
-    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None })
+    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None, notices: Vec::new(), saved: None })
 }
 
 /// Sonar's (host, port), via GG.
