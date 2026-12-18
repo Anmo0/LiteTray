@@ -180,8 +180,42 @@ impl App {
         }
     }
 
+    /// Tells the Sonar thread what to keep (nothing when the feature is off or nothing is saved).
+    pub(crate) fn sync_sonar_keep(&self) {
+        let s = &self.settings;
+        let keep = (s.sonar && s.sonar_keep && !s.sonar_saved.is_empty()).then(|| s.sonar_saved.clone());
+        let _ = self.sonar_tx.send(sonar::Cmd::Keep(keep));
+    }
+
+    /// Reads Sonar's Device Manager into the save (the reply comes back in `on_sonar`).
+    pub(crate) fn save_sonar_arrangement(&mut self) {
+        self.sonar_save_pending = true;
+        let _ = self.sonar_tx.send(sonar::Cmd::Save(self.settings.sonar_saved.clone()));
+    }
+
     pub(crate) fn on_sonar(&mut self, s: Option<sonar::State>) {
         paths::log(&format!("sonar {s:?}"));
+        if let Some(st) = s.as_ref() {
+            for n in &st.notices {
+                self.notice(n);
+            }
+        }
+        // The reply to Save: its devices, or Sonar couldn't be read.
+        match s.as_ref().map(|st| st.saved.clone()) {
+            Some(Some(saved)) if !saved.is_empty() => {
+                self.sonar_save_pending = false;
+                self.settings.sonar_saved = saved;
+                save_settings(&self.settings);
+                self.notice("Sonar devices saved");
+                self.sync_sonar_keep();
+                self.update_settings_window();
+            }
+            Some(Some(_)) | None if self.sonar_save_pending => {
+                self.sonar_save_pending = false;
+                self.notice("Sonar not reachable");
+            }
+            _ => {}
+        }
         let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
         let mut s = if self.settings.sonar { s } else { None };
         // The headset switch moved Sonar's output.

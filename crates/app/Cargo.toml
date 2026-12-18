@@ -1,6 +1,6 @@
 [package]
 name = "litetray"
-version = "1.5.2"
+version = "1.5.7"
 edition = "2021"
 
 [dependencies]

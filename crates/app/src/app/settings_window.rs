@@ -74,6 +74,18 @@ impl App {
         let names: Vec<SharedString> = self.settings.setups.iter().map(|s| SharedString::from(s.name.as_str())).collect();
         let setup_idx = |n: &str| self.settings.setups.iter().position(|s| s.name == n).map(|i| i as i32).unwrap_or(-1);
         w.set_headset_switch(self.settings.headset_switch);
+        w.set_sonar_keep_available(self.settings.sonar);
+        w.set_sonar_keep(self.settings.sonar_keep);
+        w.set_sonar_keep_status(
+            if !self.settings.sonar_keep {
+                "Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray puts your arrangement back, keeps your mic, and follows the headset turning on and off.".to_string()
+            } else if self.settings.sonar_saved.is_empty() {
+                "Press Save to remember Sonar's devices as they are now.".to_string()
+            } else {
+                format!("Saved: {}", self.settings.sonar_saved.summary())
+            }
+            .into(),
+        );
         w.set_sonar_on(self.sonar_has_headset());
         w.set_headset_devices(ModelRc::new(VecModel::from(choices.iter().map(|c| SharedString::from(c.1.as_str())).collect::<Vec<_>>())));
         w.set_headset_device(choices.iter().position(|c| c.0 == self.settings.headset_key).map(|i| i as i32).unwrap_or(-1));
@@ -155,6 +167,7 @@ impl App {
                 } else {
                     self.sonar = None;
                 }
+                self.sync_sonar_keep();
             }
             1 => {
                 self.settings.voicemeeter = on;

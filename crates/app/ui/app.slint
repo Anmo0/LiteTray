@@ -899,6 +899,12 @@ export component SettingsWindow inherits Window {
     in-out property <bool> sound-more-chosen;
     property <bool> sound-more: root.sound-more-chosen || root.sound-more-needed;
     callback headset-switch-changed(bool, int, int, int);
+    // Keep Sonar's devices as saved (shown while the Sonar integration is on).
+    in property <bool> sonar-keep-available;
+    in-out property <bool> sonar-keep;
+    in property <string> sonar-keep-status;
+    callback sonar-keep-toggled(bool);
+    callback sonar-keep-save();
     in-out property <[CalibrationEdit]> calibrations;
     in property <[string]> monitor-names;
     in-out property <int> notice-monitor;
@@ -1220,6 +1226,24 @@ export component SettingsWindow inherits Window {
                                     current-index: root.headset-off-setup;
                                     selected => { root.headset-switch-changed(true, root.headset-device, root.headset-on-setup, self.current-index); }
                                 }
+                            }
+                        }
+                        if root.sonar-keep-available: Card {
+                            Row {
+                                icon: "\u{E720}";
+                                title: "Keep Sonar's devices in your order";
+                                description: root.sonar-keep-status;
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.sonar-keep;
+                                    toggled => { root.sonar-keep-toggled(self.checked); }
+                                }
+                            }
+                            if root.sonar-keep: Divider { }
+                            if root.sonar-keep: Row {
+                                title: "Save Sonar's arrangement";
+                                description: "Arrange the devices in Sonar's Device Manager first. Save again after adding a headset or mic.";
+                                Button { text: "Save"; clicked => { root.sonar-keep-save(); } }
                             }
                         }
                         Card {
