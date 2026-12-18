@@ -78,6 +78,10 @@ pub struct Settings {
     /// Sound Setups (by name) for when it turns on and when it turns off.
     pub headset_on: String,
     pub headset_off: String,
+    /// Keep SteelSeries Sonar's Device Manager as the owner saved it (`sonar::plan`): the order
+    /// and the excluded devices of its output and mic lists, by name, saved with a button.
+    pub sonar_keep: bool,
+    pub sonar_saved: crate::sonar::Saved,
     /// Look of the battery card, an index into BATTERY_STYLES (owner, 2026-12-15: every
     /// design offered, picked in Settings).
     pub battery_style: u32,
@@ -138,6 +142,8 @@ impl Default for Settings {
             headset_name: String::new(),
             headset_on: String::new(),
             headset_off: String::new(),
+            sonar_keep: false,
+            sonar_saved: crate::sonar::Saved::default(),
             battery_style: 0,
             low_battery: crate::battery::LOW_PERCENT,
             pomodoro: false,
@@ -188,6 +194,15 @@ impl Settings {
         o += &format!(
             "headset_switch = {}\nheadset_key = {}\nheadset_name = {}\nheadset_on = {}\nheadset_off = {}\n",
             self.headset_switch, self.headset_key, self.headset_name, self.headset_on, self.headset_off
+        );
+        let sv = &self.sonar_saved;
+        o += &format!(
+            "sonar_keep = {}\nsonar_outputs = {}\nsonar_outputs_excluded = {}\nsonar_mics = {}\nsonar_mics_excluded = {}\n",
+            self.sonar_keep,
+            sv.outputs.join(" | "),
+            sv.outputs_excluded.join(" | "),
+            sv.mics.join(" | "),
+            sv.mics_excluded.join(" | ")
         );
         o += &format!("battery_style = {}\n", BATTERY_STYLES[(self.battery_style as usize).min(BATTERY_STYLES.len() - 1)]);
         o += &format!("low_battery = {}\n", self.low_battery);
@@ -305,6 +320,11 @@ impl Settings {
                     "headset_name" => s.headset_name = v,
                     "headset_on" => s.headset_on = v,
                     "headset_off" => s.headset_off = v,
+                    "sonar_keep" => s.sonar_keep = v == "true",
+                    "sonar_outputs" => s.sonar_saved.outputs = names(&v),
+                    "sonar_outputs_excluded" => s.sonar_saved.outputs_excluded = names(&v),
+                    "sonar_mics" => s.sonar_saved.mics = names(&v),
+                    "sonar_mics_excluded" => s.sonar_saved.mics_excluded = names(&v),
                     "battery_style" => {
                         if let Some(i) = BATTERY_STYLES.iter().position(|n| *n == v) {
                             s.battery_style = i as u32;
@@ -399,6 +419,11 @@ fn list(v: &str) -> Vec<String> {
     v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
+/// Device names, which may hold commas, are kept with " | " between them.
+fn names(v: &str) -> Vec<String> {
+    v.split('|').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+
 const FIX_KEYS: [&str; 4] = ["fix_smart", "fix_arabic", "fix_english", "fix_undo"];
 
 /// A hotkey as RegisterHotKey wants it: (MOD_* flags, virtual-key code).
@@ -488,6 +513,13 @@ mod tests {
             headset_name: "Arctis Nova 7".into(),
             headset_on: "Arctis Nova 7".into(),
             headset_off: "Monitor speakers".into(),
+            sonar_keep: true,
+            sonar_saved: crate::sonar::Saved {
+                outputs: vec!["Headphones (2- Arctis Nova 7)".into(), "VG27AQ3A (NVIDIA High Definition Audio)".into()],
+                outputs_excluded: vec!["Headphones (GAMING DONGLE)".into(), "Realtek Digital Output (2- Realtek(R) Audio)".into()],
+                mics: vec!["Microphone (HyperX Quadcast)".into()],
+                mics_excluded: vec![],
+            },
             battery_style: 3,
             low_battery: 20,
             pomodoro: true,

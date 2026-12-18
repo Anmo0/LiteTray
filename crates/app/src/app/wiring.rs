@@ -142,6 +142,17 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         a.watch_headset();
         a.update_settings_window();
     }));
+    // Keep Sonar's devices: on/off (the first time on also saves), and Save.
+    w.on_sonar_keep_toggled(|on| with_app(move |a| {
+        a.settings.sonar_keep = on;
+        save_settings(&a.settings);
+        if on && a.settings.sonar_saved.is_empty() {
+            a.save_sonar_arrangement();
+        }
+        a.sync_sonar_keep();
+        a.update_settings_window();
+    }));
+    w.on_sonar_keep_save(|| with_app(|a| a.save_sonar_arrangement()));
     w.on_apply_mic_hotkey(|t| with_app(move |a| {
         let t = t.trim().to_string();
         if !t.is_empty() {
