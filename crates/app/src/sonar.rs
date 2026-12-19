@@ -33,6 +33,10 @@ pub enum Cmd {
 /// How often Sonar is checked while its devices are kept: about 3 small requests each time.
 const KEEP_TICK: Duration = Duration::from_secs(5);
 
+/// How often Sonar is asked which output and mic it uses, so a switch is shown right away:
+/// one request of about a millisecond.
+const WATCH_TICK: Duration = Duration::from_millis(500);
+
 /// At most one "LiteTray put your list back" notice this often.
 const RESTORE_NOTICE_EVERY: Duration = Duration::from_secs(600);
 
@@ -60,12 +64,18 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
             // The output Sonar played through before the headset turned on (its id).
             let mut before: Option<String> = None;
             let mut keeper = Keeper::default();
+            let mut next_round = Instant::now() + KEEP_TICK;
             loop {
                 let cmd = if keeper.saved.is_some() {
-                    match rx.recv_timeout(KEEP_TICK) {
+                    match rx.recv_timeout(WATCH_TICK) {
                         Ok(c) => c,
                         Err(RecvTimeoutError::Timeout) => {
-                            let notices = keeper.round(&mut addr);
+                            let mut notices = keeper.watch(&mut addr);
+                            // A switch is shown before the full check, which can take a second.
+                            if notices.is_empty() && Instant::now() >= next_round {
+                                notices = keeper.round(&mut addr);
+                                next_round = Instant::now() + KEEP_TICK;
+                            }
                             if !notices.is_empty() {
                                 if let Some((host, port)) = addr.clone() {
                                     if let Some(mut s) = read_state(&host, port) {
@@ -181,6 +191,43 @@ struct Keeper {
 }
 
 impl Keeper {
+    /// The quick check between rounds: only whether the output or the mic moved.
+    fn watch(&mut self, addr: &mut Option<(String, u16)>) -> Vec<String> {
+        let Some((host, port)) = addr.clone() else { return Vec::new() };
+        if self.last.iter().all(Option::is_none) {
+            return Vec::new(); // Nothing to compare with before the first round.
+        }
+        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let Some(red) = get("/classicRedirections") else {
+            *addr = None; // The next round looks for Sonar again.
+            return Vec::new();
+        };
+        let red = sonar::parse_redirections(&red);
+        let current = ["game", "mic"].map(|ch| red.iter().find(|(c, _)| c == ch).map(|(_, d)| d.clone()));
+        if current == self.last {
+            return Vec::new();
+        }
+        let Some(lists) = get("/fallbackSettings/lists") else { return Vec::new() };
+        self.switch_notices(&sonar::parse_lists(&lists), current, [false, false])
+    }
+
+    /// Notices for an output or mic that isn't the one of the last check (or that LiteTray just
+    /// `moved`); the output last, as the last one wins.
+    fn switch_notices(&mut self, lists: &[sonar::Entry], current: [Option<String>; 2], moved: [bool; 2]) -> Vec<String> {
+        let mut notices = Vec::new();
+        for (i, (role, label)) in [("game", "Sonar"), (sonar::MIC_ROLE, "Mic")].into_iter().enumerate().rev() {
+            let changed = self.last[i].is_some() && current[i] != self.last[i];
+            if changed || moved[i] {
+                if let Some(e) = current[i].as_ref().and_then(|id| lists.iter().find(|e| e.role == role && &e.id == id)) {
+                    let name = if i == 0 { sonar::short_name(&e.label) } else { sonar::inner_name(&e.label) };
+                    notices.push(format!("{label} \u{2192} {}", short(&name)));
+                }
+            }
+        }
+        self.last = current;
+        notices
+    }
+
     /// One check: puts back what drifted, returns the notices.
     fn round(&mut self, addr: &mut Option<(String, u16)>) -> Vec<String> {
         let Some(saved) = self.saved.clone() else { return Vec::new() };
@@ -237,16 +284,7 @@ impl Keeper {
         }
         // The output and the mic: the device used now (after LiteTray's own move, if any).
         let current = [moved[0].clone().or_else(|| now.output.map(str::to_string)), moved[1].clone().or_else(|| now.mic.map(str::to_string))];
-        for (i, (role, label)) in [("game", "Sonar"), (sonar::MIC_ROLE, "Mic")].into_iter().enumerate().rev() {
-            let changed = self.last[i].is_some() && current[i] != self.last[i];
-            if changed || moved[i].is_some() {
-                if let Some(e) = current[i].as_ref().and_then(|id| lists.iter().find(|e| e.role == role && &e.id == id)) {
-                    let name = if i == 0 { sonar::short_name(&e.label) } else { sonar::inner_name(&e.label) };
-                    notices.push(format!("{label} \u{2192} {}", short(&name)));
-                }
-            }
-        }
-        self.last = current;
+        notices.extend(self.switch_notices(&lists, current, [moved[0].is_some(), moved[1].is_some()]));
         notices
     }
 }
