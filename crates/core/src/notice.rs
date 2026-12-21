@@ -321,6 +321,45 @@ impl Backdrop {
     }
 }
 
+/// A picture (RGBA bytes) washed out into soft colour, as RGB bytes with their width and height:
+/// the glass behind the Settings window.
+pub fn wash(w: u32, h: u32, rgba: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    const W: i32 = 60;
+    const H: i32 = 42;
+    let (w, h) = (w as i64, h as i64);
+    if w < 1 || h < 1 || rgba.len() as i64 != w * h * 4 {
+        return None;
+    }
+    // Average the picture into W x H cells.
+    let mut small = Vec::with_capacity((W * H) as usize);
+    for y in 0..H as i64 {
+        for x in 0..W as i64 {
+            let span = |i: i64, n: i64, full: i64| (i * full / n, ((i + 1) * full / n).max(i * full / n + 1));
+            let ((x0, x1), (y0, y1)) = (span(x, W as i64, w), span(y, H as i64, h));
+            let mut sum = [0u64; 3];
+            for py in y0..y1 {
+                for px in x0..x1 {
+                    let i = ((py * w + px) * 4) as usize;
+                    for c in 0..3 {
+                        sum[c] += rgba[i + c] as u64;
+                    }
+                }
+            }
+            let n = ((x1 - x0) * (y1 - y0)) as u64;
+            small.push((sum[0] / n << 16 | sum[1] / n << 8 | sum[2] / n) as u32);
+        }
+    }
+    let b = Backdrop::new(W, H, &small)?;
+    let (ow, oh) = (W * CELL, H * CELL);
+    let mut out = Vec::with_capacity((ow * oh * 3) as usize);
+    for y in 0..oh {
+        for x in 0..ow {
+            out.extend(b.at(x as f32 + 0.5, y as f32 + 0.5).map(|c| c.round() as u8));
+        }
+    }
+    Some((ow as u32, oh as u32, out))
+}
+
 /// Box blur of `rows` lines of `len` pixels; `step` between pixels, `next` between lines.
 fn blur(v: &mut [[f32; 3]], len: i32, rows: i32, step: i32, next: i32) {
     const R: i32 = 4;
@@ -572,6 +611,19 @@ mod tests {
     fn a_black_capture_is_no_backdrop() {
         assert!(Backdrop::new(4, 4, &[0xFF000000; 16]).is_none());
         assert!(Backdrop::new(4, 4, &[0; 3]).is_none());
+    }
+
+    #[test]
+    fn a_wallpaper_washes_into_soft_colour() {
+        // Red on the left half, blue on the right, in a picture smaller than the cells.
+        let px: Vec<u8> = (0..20 * 10).flat_map(|i| if i % 20 < 10 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        let (w, h, out) = wash(20, 10, &px).unwrap();
+        assert_eq!(out.len(), (w * h * 3) as usize);
+        let at = |x: u32| &out[((h / 2 * w + x) * 3) as usize..][..3];
+        assert!(at(0)[0] > 240 && at(w - 1)[2] > 240);
+        assert!((at(w / 2)[0] as i32 - at(w / 2)[2] as i32).abs() < 20, "{:?}", at(w / 2));
+        assert!(wash(20, 10, &px[..40]).is_none());
+        assert!(wash(1, 1, &[0, 0, 0, 255]).is_none(), "a black one is no glass");
     }
 
     #[test]

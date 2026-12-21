@@ -1,5 +1,5 @@
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
-import { LiveInfo, PageInfo, BoardBattery, BoardSetup, Gauge, LiveNav, Rail, LookPicker, Board } from "settings_looks.slint";
+import { LiveInfo, PageInfo, BoardBattery, BoardSetup, Gauge, LiveNav, Rail, LookPicker, Board, Tone } from "settings_looks.slint";
 
 export struct SetupChip { name: string, active: bool, index: int }
 /// One line of chips; Rust wraps chips into lines that fit the flyout width.
@@ -203,33 +203,35 @@ component CellTile inherits HorizontalLayout {
     Rectangle { width: 5px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 2px; background: #ffffff40; }
 }
 
-// Segments: a light list, the level as ten small blocks.
+// Segments: the level as ten bright blocks on a dark card (owner, 2026-12-22: the light one had
+// too little contrast; dark, with more green).
 component SegmentRow inherits HorizontalLayout {
     in property <BatteryRow> b;
     padding: 12px;
-    spacing: 12px;
-    property <color> ink: root.b.charging ? #2f9e44 : (root.b.low ? #e03131 : #1d1d1f);
-    Rectangle {
-        width: 36px; height: 36px; border-radius: 18px; background: #f0f0f3;
-        y: (parent.height - self.height) / 2;
-        Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #3a3a3c; }
-    }
+    padding-top: 11px;
+    padding-bottom: 11px;
+    spacing: 14px;
+    property <color> ink: root.b.low ? BatteryLook.red : BatteryLook.green;
+    Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; color: white; horizontal-alignment: center; vertical-alignment: center; }
     VerticalLayout {
-        spacing: 6px;
+        spacing: 7px;
         alignment: center;
         HorizontalLayout {
-            Text { text: root.b.name; font-size: 13px; font-weight: 600; color: #1d1d1f; horizontal-stretch: 1; overflow: elide; }
-            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 13px; font-weight: 700; color: root.ink; }
+            spacing: 6px;
+            Text { text: root.b.name; font-size: 14px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 14px; color: BatteryLook.green; vertical-alignment: center; }
+            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 18px; font-weight: 700; color: root.b.low ? BatteryLook.red : white; vertical-alignment: center; }
         }
         if root.b.level >= 0: HorizontalLayout {
-            spacing: 3px;
-            height: 6px;
+            spacing: 4px;
+            height: 14px;
             for k in 10: Rectangle {
-                border-radius: 2px;
-                background: k < round(root.b.level / 10) ? (root.b.charging ? #40c057 : (root.b.low ? #fa5252 : #1d1d1f)) : #e5e5ea;
+                border-radius: 3px;
+                // Any charge at all lights the first block.
+                background: k < max(1, round(root.b.level / 10)) ? root.ink : #ffffff2e;
             }
         }
-        Text { text: root.b.status; font-size: 11px; color: #86868b; }
+        Text { text: root.b.status; font-size: 12px; color: #ffffffb8; }
     }
 }
 
@@ -240,7 +242,7 @@ export component BatteryCard inherits Window {
     width: 340px;
     // 0 classic, 1 bars, 2 rings, 3 cells, 4 segments (Settings > Batteries > Card style).
     in property <int> style;
-    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #f5f5f7 : Palette.background;
+    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #121513 : Palette.background;
     in property <[BatteryRow]> batteries;
     // The window is exactly as tall as what it shows. Left to itself it keeps an older, taller
     // size (another look, more devices), and the spare space pushed the header down.
@@ -260,7 +262,7 @@ export component BatteryCard inherits Window {
                 font-size: root.style == 0 ? 14px : 15px;
                 font-weight: 600;
                 vertical-alignment: center;
-                color: root.style == 0 ? Palette.foreground : (root.style == 4 ? #1d1d1f : white);
+                color: root.style == 0 ? Palette.foreground : white;
             }
         }
         if root.style == 0: VerticalLayout {
@@ -290,10 +292,10 @@ export component BatteryCard inherits Window {
         }
         if root.style == 4: Rectangle {
             border-radius: 12px;
-            background: white;
+            background: #ffffff0f;
             VerticalLayout {
                 for b[i] in root.batteries: VerticalLayout {
-                    if i > 0: Rectangle { height: 1px; background: #0000000f; }
+                    if i > 0: Rectangle { height: 1px; background: #ffffff1a; }
                     SegmentRow { b: b; }
                 }
             }
@@ -873,11 +875,11 @@ export component SettingsWindow inherits Window {
     preferred-height: 660px;
     min-width: 780px;
     min-height: 520px;
-    // On glass (Windows 11's Mica) the window itself is clear and Windows draws behind it.
-    background: root.glass ? transparent : Palette.background;
+    background: Palette.background;
     // 0 classic, 1 live, 2 board, 3 pictures (General > Settings window).
     in-out property <int> style;
-    in property <bool> glass;
+    // The desktop wallpaper, blurred: the glass behind every look but Classic. None: plain.
+    in property <image> wallpaper;
     callback settings-style-changed(int);
     // On-screen notices: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
     in-out property <int> notice-style;
@@ -1020,6 +1022,14 @@ export component SettingsWindow inherits Window {
         { icon: "\u{E765}", text: "Keyboard", short: "Keyboard" },
         { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
     ];
+
+    if root.style != 0 && root.wallpaper.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.wallpaper;
+        image-fit: fill;
+        Rectangle { background: Palette.background.with-alpha(Tone.dark ? 0.70 : 0.78); }
+    }
 
     if root.home: Board {
         output: root.output-now;
@@ -1187,7 +1197,7 @@ export component SettingsWindow inherits Window {
                             if root.style != 3: Row {
                                 icon: "\u{E713}";
                                 title: "Settings window";
-                                description: "How this window looks. All but Classic are on glass in Windows 11.";
+                                description: "How this window looks. All but Classic are on glass, in the colours of your wallpaper.";
                                 ComboBox {
                                     width: 160px;
                                     model: ["Classic", "Live sidebar", "Home board", "Pictures"];
@@ -1198,7 +1208,7 @@ export component SettingsWindow inherits Window {
                         }
                         if root.style == 3: LookPicker {
                             title: "Settings window";
-                            description: "How this window looks. All but Classic are on glass in Windows 11.";
+                            description: "How this window looks. All but Classic are on glass, in the colours of your wallpaper.";
                             names: ["Classic", "Live sidebar", "Home board", "Pictures"];
                             pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png"), @image-url("looks/settings-3.png")];
                             current: root.style;
