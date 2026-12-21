@@ -32,3 +32,17 @@ jobs:
           name: litetray-exe
           path: target/release/litetray.exe
           if-no-files-found: error
+
+      # Temporary, removed before merging: pictures of the new looks on Windows.
+      - name: Pictures
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          cargo build --release --locked -p litetray --example osd_preview
+          .github/tmp/shots.ps1
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots
+          path: shots
