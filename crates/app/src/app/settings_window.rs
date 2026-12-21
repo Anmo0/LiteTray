@@ -166,19 +166,31 @@ impl App {
     }
 
     /// The glass behind Settings: the desktop wallpaper, shrunk and blurred, read off the UI
-    /// thread each time the window opens. Painted by LiteTray because Windows' own (Mica) goes
-    /// flat whenever the window isn't in front, and leaves the window see-through on a PC that
-    /// can't draw it (seen on Windows Server 2025).
-    fn load_wallpaper(&self) {
-        std::thread::spawn(|| {
-            let pic = litetray::appicon::wallpaper().and_then(|(w, h, px)| litetray_core::notice::wash(w, h, &px));
-            post(move |a| {
-                let Some(win) = &a.settings_win else { return };
-                win.set_wallpaper(match pic {
-                    Some((w, h, px)) => slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)),
-                    None => Default::default(),
+    /// thread each time the window opens or Windows turns light or dark. Painted by LiteTray
+    /// because Windows' own (Mica) goes flat whenever the window isn't in front, and leaves the
+    /// window see-through on a PC that can't draw it (seen on Windows Server 2025).
+    pub(crate) fn load_wallpaper(&self) {
+        let Some(win) = &self.settings_win else { return };
+        let dark = win.get_dark();
+        let bare = win.get_wallpaper().size().width == 0 || win.get_wallpaper_dark() != dark;
+        std::thread::spawn(move || {
+            let accent = litetray::appicon::accent();
+            let show = move |pic| {
+                let (w, h, px) = litetray_core::notice::wash(pic, accent, dark);
+                post(move |a| {
+                    let Some(win) = &a.settings_win else { return };
+                    win.set_wallpaper(slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)));
+                    win.set_wallpaper_dark(dark);
                 });
-            });
+            };
+            // Glass in the accent colour at once: reading the wallpaper asks Explorer, which may
+            // be slow or have nothing to give.
+            if bare {
+                show(None);
+            }
+            if let Some(pic) = litetray::appicon::wallpaper() {
+                show(Some(pic));
+            }
         });
     }
 

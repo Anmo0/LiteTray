@@ -198,6 +198,7 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
             a.update_live();
         }
     }));
+    w.on_theme_changed(|| with_app(|a| a.load_wallpaper()));
     w.on_settings_style_changed(|i| with_app(move |a| {
         a.settings.settings_style = (i.max(0) as u32).min(litetray_core::settings::SETTINGS_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
