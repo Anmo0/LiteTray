@@ -745,35 +745,6 @@ global SettingsStyle {
     out property <brush> dim: Palette.foreground.with-alpha(0.62);
 }
 
-component NavItem inherits Rectangle {
-    in property <string> icon;
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked;
-    height: 38px;
-    border-radius: 5px;
-    background: selected ? Palette.foreground.with-alpha(0.08) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
-    animate background { duration: 120ms; }
-    // The accent pill on the selected page, as in Windows Settings.
-    Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.selected ? 16px : 0px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 1.5px;
-        background: Palette.accent-background;
-        animate height { duration: 150ms; easing: ease-out; }
-    }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 10px;
-        spacing: 14px;
-        Text { text: root.icon; font-family: SettingsStyle.icons; font-size: 16px; vertical-alignment: center; width: 18px; }
-        Text { text: root.text; font-size: 14px; vertical-alignment: center; font-weight: root.selected ? 600 : 400; }
-    }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
 // A titled group of rows.
 component Card inherits Rectangle {
     background: SettingsStyle.card;
@@ -876,9 +847,9 @@ export component SettingsWindow inherits Window {
     min-width: 780px;
     min-height: 520px;
     background: Palette.background;
-    // 0 classic, 1 live, 2 board, 3 pictures (General > Settings window).
+    // 0 live, 1 board, 2 pictures (General > Settings window).
     in-out property <int> style;
-    // The desktop wallpaper, blurred: the glass behind every look but Classic. None: plain.
+    // The desktop wallpaper, blurred: the glass behind the window. None: plain.
     in property <image> wallpaper;
     callback settings-style-changed(int);
     // On-screen notices: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
@@ -887,7 +858,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> notice-all;
     callback notice-all-toggled(bool);
     // The board is the first thing its look shows; a tile opens a page and Back returns.
-    property <bool> home: root.style == 2 && root.page < 0;
+    property <bool> home: root.style == 1 && root.page < 0;
     // What each page is doing now, for the live sidebar and the board.
     in property <[LiveInfo]> live;
     in property <string> output-now;
@@ -1023,7 +994,7 @@ export component SettingsWindow inherits Window {
         { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
     ];
 
-    if root.style != 0 && root.wallpaper.width > 0: Image {
+    if root.wallpaper.width > 0: Image {
         width: 100%;
         height: 100%;
         source: root.wallpaper;
@@ -1062,38 +1033,18 @@ export component SettingsWindow inherits Window {
 
     if !root.home: HorizontalLayout {
         // ---- Sidebar ----
-        if root.style == 1: LiveNav { pages: root.pages; live: root.live; page <=> root.page; }
-        if root.style == 2: Rectangle { width: 28px; }
-        if root.style == 3: Rail { pages: root.pages; page <=> root.page; }
-        if root.style == 0: VerticalLayout {
-            width: 236px;
-            padding: 14px;
-            padding-top: 18px;
-            spacing: 4px;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-bottom: 18px;
-                spacing: 10px;
-                Image { source: @image-url("../../../assets/litetray_64.png"); width: 24px; height: 24px; }
-                Text { text: "LiteTray"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
-            }
-            for p[i] in root.pages: NavItem {
-                icon: p.icon;
-                text: p.text;
-                selected: root.page == i;
-                clicked => { root.page = i; }
-            }
-            Rectangle { vertical-stretch: 1; }
-        }
+        if root.style == 0: LiveNav { pages: root.pages; live: root.live; page <=> root.page; }
+        if root.style == 1: Rectangle { width: 28px; }
+        if root.style == 2: Rail { pages: root.pages; page <=> root.page; }
 
         // ---- The page ----
         VerticalLayout {
             horizontal-stretch: 1;
-            padding-top: root.style == 0 ? 18px : 6px;
+            padding-top: 6px;
             HorizontalLayout {
                 height: 52px;
                 spacing: 10px;
-                if root.style == 2: VerticalLayout {
+                if root.style == 1: VerticalLayout {
                     alignment: center;
                     IconButton { icon: "\u{E72B}"; clicked => { root.page = -1; } }
                 }
@@ -1139,7 +1090,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 icon: "\u{E7F4}";
                                 title: "On-screen notices";
-                                description: "The screen that shows volume, brightness and sound setup notices.";
+                                description: "The screen that shows LiteTray's own messages.";
                                 ComboBox {
                                     width: 220px;
                                     model: root.monitor-names;
@@ -1162,19 +1113,19 @@ export component SettingsWindow inherits Window {
                             }
                         }
                         GroupTitle { text: "Looks"; }
-                        if root.style == 3: LookPicker {
+                        if root.style == 2: LookPicker {
                             title: "On-screen notices";
-                            description: "Volume, microphone, brightness and sound setup messages. A new look shows itself at once.";
+                            description: "Volume, microphone and brightness messages. Pick one to see it.";
                             names: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
                             pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
                             current <=> root.notice-style;
                             picked(i) => { root.notice-style-changed(i); }
                         }
                         Card {
-                            if root.style != 3: Row {
+                            if root.style != 2: Row {
                                 icon: "\u{E790}";
                                 title: "On-screen notice style";
-                                description: "Volume, microphone, brightness and sound setup messages. A new look shows itself at once.";
+                                description: "Volume, microphone and brightness messages. Pick one to see it.";
                                 ComboBox {
                                     width: 160px;
                                     model: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
@@ -1182,35 +1133,35 @@ export component SettingsWindow inherits Window {
                                     selected => { root.notice-style-changed(self.current-index); }
                                 }
                             }
-                            if root.style != 3: Divider { }
+                            if root.style != 2: Divider { }
                             Row {
                                 icon: "\u{E7F4}";
                                 title: "Use this style for every message";
-                                description: "Battery, Pomodoro and update messages too. Off, they are Windows notifications, which stay in the notification center.";
+                                description: "Battery, Pomodoro and updates too, instead of Windows notifications.";
                                 Switch {
                                     text: self.checked ? "On" : "Off";
                                     checked <=> root.notice-all;
                                     toggled => { root.notice-all-toggled(self.checked); }
                                 }
                             }
-                            if root.style != 3: Divider { }
-                            if root.style != 3: Row {
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
                                 icon: "\u{E713}";
                                 title: "Settings window";
-                                description: "How this window looks. All but Classic are on glass, in the colours of your wallpaper.";
+                                description: "How this window looks. The glass takes the colours of your wallpaper.";
                                 ComboBox {
                                     width: 160px;
-                                    model: ["Classic", "Live sidebar", "Home board", "Pictures"];
+                                    model: ["Live sidebar", "Home board", "Pictures"];
                                     current-index <=> root.style;
                                     selected => { root.settings-style-changed(self.current-index); }
                                 }
                             }
                         }
-                        if root.style == 3: LookPicker {
+                        if root.style == 2: LookPicker {
                             title: "Settings window";
-                            description: "How this window looks. All but Classic are on glass, in the colours of your wallpaper.";
-                            names: ["Classic", "Live sidebar", "Home board", "Pictures"];
-                            pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png"), @image-url("looks/settings-3.png")];
+                            description: "How this window looks. The glass takes the colours of your wallpaper.";
+                            names: ["Live sidebar", "Home board", "Pictures"];
+                            pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
                             current: root.style;
                             picked(i) => { root.settings-style-changed(i); }
                         }
@@ -1443,7 +1394,7 @@ export component SettingsWindow inherits Window {
                     // ===== Batteries =====
                     if root.page == 3: VerticalLayout {
                         spacing: 8px;
-                        if root.style == 3: LookPicker {
+                        if root.style == 2: LookPicker {
                             title: "Card style";
                             description: "The card you get when you click the batteries on the taskbar.";
                             names: ["Classic", "Bars", "Rings", "Cells", "Segments"];
@@ -1462,7 +1413,7 @@ export component SettingsWindow inherits Window {
                         if root.batteries.length > 0: Card {
                             for b[i] in root.batteries: VerticalLayout {
                                 if i > 0: Divider { }
-                                if root.style != 0: Rectangle {
+                                Rectangle {
                                     height: 62px;
                                     HorizontalLayout {
                                         padding-left: 18px;
@@ -1483,16 +1434,6 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
                                 }
-                                if root.style == 0: Row {
-                                    icon: "\u{E83F}";
-                                    title: b.name;
-                                    description: "Show on the taskbar";
-                                    Switch {
-                                        text: self.checked ? "On" : "Off";
-                                        checked: b.in-tray;
-                                        toggled => { root.battery-toggled(i, self.checked); }
-                                    }
-                                }
                             }
                         }
                         Card {
@@ -1503,8 +1444,8 @@ export component SettingsWindow inherits Window {
                                 SpinBox { width: 110px; minimum: 5; maximum: 50; value: root.low-battery; edited(v) => { root.low-battery-changed(v); } }
                                 Text { text: "%"; vertical-alignment: center; color: SettingsStyle.dim; }
                             }
-                            if root.style != 3: Divider { }
-                            if root.style != 3: Row {
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
                                 icon: "\u{E790}";
                                 title: "Card style";
                                 description: "How the card looks when you click the batteries on the taskbar.";
@@ -1574,8 +1515,8 @@ export component SettingsWindow inherits Window {
                                     selected => { root.prayer-lang-changed(self.current-index); }
                                 }
                             }
-                            if root.style != 3: Divider { }
-                            if root.style != 3: Row {
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
                                 icon: "\u{E790}";
                                 title: "Card style";
                                 description: "How the card looks when you click the prayer time on the taskbar.";
@@ -1587,7 +1528,7 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                         }
-                        if root.style == 3: LookPicker {
+                        if root.style == 2: LookPicker {
                             title: "Card style";
                             description: "The card you get when you click the prayer time on the taskbar.";
                             names: ["Classic", "Timeline", "Mihrab"];

@@ -141,7 +141,7 @@ impl App {
         self.dress_settings();
         if let Some(w) = self.settings_win.as_ref().filter(|_| !was_open) {
             // The board look opens on its board; the others on the page left last.
-            if self.settings.settings_style == 2 {
+            if self.settings.settings_style == 1 {
                 w.set_page(-1);
             } else if w.get_page() < 0 {
                 w.set_page(0);
@@ -159,12 +159,10 @@ impl App {
         let Some(w) = &self.settings_win else { return };
         let style = self.settings.settings_style;
         w.set_style(style as i32);
-        if style != 2 && w.get_page() < 0 {
+        if style != 1 && w.get_page() < 0 {
             w.set_page(0);
         }
-        if style != 0 {
-            self.load_wallpaper();
-        }
+        self.load_wallpaper();
     }
 
     /// The glass behind Settings: the desktop wallpaper, shrunk and blurred, read off the UI
@@ -199,7 +197,7 @@ impl App {
     }
 
     /// What each page is doing now, for the live sidebar and the board. Only while Settings is
-    /// open in one of those looks; it rides on updates that happen anyway.
+    /// open; it rides on updates that happen anyway.
     pub(crate) fn update_live(&self) {
         use litetray_core::pomodoro::{Phase, State};
         use litetray_core::prayer as p;
