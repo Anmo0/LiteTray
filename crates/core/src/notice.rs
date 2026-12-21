@@ -63,7 +63,7 @@ impl Notice {
     }
 
     /// The small line under the title (not in the classic pill).
-    pub fn sub(mut self, sub: &str) -> Notice {
+    pub fn detail(mut self, sub: &str) -> Notice {
         self.sub = sub.to_string();
         self
     }

@@ -35,7 +35,7 @@ impl App {
         // The watched headset gets its own picture.
         let headset = !self.settings.headset_name.is_empty() && text.contains(self.settings.headset_name.as_str());
         let n = Notice::new(if headset { device_glyph(batteries::Kind::Headset) } else { glyph::SPEAKER }, notice::BLUE, text);
-        self.show_notice(&if let Some(s) = sub { n.sub(s) } else { n }, osd::SHORT_MS);
+        self.show_notice(&if let Some(s) = sub { n.detail(s) } else { n }, osd::SHORT_MS);
     }
 
     /// Battery, Pomodoro and update messages: a Windows notification, or an on-screen notice
@@ -294,7 +294,7 @@ impl App {
                 if self.update_told.as_deref() != Some(r.version.as_str()) {
                     self.update_told = Some(r.version.clone());
                     let text = format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version);
-                    let n = Notice::new(glyph::UPDATE, notice::BLUE, &format!("LiteTray {} is ready: right-click the tray icon to update", r.version)).sub("Right-click the tray icon to update");
+                    let n = Notice::new(glyph::UPDATE, notice::BLUE, &format!("LiteTray {} is ready: right-click the tray icon to update", r.version)).detail("Right-click the tray icon to update");
                     self.alert(n, "LiteTray update", &text, || None);
                 }
                 self.update = Some(r);
