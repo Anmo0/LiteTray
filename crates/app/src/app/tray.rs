@@ -22,6 +22,33 @@ impl App {
 
     /// The notice goes on the notice monitor (the ZOWIE), found by EDID; primary otherwise.
     pub(crate) fn notice(&self, text: &str) {
+        self.show_notice(&Notice::new(glyph::INFO, notice::BLUE, text), osd::SHORT_MS);
+    }
+
+    /// Something didn't work or needs a hand.
+    pub(crate) fn warn(&self, text: &str) {
+        self.show_notice(&Notice::new(glyph::WARNING, notice::AMBER, text), osd::SHORT_MS);
+    }
+
+    /// The sound went somewhere.
+    pub(crate) fn sound_notice(&self, text: &str, sub: Option<&str>) {
+        // The watched headset gets its own picture.
+        let headset = !self.settings.headset_name.is_empty() && text.contains(self.settings.headset_name.as_str());
+        let n = Notice::new(if headset { device_glyph(batteries::Kind::Headset) } else { glyph::SPEAKER }, notice::BLUE, text);
+        self.show_notice(&if let Some(s) = sub { n.sub(s) } else { n }, osd::SHORT_MS);
+    }
+
+    /// Battery, Pomodoro and update messages: a Windows notification, or an on-screen notice
+    /// when that is chosen in Settings.
+    pub(crate) fn alert(&self, n: Notice, title: &str, text: &str, icon: impl FnOnce() -> Option<HICON>) {
+        if self.settings.notice_all && self.osd.is_some() {
+            self.show_notice(&n, osd::LONG_MS);
+        } else {
+            self.tray.notify_with(title, text, icon());
+        }
+    }
+
+    pub(crate) fn show_notice(&self, n: &Notice, ms: u32) {
         let Some(osd) = &self.osd else { return };
         let target = ddc::displays().into_iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).as_deref() == Some(self.settings.notice_monitor.as_str()));
         let h = match target {
@@ -29,7 +56,7 @@ impl App {
             None => unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) },
         };
         let (_, work, dpi) = monitor_info(h);
-        osd.show(text, work, dpi);
+        osd.show(n, self.settings.notice_style, work, dpi, ms);
     }
 
 
@@ -68,9 +95,10 @@ impl App {
                 match r {
                     Ok(muted) => {
                         a.mic_muted = muted;
-                        a.notice(if muted { "Microphone muted" } else { "Microphone on" });
+                        let n = if muted { Notice::new(glyph::MIC_OFF, notice::RED, "Microphone muted") } else { Notice::new(glyph::MIC, notice::GREEN, "Microphone on") };
+                        a.show_notice(&n, osd::SHORT_MS);
                     }
-                    Err(e) => a.notice(&e),
+                    Err(e) => a.warn(&e),
                 }
                 a.refresh_tray();
             });
@@ -121,7 +149,7 @@ impl App {
             // Otherwise the shortcut just does nothing and the owner can't tell why.
             if !self.fix_taken_told && self.osd.is_some() {
                 self.fix_taken_told = true;
-                self.notice(&format!("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", taken.join(", ")));
+                self.warn(&format!("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", taken.join(", ")));
             }
         }
     }
@@ -179,7 +207,7 @@ impl App {
             Err(e) => {
                 paths::log(&format!("apollo: {e}"));
                 self.apollo_on = apollo::running();
-                self.notice(&format!("Apollo: {e}"));
+                self.warn(&format!("Apollo: {e}"));
             }
         }
         self.update_flyout();
@@ -201,7 +229,7 @@ impl App {
                         paths::log(&format!("apollo setup: {e}"));
                         a.settings.apollo = false;
                         save_settings(&a.settings);
-                        a.notice(&format!("Apollo not set up: {e}"));
+                        a.warn(&format!("Apollo not set up: {e}"));
                     }
                 }
                 a.update_flyout();
@@ -227,7 +255,7 @@ impl App {
         match e {
             keeper::Event::TtbGaveUp => {
                 self.ttb_stuck = true;
-                self.notice("TranslucentTB keeps closing. Tray menu: Restart Explorer");
+                self.warn("TranslucentTB keeps closing. Tray menu: Restart Explorer");
             }
             keeper::Event::WallpaperSaved => self.notice("Wallpaper kept for when Wallpaper Engine is off"),
             // After a crash its helper often stays stuck in Explorer (tested 2026-12-01: the new
@@ -265,7 +293,9 @@ impl App {
                 self.update_status = format!("LiteTray {} is available (you have {}).", r.version, env!("LT_VERSION"));
                 if self.update_told.as_deref() != Some(r.version.as_str()) {
                     self.update_told = Some(r.version.clone());
-                    self.tray.notify("LiteTray update", &format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version));
+                    let text = format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version);
+                    let n = Notice::new(glyph::UPDATE, notice::BLUE, &format!("LiteTray {} is ready: right-click the tray icon to update", r.version)).sub("Right-click the tray icon to update");
+                    self.alert(n, "LiteTray update", &text, || None);
                 }
                 self.update = Some(r);
                 if self.update_now {
@@ -279,7 +309,7 @@ impl App {
             updater::Event::CheckFailed(e) => self.update_status = format!("Couldn't check for updates: {e}"),
             updater::Event::Downloading(v) => {
                 self.update_status = format!("Downloading {v}\u{2026}");
-                self.notice(&format!("Updating to {v}\u{2026}"));
+                self.show_notice(&Notice::new(glyph::UPDATE, notice::BLUE, &format!("Updating to {v}\u{2026}")), osd::SHORT_MS);
             }
             updater::Event::Restarting(_) => {
                 self.exit();
@@ -287,7 +317,7 @@ impl App {
             }
             updater::Event::InstallFailed(e) => {
                 self.update_status = format!("Update failed: {e}");
-                self.notice("Update failed");
+                self.warn("Update failed");
             }
         }
         self.update_settings_window();

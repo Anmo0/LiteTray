@@ -6,8 +6,9 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
+use litetray_core::notice::{self, glyph, Notice};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -317,7 +318,7 @@ fn main() {
                 _ => None,
             };
             if let Some(t) = why {
-                post(move |a| a.notice(t));
+                post(move |a| a.warn(t));
             }
             paths::log(&match o {
                 layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),

@@ -422,6 +422,15 @@ pub fn umm_al_qura(y: i32, m: u32, d: u32) -> Option<(i32, u32, u32)> {
     (hy > 1300 && (1..=12).contains(&hm)).then_some((hy as i32, hm, hd))
 }
 
+/// Windows 11 22H2 or later: Windows draws Mica behind a window that asks for it.
+pub fn has_mica() -> bool {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 16];
+    let mut len = std::mem::size_of_val(&buf) as u32;
+    let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut len)) };
+    r.is_ok() && String::from_utf16_lossy(&buf).trim_end_matches('\0').parse::<u32>().is_ok_and(|b| b >= 22621)
+}
+
 /// An elegant Arabic face for the prayer card: Amiri where installed, else Sakkal Majalla,
 /// which ships with Windows. Looked up once.
 pub fn arabic_face() -> &'static str {
