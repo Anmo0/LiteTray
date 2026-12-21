@@ -19,29 +19,82 @@ pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
-/// The desktop wallpaper as a small picture (the Shell's thumbnail of it), or None for a plain
-/// colour. Call on a thread of its own: it sets up COM.
+/// The desktop wallpaper as a small RGBA picture, or None for a plain colour or one that can't be
+/// read. Call on a thread of its own: it sets up COM.
 pub fn wallpaper() -> Option<(u32, u32, Vec<u8>)> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Shell::SIIGBF_THUMBNAILONLY;
-    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
     unsafe {
-        let mut path = [0u16; 520];
-        SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?;
-        let len = path.iter().position(|c| *c == 0).unwrap_or(0);
-        if len == 0 || CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
+        if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
             return None;
         }
-        let read = || {
-            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from_wide(&path[..len]), None).ok()?;
-            let bmp = factory.GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
-            let out = read_bitmap(bmp);
-            let _ = DeleteObject(bmp.into());
-            out
-        };
-        let out = read();
+        let files = wallpaper_files();
+        let out = files.iter().find_map(|f| small_picture(f).ok());
+        crate::paths::log(&format!("settings glass: {} from {files:?}", if out.is_some() { "wallpaper" } else { "accent colour" }));
         CoUninitialize();
         out
+    }
+}
+
+/// Where the wallpaper may be, best first. Windows' old single-path setting comes last: it is
+/// empty or stale when each monitor has its own picture, which LiteTray itself sets up when it
+/// keeps Wallpaper Engine's picture.
+unsafe fn wallpaper_files() -> Vec<HSTRING> {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
+    use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper};
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let take = |s: PWSTR| {
+        let h = HSTRING::from_wide(s.as_wide());
+        CoTaskMemFree(Some(s.0 as _));
+        h
+    };
+    let mut files = Vec::new();
+    if let Ok(wp) = CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) {
+        for i in 0..wp.GetMonitorDevicePathCount().unwrap_or(0) {
+            let Ok(id) = wp.GetMonitorDevicePathAt(i).map(&take) else { continue };
+            // Monitors seen before but not attached now have no rectangle.
+            let Ok(r) = wp.GetMonitorRECT(PCWSTR(id.as_ptr())) else { continue };
+            let Ok(file) = wp.GetWallpaper(PCWSTR(id.as_ptr())).map(&take) else { continue };
+            // The main monitor's picture first.
+            files.insert(if r.left == 0 && r.top == 0 { 0 } else { files.len() }, file);
+        }
+    }
+    // Windows' own copy of what it shows; it has no file extension.
+    if let Some(d) = std::env::var_os("APPDATA") {
+        files.push(HSTRING::from(std::path::Path::new(&d).join("Microsoft/Windows/Themes/TranscodedWallpaper").as_os_str()));
+    }
+    let mut path = [0u16; 520];
+    if SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_ok() {
+        files.push(HSTRING::from_wide(&path[..path.iter().position(|c| *c == 0).unwrap_or(0)]));
+    }
+    files.retain(|f| !f.is_empty());
+    files
+}
+
+/// Reads a picture file of any kind Windows can, whatever its name, shrunk to 240 x 168 RGBA.
+unsafe fn small_picture(file: &HSTRING) -> windows::core::Result<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Foundation::GENERIC_READ;
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    const W: u32 = 240;
+    const H: u32 = 168;
+    let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+    let frame = wic.CreateDecoderFromFilename(file, None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+    let small = wic.CreateBitmapScaler()?;
+    small.Initialize(&frame, W, H, WICBitmapInterpolationModeFant)?;
+    let rgba = wic.CreateFormatConverter()?;
+    rgba.Initialize(&small, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+    let mut px = vec![0u8; (W * H * 4) as usize];
+    rgba.CopyPixels(std::ptr::null(), W * 4, &mut px)?;
+    Ok((W, H, px))
+}
+
+/// Windows' accent colour as 0xRRGGBB (its own blue when it can't be read).
+pub fn accent() -> u32 {
+    let (mut c, mut opaque) = (0u32, windows::core::BOOL(0));
+    match unsafe { windows::Win32::Graphics::Dwm::DwmGetColorizationColor(&mut c, &mut opaque) } {
+        Ok(()) if c & 0xFFFFFF != 0 => c & 0xFFFFFF,
+        _ => 0x0078D4,
     }
 }
 
@@ -85,4 +138,32 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
         p[3] = a;
     }
     Some((w, h, px))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wallpaper_without_a_file_extension_is_read() {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        // A 2 x 2 orange BMP, named like Windows' own copy of the wallpaper.
+        let mut bmp = b"BM".to_vec();
+        for v in [70u32, 0, 54, 40, 2, 2, 1 | 24 << 16, 0, 16, 0, 0, 0, 0] {
+            bmp.extend(v.to_le_bytes());
+        }
+        for _ in 0..2 {
+            bmp.extend([0, 128, 255, 0, 128, 255, 0, 0]);
+        }
+        let file = std::env::temp_dir().join(format!("litetray-test-{}", std::process::id()));
+        std::fs::write(&file, bmp).unwrap();
+        let got = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            small_picture(&HSTRING::from(file.as_os_str()))
+        };
+        let _ = std::fs::remove_file(&file);
+        let (w, h, px) = got.unwrap();
+        assert_eq!(px.len(), (w * h * 4) as usize);
+        assert_eq!(px[..4], [255, 128, 0, 255]);
+    }
 }

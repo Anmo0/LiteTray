@@ -739,9 +739,9 @@ global SettingsStyle {
     out property <string> icons: "Segoe Fluent Icons";
     out property <length> row-height: 64px;
     out property <length> card-radius: 8px;
-    // Cards sit a shade off the window background, like Windows' own setting cards.
-    out property <brush> card: Palette.foreground.with-alpha(0.045);
-    out property <brush> card-border: Palette.foreground.with-alpha(0.08);
+    // Cards are panes of their own, lit from above.
+    out property <brush> card: Tone.card;
+    out property <brush> card-border: Tone.line;
     out property <brush> dim: Palette.foreground.with-alpha(0.62);
 }
 
@@ -849,8 +849,12 @@ export component SettingsWindow inherits Window {
     background: Palette.background;
     // 0 live, 1 board, 2 pictures (General > Settings window).
     in-out property <int> style;
-    // The desktop wallpaper, blurred: the glass behind the window. None: plain.
+    // The desktop wallpaper, blurred: the glass behind the window, made for dark or light text.
     in property <image> wallpaper;
+    in property <bool> wallpaper-dark;
+    out property <bool> dark: Tone.dark;
+    changed dark => { root.theme-changed(); }
+    callback theme-changed();
     callback settings-style-changed(int);
     // On-screen notices: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
     in-out property <int> notice-style;
@@ -994,12 +998,11 @@ export component SettingsWindow inherits Window {
         { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
     ];
 
-    if root.wallpaper.width > 0: Image {
+    if root.wallpaper.width > 0 && root.wallpaper-dark == root.dark: Image {
         width: 100%;
         height: 100%;
         source: root.wallpaper;
         image-fit: fill;
-        Rectangle { background: Palette.background.with-alpha(Tone.dark ? 0.70 : 0.78); }
     }
 
     if root.home: Board {
