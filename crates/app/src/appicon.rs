@@ -19,6 +19,32 @@ pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// The desktop wallpaper as a small picture (the Shell's thumbnail of it), or None for a plain
+/// colour. Call on a thread of its own: it sets up COM.
+pub fn wallpaper() -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::SIIGBF_THUMBNAILONLY;
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    unsafe {
+        let mut path = [0u16; 520];
+        SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(path.as_mut_ptr() as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?;
+        let len = path.iter().position(|c| *c == 0).unwrap_or(0);
+        if len == 0 || CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
+            return None;
+        }
+        let read = || {
+            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from_wide(&path[..len]), None).ok()?;
+            let bmp = factory.GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+            let out = read_bitmap(bmp);
+            let _ = DeleteObject(bmp.into());
+            out
+        };
+        let out = read();
+        CoUninitialize();
+        out
+    }
+}
+
 /// 32-bit top-down pixels of a DIB section, un-premultiplied into RGBA.
 unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     let mut info = BITMAP::default();

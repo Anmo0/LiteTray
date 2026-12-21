@@ -152,43 +152,36 @@ impl App {
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
-        // The window has its handle once it is on screen.
-        self.dress_settings();
-        post(|a| a.dress_settings());
     }
 
-    /// Puts the window in its look. All but Classic sit on Mica, the glass Windows draws itself
-    /// from the wallpaper (once, not on every frame); Windows older than 11 22H2 keep a plain
-    /// background.
+    /// Puts the window in its look.
     pub(crate) fn dress_settings(&self) {
-        use windows::Win32::Graphics::Dwm::*;
-        use windows::Win32::UI::Controls::MARGINS;
         let Some(w) = &self.settings_win else { return };
         let style = self.settings.settings_style;
         w.set_style(style as i32);
         if style != 2 && w.get_page() < 0 {
             w.set_page(0);
         }
-        let glass = style != 0 && sys::has_mica();
-        let was = w.get_glass();
-        w.set_glass(glass);
-        if !glass && !was {
-            return;
+        if style != 0 {
+            self.load_wallpaper();
         }
-        let wh = w.window().window_handle();
-        let Ok(h) = wh.window_handle() else { return };
-        let RawWindowHandle::Win32(h) = h.as_raw() else { return };
-        let hwnd = HWND(h.hwnd.get() as _);
-        let kind = if glass { DWMSBT_MAINWINDOW } else { DWMSBT_AUTO };
-        let m = if glass { -1 } else { 0 };
-        let margins = MARGINS { cxLeftWidth: m, cxRightWidth: m, cyTopHeight: m, cyBottomHeight: m };
-        let ok = unsafe {
-            DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as _, 4).and_then(|_| DwmExtendFrameIntoClientArea(hwnd, &margins)).is_ok()
-        };
-        // Without the glass a clear window would show whatever is behind it.
-        if glass && !ok {
-            w.set_glass(false);
-        }
+    }
+
+    /// The glass behind Settings: the desktop wallpaper, shrunk and blurred, read off the UI
+    /// thread each time the window opens. Painted by LiteTray because Windows' own (Mica) goes
+    /// flat whenever the window isn't in front, and leaves the window see-through on a PC that
+    /// can't draw it (seen on Windows Server 2025).
+    fn load_wallpaper(&self) {
+        std::thread::spawn(|| {
+            let pic = litetray::appicon::wallpaper().and_then(|(w, h, px)| litetray_core::notice::wash(w, h, &px));
+            post(move |a| {
+                let Some(win) = &a.settings_win else { return };
+                win.set_wallpaper(match pic {
+                    Some((w, h, px)) => slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)),
+                    None => Default::default(),
+                });
+            });
+        });
     }
 
     pub(crate) fn board_battery(&self, s: &batteries::Status) -> BoardBattery {
