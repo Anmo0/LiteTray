@@ -70,13 +70,7 @@ impl TrayIcon {
         }
     }
 
-    /// A Windows notification from this icon (used for low battery).
-    /// A Windows notification with LiteTray's own icon (no warning sign).
-    pub fn notify(&self, title: &str, text: &str) {
-        self.notify_with(title, text, None);
-    }
-
-    /// A notification whose picture is `icon` (a device glyph, say); LiteTray's icon if None.
+    /// A Windows notification from this icon, its picture `icon` (a device glyph, say); LiteTray's icon if None.
     /// The icon is destroyed afterwards.
     pub fn notify_with(&self, title: &str, text: &str, icon: Option<HICON>) {
         let mut nid = self.data();

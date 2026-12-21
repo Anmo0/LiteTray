@@ -55,7 +55,7 @@ impl App {
                 (Ended::Break, false) => ("Break is over".to_string(), "Click the timer on the taskbar to start the next focus.".to_string()),
             };
             let (g, tint) = if ended == Ended::Focus { (glyph::BREAK, notice::GREEN) } else { (glyph::FOCUS, notice::RED) };
-            let n = Notice::new(g, tint, &format!("{title}: {text}")).sub(text.trim_end_matches('.'));
+            let n = Notice::new(g, tint, &format!("{title}: {text}")).detail(text.trim_end_matches('.'));
             self.alert(n, &title, &text, || None);
         }
         match self.pomodoro.next_wake_ms(now) {

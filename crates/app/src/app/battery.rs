@@ -46,7 +46,7 @@ impl App {
                     let kind = s.kind.noun();
                     let tint = battery_tint(r.percent as u32, false, self.settings.low_battery);
                     let (title, text) = (format!("Charge your {kind}"), format!("{} is at {}%.", s.name, r.percent));
-                    let n = Notice::new(device_glyph(s.kind), notice::RED, &format!("{title}: {text}")).sub(&s.name).value(&format!("{}%", r.percent), Some(r.percent));
+                    let n = Notice::new(device_glyph(s.kind), notice::RED, &format!("{title}: {text}")).detail(&s.name).value(&format!("{}%", r.percent), Some(r.percent));
                     alerts.push((n, title, text, s.kind, tint));
                 }
             }
