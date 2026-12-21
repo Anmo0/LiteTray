@@ -27,4 +27,18 @@ for($i=0;$i -lt 4;$i++){ Set-Content "$d\settings.ini" "[general]`nfirst_run_don
  $p.Refresh(); "style $($names[$i]): exited=$($p.HasExited) ws=$([math]::Round($p.WorkingSet64/1MB,1)) private=$([math]::Round($p.PrivateMemorySize64/1MB,1)) cpu=$($p.TotalProcessorTime.TotalMilliseconds)ms" | Tee-Object "$out\log.txt" -Append
  Stop-Process $p -Force -EA SilentlyContinue; Start-Sleep 1; Get-Content "$d\settings.ini" | Select-String 'style|notice' | Out-File "$out\log.txt" -Append }
 if(Test-Path "$d\crash.txt"){ Copy-Item "$d\crash.txt" $out }
+# What the pictures show, as text: how the screen differs from the bare desktop.
+$desk=New-Object Drawing.Bitmap "$out\desktop.png"
+function Hex($c){ '{0:x2}{1:x2}{2:x2}' -f $c.R,$c.G,$c.B }
+function Tell($n){ $i=New-Object Drawing.Bitmap "$out\$n.png"; $x0=99999;$y0=99999;$x1=-1;$y1=-1;$c=0; $set=@{}
+ for($y=0;$y -lt $b.Height-48;$y+=4){ for($x=0;$x -lt $b.Width;$x+=4){ $p=$i.GetPixel($x,$y);$q=$desk.GetPixel($x,$y)
+  if([math]::Abs($p.R-$q.R)+[math]::Abs($p.G-$q.G)+[math]::Abs($p.B-$q.B) -gt 60){ $c++; if($x -lt $x0){$x0=$x}; if($x -gt $x1){$x1=$x}; if($y -lt $y0){$y0=$y}; if($y -gt $y1){$y1=$y}; $set["$($p.R -shr 4),$($p.G -shr 4),$($p.B -shr 4)"]=1 } } }
+ $m=''; if($c){ $ym=[int](($y0+$y1)/2); foreach($f in 0.02,0.06,0.3,0.6,0.9,0.98){ $m+=(Hex $i.GetPixel([int]($x0+($x1-$x0)*$f),$ym))+' ' } }
+ "$n changed=$c box=$x0,$y0-$x1,$y1 colours=$($set.Count) row=$m" }
+$r=@(Get-Content "$out\log.txt")
+foreach($i in 0..4){ foreach($k in 0..3){ $r+=Tell "notice$i-$k" } }
+foreach($i in 0..3){ $r+=Tell "settings$i" }
+if(Test-Path "$d\crash.txt"){ $r+='CRASH '+((Get-Content "$d\crash.txt" -TotalCount 12) -join ' | ') }
+foreach($i in 0..4){ $r+=(Get-Content "$out\osd$i.txt" -EA SilentlyContinue | Select-Object -First 3) }
+$t=($r | ? {$_} ) ; for($i=0;$i -lt $t.Count;$i+=9){ "::notice title=shots$i::" + (($t[$i..([math]::Min($i+8,$t.Count-1))]) -join '%0A') }
 exit 0
