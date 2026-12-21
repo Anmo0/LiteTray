@@ -55,9 +55,9 @@ Everything here works with plain Windows: no other app needed.
 - **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.
 
 ### Updates
-- **Looks.** Settings → General → *Looks* picks how things look; an update never changes yours.
+- **Looks.** Settings → General → *Looks* picks how things look.
   - **On-screen notices:** Classic (the dark pill), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule. The glass is one small blurred picture of the screen behind the notice, taken when it opens, so nothing runs while it stays. *Use this style for every message* shows the battery, Pomodoro and update messages this way too, instead of Windows notifications.
-  - **Settings window:** Classic, Live sidebar (each page shows its current state), Home board (every tool as a live tile), or Pictures (looks are picked from pictures). All but Classic sit on glass in the colours of your wallpaper: one small blurred copy of it, read when the window opens.
+  - **Settings window:** Live sidebar (each page shows its current state), Home board (every tool as a live tile), or Pictures (looks are picked from pictures). The glass behind it takes the colours of your wallpaper: one small blurred copy of it, read when the window opens.
 - **One-click updates.** Every 3 days LiteTray asks GitHub whether a newer release is out. When there is one, Windows shows a notification and the tray menu gets *Update to x.y.z*. LiteTray downloads it, checks it against the release's SHA-256 checksum (and refuses it if they differ), replaces itself and restarts. The check can be turned off in Settings.
 - **Test versions first** (off by default). With Settings → Updates → *Get test versions first* on, LiteTray also takes releases marked *pre-release* on GitHub. Publish a release as a pre-release to try it on your own PC; untick *pre-release* once it's good, and everyone else gets it on their next check.
 

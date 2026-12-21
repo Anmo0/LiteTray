@@ -91,7 +91,7 @@ pub struct Settings {
     /// notifications (which stay in the notification center).
     pub notice_all: bool,
     /// Look of the Settings window, an index into SETTINGS_STYLES (owner, 2026-12-22: every
-    /// design offered, picked in Settings).
+    /// new design offered, picked in Settings; the old look removed).
     pub settings_style: u32,
     /// Low-battery notification below this percent (5..=50; owner, 2026-12-12: default 10).
     pub low_battery: u8,
@@ -112,7 +112,7 @@ pub const DEFAULT_COUNTER_SIZE: u32 = 15;
 /// Prayer card styles as saved in settings.ini, in the order of the Settings menu.
 pub const PRAYER_STYLES: [&str; 3] = ["classic", "timeline", "mihrab"];
 /// Looks of the Settings window, likewise.
-pub const SETTINGS_STYLES: [&str; 4] = ["classic", "live", "board", "pictures"];
+pub const SETTINGS_STYLES: [&str; 3] = ["live", "board", "pictures"];
 /// Battery card styles, likewise.
 pub const BATTERY_STYLES: [&str; 5] = ["classic", "bars", "rings", "cells", "segments"];
 
@@ -550,7 +550,7 @@ mod tests {
             battery_style: 3,
             notice_style: 2,
             notice_all: true,
-            settings_style: 3,
+            settings_style: 2,
             low_battery: 20,
             pomodoro: true,
             pomodoro_focus: 50,
@@ -616,10 +616,12 @@ mod tests {
         assert_eq!(s.counter_size, 15, "a size not offered keeps the default");
         assert_eq!(d.prayer_style, 0, "the classic card by default");
         assert_eq!(d.battery_style, 0);
-        // An update changes nobody's notices or Settings window by itself.
+        // An update changes nobody's notices by itself; Settings opens on the live sidebar.
         assert_eq!((d.notice_style, d.notice_all, d.settings_style), (0, false, 0));
         let s = Settings::from_text("[general]\nnotice_style = ring\nsettings_style = board\n");
-        assert_eq!((s.notice_style, s.settings_style), (3, 2));
+        assert_eq!((s.notice_style, s.settings_style), (3, 1));
+        // The first look is gone (owner, 2026-12-22): who had it gets the live sidebar.
+        assert_eq!(Settings::from_text("[general]\nsettings_style = classic\n").settings_style, 0);
         assert_eq!(Settings::from_text("[general]\nbattery_style = rings\n").battery_style, 2);
         assert_eq!(Settings::from_text("[general]\nprayer_style = timeline\n").prayer_style, 1);
         assert_eq!(Settings::from_text("[general]\nprayer_style = neon\n").prayer_style, 0, "an unknown style keeps the classic card");
