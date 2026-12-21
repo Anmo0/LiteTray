@@ -1,9 +1,12 @@
-//! On-screen notice (2.5 s): a dark pill on the notice monitor (the ZOWIE), as wide as
-//! its text, with a thin border and a blue dot. Long text goes on two lines in a smaller font,
-//! in a pill of the same height.
-//! It never activates or takes focus and ignores the mouse, so a full-screen game on
+//! On-screen notices, on the notice monitor. The classic look is a dark pill as wide as its text,
+//! with a thin border and a blue dot; long text goes on two lines in a smaller font, in a pill of
+//! the same height. The other looks (Settings > General) are painted by `litetray_core::notice`
+//! into a window that exists only while a notice shows.
+//! A notice never activates or takes focus and ignores the mouse, so a full-screen game on
 //! the primary screen is never disturbed.
 
+use litetray_core::notice::{self, Backdrop, Face, Mask, Notice, CELL};
+use std::cell::RefCell;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -11,6 +14,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const TIMER_HIDE: usize = 7;
+/// How long a notice stays.
+pub const SHORT_MS: u32 = 2500;
+/// One that asks for something (charge the mouse, take a break) stays longer.
+pub const LONG_MS: u32 = 6000;
 static mut TEXT: Vec<u16> = Vec::new();
 /// Font height and side padding in pixels, for the monitor's DPI (set by `show`).
 static mut FONT_PX: i32 = 42;
@@ -121,10 +128,27 @@ impl Osd {
         }
     }
 
-    /// Shows `text` near the bottom centre of `monitor` (work-area coordinates), as wide as
+    /// Shows a notice near the bottom centre of `monitor` for `ms`, in look `style` (an index
+    /// into `notice::STYLES`).
+    pub fn show(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) {
+        if style == 0 {
+            close_painted();
+            self.show_classic(&n.text, monitor, dpi, ms);
+            return;
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_HIDE);
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        if show_painted(n, style, monitor, dpi, ms).is_err() {
+            self.show_classic(&n.text, monitor, dpi, ms);
+        }
+    }
+
+    /// The pill: `text` near the bottom centre of `monitor` (work-area coordinates), as wide as
     /// the text needs (up to most of the monitor). Always the same height: long text gets two
     /// lines in a smaller font instead.
-    pub fn show(&self, text: &str, monitor: RECT, dpi: u32) {
+    fn show_classic(&self, text: &str, monitor: RECT, dpi: u32, ms: u32) {
         let scale = |v: i32| v * dpi as i32 / 96;
         let (mut font_px, pad, h) = (scale(42), scale(48), scale(112));
         let mut wide: Vec<u16> = text.encode_utf16().collect();
@@ -159,8 +183,229 @@ impl Osd {
             let _ = SetWindowRgn(self.hwnd, Some(rgn), false);
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             let _ = InvalidateRect(Some(self.hwnd), None, true);
-            SetTimer(Some(self.hwnd), TIMER_HIDE, 2500, None);
+            SetTimer(Some(self.hwnd), TIMER_HIDE, ms, None);
         }
+    }
+}
+
+/// The painted notice on screen now.
+struct Painted {
+    hwnd: HWND,
+    /// The blurred screen behind it and the screen point of its corner. Kept while the window
+    /// shows, so a notice that follows at once doesn't photograph the one before it.
+    behind: Option<(Backdrop, POINT)>,
+    monitor: RECT,
+}
+
+thread_local! {
+    static PAINTED: RefCell<Option<Painted>> = const { RefCell::new(None) };
+}
+
+unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_TIMER if wp.0 == TIMER_HIDE => {
+            close_painted();
+            LRESULT(0)
+        }
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+/// Closes the painted notice and frees its picture.
+fn close_painted() {
+    let old = PAINTED.with(|p| p.borrow_mut().take());
+    if let Some(p) = old {
+        unsafe {
+            let _ = DestroyWindow(p.hwnd);
+        }
+    }
+}
+
+fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) -> windows::core::Result<()> {
+    let scale = dpi as f32 / 96.0;
+    let s = |v: i32| v * dpi as i32 / 96;
+    let mon_w = monitor.right - monitor.left;
+    let laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
+    let x = monitor.left + (mon_w - laid.w) / 2 - notice::margin(scale);
+    let y = monitor.bottom - laid.h - s(96) - notice::margin(scale);
+    // Another monitor needs another backdrop.
+    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.monitor != monitor)) {
+        close_painted();
+    }
+    if PAINTED.with(|p| p.borrow().is_none()) {
+        let behind = photograph(monitor, s(420));
+        let hwnd = unsafe {
+            let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
+            let wc = WNDCLASSW { lpfnWndProc: Some(painted_proc), hInstance: hinst, lpszClassName: w!("LiteTrayNotice"), ..Default::default() };
+            RegisterClassW(&wc);
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                w!("LiteTrayNotice"),
+                PCWSTR::null(),
+                WS_POPUP,
+                x, y, 10, 10, None, None, Some(hinst), None,
+            )?
+        };
+        PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, behind, monitor }));
+    }
+    let shown = PAINTED.with(|p| {
+        let p = p.borrow();
+        let p = p.as_ref().unwrap();
+        let pic = notice::paint(&laid, p.behind.as_ref().map(|(b, at)| (b, x - at.x, y - at.y)));
+        put(p.hwnd, &pic, x, y).map(|_| p.hwnd)
+    });
+    match shown {
+        Ok(hwnd) => unsafe {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetTimer(Some(hwnd), TIMER_HIDE, ms, None);
+            Ok(())
+        },
+        Err(e) => {
+            close_painted();
+            Err(e)
+        }
+    }
+}
+
+/// A 32-bit picture GDI can draw into, freed when it goes.
+struct Dib {
+    hdc: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    len: usize,
+}
+
+impl Dib {
+    fn new(w: i32, h: i32) -> windows::core::Result<Dib> {
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            let hdc = CreateCompatibleDC(None);
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            match CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+                Ok(bmp) => Ok(Dib { hdc, bmp, old: SelectObject(hdc, bmp.into()), bits: bits as *mut u32, len: (w * h) as usize }),
+                Err(e) => {
+                    let _ = DeleteDC(hdc);
+                    Err(e)
+                }
+            }
+        }
+    }
+
+    /// Its pixels (0x00RRGGBB, top row first).
+    fn px(&mut self) -> &mut [u32] {
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, self.len)
+        }
+    }
+}
+
+impl Drop for Dib {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.hdc, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.hdc);
+        }
+    }
+}
+
+/// The strip of the screen where notices show (the lowest `height` pixels, full width), shrunk
+/// and blurred. One small copy when a notice opens; nothing runs while it stays.
+fn photograph(monitor: RECT, height: i32) -> Option<(Backdrop, POINT)> {
+    let at = POINT { x: monitor.left, y: monitor.bottom - height };
+    let (w, h) = (monitor.right - monitor.left, height);
+    let (cw, ch) = (w / CELL, h / CELL);
+    let mut dib = Dib::new(cw.max(1), ch.max(1)).ok()?;
+    unsafe {
+        let screen = GetDC(None);
+        SetStretchBltMode(dib.hdc, HALFTONE);
+        let _ = SetBrushOrgEx(dib.hdc, 0, 0, None);
+        let ok = StretchBlt(dib.hdc, 0, 0, cw, ch, Some(screen), at.x, at.y, cw * CELL, ch * CELL, SRCCOPY);
+        ReleaseDC(None, screen);
+        if !ok.as_bool() {
+            return None;
+        }
+    }
+    Backdrop::new(cw, ch, dib.px()).map(|b| (b, at))
+}
+
+/// Puts a finished picture in a layered window, edges and shadow included.
+fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32) -> windows::core::Result<()> {
+    let mut dib = Dib::new(pic.w, pic.h)?;
+    dib.px().copy_from_slice(&pic.px);
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    let (to, size, from) = (POINT { x, y }, SIZE { cx: pic.w, cy: pic.h }, POINT::default());
+    unsafe { UpdateLayeredWindow(hwnd, None, Some(&to), Some(&size), Some(dib.hdc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA) }
+}
+
+/// Draws a text white on black; how bright each pixel gets is how much the text covers it.
+fn text_mask(face: Face, px: i32, text: &str, max_w: i32, max_lines: i32) -> Mask {
+    let (name, weight) = match face {
+        Face::Icon => (w!("Segoe Fluent Icons"), FW_NORMAL),
+        Face::Regular => (w!("Segoe UI Variable Text"), FW_NORMAL),
+        Face::Semibold => (w!("Segoe UI Variable Display"), FW_SEMIBOLD),
+        Face::Bold => (w!("Segoe UI Variable Display"), FW_BOLD),
+    };
+    let mut t: Vec<u16> = text.encode_utf16().collect();
+    if t.is_empty() || max_w <= 0 {
+        return Mask::default();
+    }
+    unsafe {
+        let f = CreateFontW(-px, 0, 0, 0, weight.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, name);
+        let mut flags = DT_NOPREFIX | DT_END_ELLIPSIS;
+        flags |= if max_lines == 1 { DT_SINGLELINE } else { DT_WORDBREAK | DT_EDITCONTROL };
+        // The ring look centres its lines; the others start them at the text's own side.
+        if max_lines == 3 {
+            flags |= DT_CENTER;
+        }
+        if notice::is_rtl(text) {
+            flags |= DT_RTLREADING;
+            if max_lines != 3 {
+                flags |= DT_RIGHT;
+            }
+        }
+        // Measure on a throwaway DC first.
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, f.into());
+        let mut tm = TEXTMETRICW::default();
+        let _ = GetTextMetricsW(dc, &mut tm);
+        let mut rc = RECT { left: 0, top: 0, right: max_w, bottom: 0 };
+        DrawTextW(dc, &mut t.clone(), &mut rc, flags | DT_CALCRECT);
+        SelectObject(dc, old);
+        let _ = DeleteDC(dc);
+        let w = rc.right.clamp(1, max_w);
+        let line_h = rc.bottom.clamp(1, tm.tmHeight * max_lines);
+        // Room for letters that hang below the line (Arabic from a fallback font).
+        let h = line_h + if face == Face::Icon { 0 } else { px / 4 };
+        let mut a = Vec::new();
+        if let Ok(mut dib) = Dib::new(w, h) {
+            let old = SelectObject(dib.hdc, f.into());
+            SetBkMode(dib.hdc, TRANSPARENT);
+            SetTextColor(dib.hdc, COLORREF(0x00FFFFFF));
+            let mut rc = RECT { left: 0, top: 0, right: w, bottom: line_h };
+            DrawTextW(dib.hdc, &mut t, &mut rc, flags | if line_h < h && max_lines == 1 { DT_NOCLIP } else { DRAW_TEXT_FORMAT(0) });
+            SelectObject(dib.hdc, old);
+            a = dib.px().iter().map(|p| (p >> 8 & 255) as u8).collect();
+        }
+        let _ = DeleteObject(f.into());
+        if a.is_empty() {
+            return Mask::default();
+        }
+        Mask { w, h, line_h, a }
     }
 }
 

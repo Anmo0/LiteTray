@@ -31,6 +31,7 @@ impl App {
             }
         }
         self.battery_last.retain(|(at, _)| at.elapsed() < held);
+        let mut alerts = Vec::new();
         for s in &v {
             if let batteries::Level::Battery(r) = s.level {
                 let slot = match self.low_armed.iter_mut().find(|(k, _)| *k == s.key) {
@@ -43,10 +44,15 @@ impl App {
                 if litetray_core::battery::low_battery_alert(&mut slot.1, r, self.settings.low_battery) {
                     // "Charge your mouse" with the device's own glyph, not a warning sign.
                     let kind = s.kind.noun();
-                    let pic = icon::make(64, icon::Glyph::Symbol(device_glyph(s.kind)), 0xFFFFFF, Some(battery_tint(r.percent as u32, false, self.settings.low_battery)));
-                    self.tray.notify_with(&format!("Charge your {kind}"), &format!("{} is at {}%.", s.name, r.percent), pic);
+                    let tint = battery_tint(r.percent as u32, false, self.settings.low_battery);
+                    let (title, text) = (format!("Charge your {kind}"), format!("{} is at {}%.", s.name, r.percent));
+                    let n = Notice::new(device_glyph(s.kind), notice::RED, &format!("{title}: {text}")).sub(&s.name).value(&format!("{}%", r.percent), Some(r.percent));
+                    alerts.push((n, title, text, s.kind, tint));
                 }
             }
+        }
+        for (n, title, text, kind, tint) in alerts {
+            self.alert(n, &title, &text, || icon::make(64, icon::Glyph::Symbol(device_glyph(kind)), 0xFFFFFF, Some(tint)));
         }
         // Reads come every 15 s to 2 minutes: only redraw when something changed (and never reset Settings
         // while it's being edited).

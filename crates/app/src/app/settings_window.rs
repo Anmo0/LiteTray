@@ -67,7 +67,14 @@ impl App {
         let picks: Vec<BatteryPick> = self
             .present_batteries()
             .iter()
-            .map(|s| BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key) })
+            .map(|s| {
+                let status = match &s.level {
+                    batteries::Level::Battery(r) if r.charging => format!("{}%, charging", r.percent),
+                    batteries::Level::Battery(r) => format!("{}%, on battery", r.percent),
+                    _ => "Connected".to_string(),
+                };
+                BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key), gauge: self.board_battery(s), status: status.into() }
+            })
             .collect();
         w.set_batteries(ModelRc::new(VecModel::from(picks)));
         let choices = self.headset_choices();
@@ -116,6 +123,10 @@ impl App {
         w.set_beta_updates(self.settings.beta_updates);
         w.set_update_status(self.update_status.as_str().into());
         w.set_usage_status(self.usage_status.as_str().into());
+        w.set_notice_style(self.settings.notice_style as i32);
+        w.set_notice_all(self.settings.notice_all);
+        w.set_version(format!("Version {}", env!("LT_VERSION")).into());
+        self.update_live();
         w.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
 
@@ -126,11 +137,156 @@ impl App {
             wire_settings(&w);
             self.settings_win = Some(w);
         }
+        let was_open = self.settings_win.as_ref().is_some_and(|w| w.window().is_visible());
+        self.dress_settings();
+        if let Some(w) = self.settings_win.as_ref().filter(|_| !was_open) {
+            // The board look opens on its board; the others on the page left last.
+            if self.settings.settings_style == 2 {
+                w.set_page(-1);
+            } else if w.get_page() < 0 {
+                w.set_page(0);
+            }
+        }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.update_settings_window();
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
+        // The window has its handle once it is on screen.
+        self.dress_settings();
+        post(|a| a.dress_settings());
+    }
+
+    /// Puts the window in its look. All but Classic sit on Mica, the glass Windows draws itself
+    /// from the wallpaper (once, not on every frame); Windows older than 11 22H2 keep a plain
+    /// background.
+    pub(crate) fn dress_settings(&self) {
+        use windows::Win32::Graphics::Dwm::*;
+        use windows::Win32::UI::Controls::MARGINS;
+        let Some(w) = &self.settings_win else { return };
+        let style = self.settings.settings_style;
+        w.set_style(style as i32);
+        if style != 2 && w.get_page() < 0 {
+            w.set_page(0);
+        }
+        let glass = style != 0 && sys::has_mica();
+        let was = w.get_glass();
+        w.set_glass(glass);
+        if !glass && !was {
+            return;
+        }
+        let wh = w.window().window_handle();
+        let Ok(h) = wh.window_handle() else { return };
+        let RawWindowHandle::Win32(h) = h.as_raw() else { return };
+        let hwnd = HWND(h.hwnd.get() as _);
+        let kind = if glass { DWMSBT_MAINWINDOW } else { DWMSBT_AUTO };
+        let m = if glass { -1 } else { 0 };
+        let margins = MARGINS { cxLeftWidth: m, cxRightWidth: m, cyTopHeight: m, cyBottomHeight: m };
+        let ok = unsafe {
+            DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as _, 4).and_then(|_| DwmExtendFrameIntoClientArea(hwnd, &margins)).is_ok()
+        };
+        // Without the glass a clear window would show whatever is behind it.
+        if glass && !ok {
+            w.set_glass(false);
+        }
+    }
+
+    pub(crate) fn board_battery(&self, s: &batteries::Status) -> BoardBattery {
+        let (level, charging) = match &s.level {
+            batteries::Level::Battery(r) => (r.percent as i32, r.charging),
+            _ => (-1, false),
+        };
+        BoardBattery {
+            device: device_glyph(s.kind).to_string().into(),
+            name: s.name.as_str().into(),
+            level,
+            charging,
+            low: level >= 0 && !charging && level < self.settings.low_battery as i32,
+        }
+    }
+
+    /// What each page is doing now, for the live sidebar and the board. Only while Settings is
+    /// open in one of those looks; it rides on updates that happen anyway.
+    pub(crate) fn update_live(&self) {
+        use litetray_core::pomodoro::{Phase, State};
+        use litetray_core::prayer as p;
+        let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.get_live().row_count() == 0) else { return };
+        let s = &self.settings;
+        let info = |text: &str, tone: i32| LiveInfo { text: text.into(), tone };
+
+        // Sound: where it really comes out (Sonar's own output when Sonar is the default).
+        let sonar_out = self.sonar.as_ref().filter(|_| self.master_is_sonar()).and_then(|x| x.outputs.iter().find(|d| Some(&d.id) == x.current.as_ref())).map(|d| litetray_core::sonar::short_name(&d.name));
+        let output = sonar_out.unwrap_or_else(|| {
+            let n = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("No output");
+            n.split(" (").next().unwrap_or(n).to_string()
+        });
+        w.set_output_now(output.as_str().into());
+        w.set_output_detail(if s.cycle_hotkey.is_empty() || s.setups.len() < 2 { String::new() } else { format!("Next setup: {}", s.cycle_hotkey) }.into());
+        let setups = s.setups.iter().take(4).enumerate().map(|(i, x)| BoardSetup { name: x.name.as_str().into(), active: Some(i) == self.current }).collect();
+        sync(w.get_board_setups(), setups, |m| w.set_board_setups(m));
+
+        // Batteries: the board has room for three, the ones on the taskbar first.
+        let mut here = self.present_batteries();
+        here.sort_by_key(|b| s.tray_hidden.contains(&b.key));
+        sync(w.get_board_batteries(), here.iter().take(3).map(|b| self.board_battery(b)).collect(), |m| w.set_board_batteries(m));
+        let lowest = here.iter().map(|b| self.board_battery(b)).filter(|b| b.level >= 0).min_by_key(|b| b.level);
+        let battery = lowest.map_or(info("", 0), |b| info(&format!("{}%", b.level), if b.charging { 1 } else if b.low { 2 } else { 0 }));
+
+        // Prayer times, in English like the rest of this window.
+        let mut prayer = info("", 0);
+        if s.prayer {
+            if let Some(day) = &self.prayer_day {
+                let city = p::city_from_setting(&s.prayer_city, sys::utc_offset_hours());
+                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let (_, _, _, now) = p::local(unix, city.tz);
+                let n = p::next(now, &day.today, day.fajr_tomorrow, &s.iqama);
+                let next = format!("{} {}", p::Lang::En.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, p::Lang::En));
+                w.set_prayer_left(if now < n.adhan { format!("in {}", p::short_in(n.adhan - now, p::Lang::En)) } else { format!("Iqama in {}", p::short_in(n.iqama - now, p::Lang::En)) }.into());
+                w.set_prayer_next(next.as_str().into());
+                w.set_prayer_place(city.name.as_ref().into());
+                w.set_prayer_now(now as f32 / 86_400.0);
+                // The five prayers; index 1 is sunrise.
+                sync(w.get_prayer_marks(), [0, 2, 3, 4, 5].iter().map(|&i| day.today[i] as f32 / 1440.0).collect(), |m| w.set_prayer_marks(m));
+                prayer = info(&next, 0);
+            }
+        }
+
+        // Pomodoro, by the minute like its readout on the taskbar.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let left = format!("{} min", self.pomodoro.left_secs(now, s.pomodoro_focus).div_ceil(60));
+        let (tone, detail) = match self.pomodoro.state {
+            State::Ready => (0, "Ready. Click the timer on the taskbar".to_string()),
+            State::Paused { .. } => (0, "Paused".to_string()),
+            State::Running { phase: Phase::Focus, .. } => (3, format!("Focus, then a {}-minute break", s.pomodoro_break)),
+            State::Running { phase: Phase::Break, .. } => (1, "Break".to_string()),
+        };
+        w.set_pomodoro_time(left.as_str().into());
+        w.set_pomodoro_detail(detail.into());
+        w.set_pomodoro_tone(tone);
+        let pomodoro = if !s.pomodoro { info("", 0) } else if self.pomodoro.state == State::Ready { info("Ready", 0) } else { info(&left, tone) };
+
+        let first = self.monitors.iter().find(|m| m.level >= 0);
+        w.set_brightness(first.map_or(-1, |m| m.level));
+        w.set_brightness_detail(match (self.monitors.len(), s.brightness_link, first) {
+            (0 | 1, _, _) | (_, _, None) => String::new(),
+            (n, true, _) => format!("{n} monitors, linked"),
+            (_, false, Some(m)) => m.name.clone(),
+        }.into());
+
+        let on: Vec<SharedString> = self.integration_rows().into_iter().filter(|r| r.found && r.enabled).map(|r| r.name).collect();
+        w.set_version_detail(if self.update.is_some() { "An update is ready" } else if sys::starts_with_windows() { "Starts with Windows" } else { "" }.into());
+        let live = vec![
+            info(if self.update.is_some() { "Update" } else { "" }, 1),
+            info(&output, 0),
+            info(&first.map(|m| format!("{}%", m.level)).unwrap_or_default(), 0),
+            battery,
+            prayer,
+            pomodoro,
+            info(if s.layout_fix { "On" } else { "Off" }, 0),
+            info(&if on.is_empty() { String::new() } else { format!("{} on", on.len()) }, 0),
+        ];
+        sync(w.get_connected(), on.into_iter().take(4).collect(), |m| w.set_connected(m));
+        sync(w.get_live(), live, |m| w.set_live(m));
     }
 
     pub(crate) fn device_ref(&self, index: i32) -> Option<DeviceRef> {

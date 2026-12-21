@@ -54,7 +54,9 @@ impl App {
                 (Ended::Break, true) => ("انتهت الاستراحة".to_string(), "اضغط على المؤقت في شريط المهام لتبدأ التركيز من جديد.".to_string()),
                 (Ended::Break, false) => ("Break is over".to_string(), "Click the timer on the taskbar to start the next focus.".to_string()),
             };
-            self.tray.notify(&title, &text);
+            let (g, tint) = if ended == Ended::Focus { (glyph::BREAK, notice::GREEN) } else { (glyph::FOCUS, notice::RED) };
+            let n = Notice::new(g, tint, &format!("{title}: {text}")).sub(text.trim_end_matches('.'));
+            self.alert(n, &title, &text, || None);
         }
         match self.pomodoro.next_wake_ms(now) {
             Some(ms) => self.pomodoro_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro())),
@@ -71,6 +73,7 @@ impl App {
         if self.pomodoro_item.as_ref() != Some(&item) {
             self.pomodoro_item = Some(item);
             self.refresh_battery_icons();
+            self.update_live();
         }
     }
 
