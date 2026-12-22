@@ -5,7 +5,7 @@
 // today's prayers, every monitor) rather than the same few words in bigger boxes.
 import { Slider, Switch, Button, Palette } from "std-widgets.slint";
 import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
-import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
+import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
 
 // Where the board's tiles lie. LiteTray paints them into the glass behind the window, as panes
 // that bend it; the tiles themselves then draw only what's on them.
@@ -209,15 +209,7 @@ component PomodoroTile inherits Rectangle {
     }
     if Prefs.pomodoro && root.big: VerticalLayout {
         padding-top: 8px;
-        Rectangle {
-            vertical-stretch: 1;
-            Ring { size: root.ring; value: Prefs.pomodoro-progress; fill: Tone.of(Prefs.pomodoro-tone); }
-            VerticalLayout {
-                alignment: center;
-                Text { text: Prefs.pomodoro-time; font-size: clamp(root.ring * 0.15, 24px, 34px); font-weight: 600; horizontal-alignment: center; }
-                Text { text: Prefs.pomodoro-state == 0 ? "Ready" : (Prefs.pomodoro-state == 2 ? "Paused" : (Prefs.pomodoro-tone == 1 ? "Break" : "Focus")); font-size: 13px; color: Tone.dim; horizontal-alignment: center; }
-            }
-        }
+        FocusRing { vertical-stretch: 1; size: root.ring; }
         Rectangle { height: 12px; }
         HorizontalLayout { alignment: center; PomodoroButtons { } }
         Rectangle { height: 14px; }
