@@ -130,6 +130,15 @@ struct One {
     hover: Option<u8>,
     /// (group, left, right) of each group as last drawn, for hover and clicks.
     ranges: Vec<(u8, i32, i32)>,
+    /// The taskbar's scale and height it was drawn for.
+    drawn: (u32, i32),
+}
+
+/// The scale and height of a taskbar.
+unsafe fn shape(parent: HWND) -> (u32, i32) {
+    let mut r = RECT::default();
+    let _ = GetWindowRect(parent, &mut r);
+    (GetDpiForWindow(parent).max(96), r.bottom - r.top)
 }
 
 impl One {
@@ -299,11 +308,12 @@ unsafe fn arm(st: &mut State) {
     }
 }
 
-/// One check: create strips for new taskbars (redrawing everything if any were made, or if the
-/// taskbar turned light or dark), or just keep the existing ones in place.
+/// One check: create strips for new taskbars (redrawing everything if any were made, or if a
+/// taskbar turned light or dark or changed its scale), or just keep the existing ones in place.
 unsafe fn check(st: &mut State) {
     let was = std::mem::replace(&mut st.light, light_taskbar());
-    if ensure(st) || was != st.light {
+    let made = ensure(st);
+    if made || was != st.light || st.strips.iter().any(|o| o.drawn != shape(o.parent)) {
         for i in 0..st.strips.len() {
             render(st, i);
         }
@@ -410,7 +420,7 @@ unsafe fn ensure(st: &mut State) -> bool {
             continue;
         }
         if let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w!("LiteTrayStrip"), w!("LiteTray batteries"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, Some(p), None, Some(st.hinst), None) {
-            st.strips.push(One { parent: p, hwnd: h, hover: None, ranges: Vec::new() });
+            st.strips.push(One { parent: p, hwnd: h, hover: None, ranges: Vec::new(), drawn: (0, 0) });
             created = true;
         }
     }
@@ -435,7 +445,8 @@ unsafe fn place(one: &One) {
 
 /// Draws the items for strip `idx` and pushes them with UpdateLayeredWindow.
 unsafe fn render(st: &mut State, idx: usize) {
-    let Some(one) = st.strips.get(idx) else { return };
+    let Some(one) = st.strips.get_mut(idx) else { return };
+    one.drawn = shape(one.parent);
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
     let icon_font = icon_font(st, dpi);
     let mut sizes: Vec<u8> = st.items.iter().map(|i| i.text_px).collect();
