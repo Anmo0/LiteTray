@@ -399,7 +399,7 @@ pub fn grain(x: i32, y: i32) -> f32 {
     ((h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 24) as f32 / 255.0 - 0.5
 }
 
-/// The Settings window's glass, as RGB bytes: the scene seen softly through the whole window,
+/// The glass of a window (Settings, the menu), as RGB bytes: the scene seen softly through the whole window,
 /// with thick panes (x, y, w, h, radius) on it.
 pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, scale: f32) -> Vec<u8> {
     let base = if dark { (0.045, 0.43) } else { (0.62, 1.0) };
@@ -436,10 +436,11 @@ pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], da
             }
         }
     };
-    // A maximized window is millions of pixels: a few threads for a moment.
+    // A maximized window is millions of pixels, and the menu has to open at once: a few threads
+    // for a moment.
     let line = (w * 3) as usize;
     let mut out = vec![0u8; line * h as usize];
-    let threads = if w * h > 300_000 { std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 6)) } else { 1 };
+    let threads = if w * h > 100_000 { std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 6)) } else { 1 };
     let part = (h as usize).div_ceil(threads);
     std::thread::scope(|t| {
         for (k, rows) in out.chunks_mut(line * part).enumerate() {

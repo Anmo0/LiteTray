@@ -8,7 +8,8 @@ export struct IntegrationRow { name: string, detail: string, found: bool, enable
 export struct BoardBattery { device: string, name: string, level: int, charging: bool, low: bool }
 export struct BatteryPick { name: string, in-tray: bool, gauge: BoardBattery, status: string }
 export struct BoardSetup { name: string, output: string, active: bool }
-export struct AppRow { pid: int, name: string, volume: float, icon: image }
+// `playing`: sound comes from it right now.
+export struct AppRow { pid: int, name: string, volume: float, icon: image, playing: bool }
 export struct MonitorRow { name: string, level: int }
 // One time of the day's prayers, sunrise included (`minor`).
 export struct PrayerTime { name: string, time: string, next: bool, past: bool, minor: bool }

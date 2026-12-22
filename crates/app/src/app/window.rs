@@ -36,8 +36,7 @@ pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WP
                 a.card_hidden_at = Instant::now();
                 let _ = a.card.hide();
             } else {
-                a.flyout_hidden_at = Instant::now();
-                let _ = a.flyout.hide();
+                a.hide_menu();
             }
         });
     }

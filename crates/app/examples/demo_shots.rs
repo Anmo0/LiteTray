@@ -12,9 +12,13 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
-fn chips(names: &[(&str, bool)]) -> ModelRc<ChipRow> {
-    let chips: Vec<SetupChip> = names.iter().enumerate().map(|(i, (n, a))| SetupChip { name: (*n).into(), active: *a, index: i as i32 }).collect();
-    model(vec![ChipRow { chips: model(chips) }])
+fn choices(names: &[(&str, bool)]) -> ModelRc<Choice> {
+    model(names.iter().map(|(n, a)| Choice { name: (*n).into(), active: *a }).collect())
+}
+
+/// The menu's batteries: those of the card, without their words.
+fn gauges() -> ModelRc<BoardBattery> {
+    model(batteries().into_iter().filter(|b| b.level >= 0).map(|b| BoardBattery { device: b.device, name: b.name, level: b.level, charging: b.charging, low: b.low }).collect())
 }
 
 fn battery(device: char, name: &str, percent: u32, charging: bool) -> BatteryRow {
@@ -70,8 +74,8 @@ fn main() {
     }
 
     let f = Flyout::new().unwrap();
-    f.set_setup_rows(chips(&[("Sonar", true), ("Voicemeeter", false), ("Speakers", false)]));
-    f.set_sonar_rows(chips(&[("Headset", true), ("Monitor speakers", false), ("Desk speakers", false)]));
+    f.set_setups(choices(&[("Sonar", true), ("Voicemeeter", false), ("Speakers", false)]));
+    f.set_outputs(choices(&[("Headset", true), ("Monitor speakers", false), ("Desk speakers", false)]));
     f.set_output_name("Sonar master".into());
     f.set_master(0.8);
     // Icons of well-known apps (looked up on this PC; a missing one just shows no icon).
@@ -95,11 +99,11 @@ fn main() {
             .map(|(w, h, px)| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
             .unwrap_or_default()
     };
-    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v, p))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v, icon: icon(p) }).collect()));
+    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v, p))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v, icon: icon(p), playing: i < 3 }).collect()));
     f.set_monitors(model(vec![MonitorRow { name: "Main monitor".into(), level: 60 }, MonitorRow { name: "Side monitor".into(), level: 45 }]));
     f.set_link(false);
     f.set_keep_awake(true);
-    f.set_batteries(model(batteries()));
+    f.set_batteries(gauges());
     f.set_status("".into());
     f.window().set_position(slint::PhysicalPosition::new(200, 100));
     f.show().unwrap();
