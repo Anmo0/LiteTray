@@ -71,8 +71,6 @@ $script:Z=1.0
 $exe='target\release\litetray.exe'
 Set-Content "$d\settings.ini" "[general]`nfirst_run_done = true`nprayer = true`nprayer_city = Riyadh`nprayer_lang = ar`npomodoro = true`ncheck_updates = false`n" -Encoding ascii
 Theme 0; Back 'code'; $env:LITETRAY_DEMO=$demo
-# ---- The very first opening of a fresh start, closed four ways ----
-foreach($k in 'Esc','click outside','another window','long hold then Esc'){ $p=Start-Process $exe -PassThru; Start-Sleep 5; Click 1200 400; if($k -like 'long*'){ $s=StripRect; MouseTo ($s.r-28) (($s.t+$s.b)/2); [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 2200; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero) } else { Counter $true }; Start-Sleep -Milliseconds 600; $o=Open; $g=[W]::Front(); if($k -like '*Esc'){ Key 27 } elseif($k -eq 'click outside'){ Click 1200 400 } else { $s=StripRect; Click ($s.l+60) (($s.t+$s.b)/2) }; Say "fresh: opened $o front [$g] after $k open $(Open) front [$([W]::Front())]"; Stop-Process $p -Force; Start-Sleep 1 }
 $p=Start-Process $exe -PassThru; Start-Sleep 5
 $w=[Diagnostics.Stopwatch]::StartNew()
 # ---- The counter and its controls, with a real mouse and keyboard ----
