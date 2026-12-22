@@ -1,6 +1,6 @@
 //! Renders the Settings window with sample data and saves a screenshot of every page, to check
 //! the layout. Opens on the side screen and never takes focus.
-//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y [look 0-2]]
+//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y [look 0-1]]
 slint::include_modules!();
 
 use litetray::capture;

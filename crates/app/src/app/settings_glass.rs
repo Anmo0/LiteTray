@@ -97,7 +97,6 @@ impl App {
         let panes = match (p.get_style(), p.get_page() < 0) {
             (0, _) => vec![(8.0 * s, 8.0 * s, 256.0 * s, 0.0, 20.0 * s)],
             (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
-            (2, _) => vec![(8.0 * s, 8.0 * s, 84.0 * s, 0.0, 20.0 * s)],
             _ => Vec::new(),
         };
         let _ = g.tx.send(Ask { hwnd: g.hwnd, look, moved, dark: w.get_dark(), scale, panes });

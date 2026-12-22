@@ -168,11 +168,12 @@ struct App {
     pomodoro: litetray_core::pomodoro::Pomodoro,
     pomodoro_item: Option<taskbar::Item>,
     pomodoro_timer: slint::Timer,
-    /// Waiting or not, and the minutes left, as Settings last showed them.
-    pomodoro_minute: Option<(bool, u32)>,
+    /// The readout's sign and the minutes left when Settings last heard of them.
+    pomodoro_minute: Option<(char, u32)>,
     /// Its controls (made when first opened) and the point on the taskbar they open at.
     pomodoro_panel: Option<PomodoroPanel>,
     pomodoro_hwnd: Option<HWND>,
+    pomodoro_opened_at: Instant,
     pomodoro_hidden_at: Instant,
     pomodoro_anchor: POINT,
 }
@@ -392,6 +393,7 @@ fn main() {
         pomodoro_minute: None,
         pomodoro_panel: None,
         pomodoro_hwnd: None,
+        pomodoro_opened_at: Instant::now(),
         pomodoro_hidden_at: Instant::now() - Duration::from_secs(1),
         pomodoro_anchor: POINT::default(),
     };
