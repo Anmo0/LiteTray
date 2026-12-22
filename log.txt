@@ -1,0 +1,79 @@
+﻿1920x1080: 0
+screen 1920 x 1080
+fresh: opened True front [Window Class / LiteTray Pomodoro] after Esc open False front [Shell_TrayWnd / ]
+fresh: opened True front [Window Class / LiteTray Pomodoro] after click outside open False front [WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ]
+fresh: opened True front [Window Class / LiteTray Pomodoro] after another window open False front [Window Class / LiteTray Prayer Times]
+fresh: opened True front [Window Class / LiteTray Pomodoro] after long hold then Esc open False front [Shell_TrayWnd / ]
+prayer card front: Window Class / LiteTray Prayer Times
+[ends=1104] Running { phase: Focus, ends_ms: 1797973333276 } Nothing focus 25 break 5
+opened True, front Window Class / LiteTray Pomodoro
+panel 15,606,355,1020 strip 8,1032,227,1080
+after Esc open: False
+open again: True
+after a click outside open: False
+  panel click 170,164 in 15,606,355,1020
+[x=1] Paused { phase: Focus, left_ms: 1096764 } Nothing focus 25 break 5
+  panel click 296,67 in 15,606,355,1020
+[x=1] Paused { phase: Focus, left_ms: 1396764 } Nothing focus 25 break 5
+  panel click 308,288 in 15,606,355,1020
+[x=1] Paused { phase: Focus, left_ms: 1396764 } Nothing focus 30 break 5
+pomodoro = true ; pomodoro_focus = 30 ; pomodoro_break = 5 ; pomodoro_sound = false
+  panel click 170,164 in 15,606,355,1020
+  panel click 170,387 in 15,606,355,1020
+[x=1] Running { phase: Focus, ends_ms: 1797973636753 } Nothing focus 30 break 5 | settings 30 5 24 min Focus, then a 5-minute break
+  panel click 308,332 in 15,606,355,1020
+[x=1] Running { phase: Focus, ends_ms: 1797973636753 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[close=1] Running { phase: Focus, ends_ms: 1797973636753 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[ends=2] Running { phase: Focus, ends_ms: 1797972248459 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+front before: WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+notice n1-focus-over: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+[notice=1] Running { phase: Break, ends_ms: 1797972608459 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n3-back-after-it: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+notice n4-hover: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+[x=1] Running { phase: Focus, ends_ms: 1797972555224 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice gone: True
+[ends=1] Running { phase: Focus, ends_ms: 1797972257170 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[x=1] Running { phase: Break, ends_ms: 1797972617170 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[ends=1] Running { phase: Break, ends_ms: 1797972260765 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n5-break-over: 697,808,1222,976 front=WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+[x=1] Running { phase: Focus, ends_ms: 1797974064040 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+  panel click 275,219 in 15,606,355,1020
+[x=1] Ready Stopped focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[after-click=1] Running { phase: Focus, ends_ms: 1797974067981 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[after-right-click=1] Ready Stopped focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+right-click opened controls: False
+[x=1] Running { phase: Focus, ends_ms: 1797974070207 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+held: True
+held again (closes): False
+[still-running=1] Running { phase: Focus, ends_ms: 1797974070207 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[do=stop do=click slept=-36000] Running { phase: Focus, ends_ms: 1797936274429 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n6-slept: 660,808,1259,976 front= / 
+[x=1] Ready Finished focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[do=stop style=1 do=click ends=1] Running { phase: Focus, ends_ms: 1797972283938 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-code-1: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=2 do=click ends=1] Running { phase: Focus, ends_ms: 1797972286458 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-code-2: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=3 do=click ends=1] Running { phase: Focus, ends_ms: 1797972288984 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-code-3: 814,601,1106,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=4 do=click ends=1] Running { phase: Focus, ends_ms: 1797972291506 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-code-4: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=1 do=click ends=1] Running { phase: Focus, ends_ms: 1797972296512 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-wall-1: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=2 do=click ends=1] Running { phase: Focus, ends_ms: 1797972298921 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-wall-2: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=3 do=click ends=1] Running { phase: Focus, ends_ms: 1797972301430 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-wall-3: 814,601,1106,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=4 do=click ends=1] Running { phase: Focus, ends_ms: 1797972303957 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice look-wall-4: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=0 lang=en do=click ends=1] Running { phase: Focus, ends_ms: 1797972306444 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n7-english: 558,808,1361,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop lang=ar] Ready Finished focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+[do=click ends=2] Running { phase: Focus, ends_ms: 1797972316771 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n8b: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.6868a_r13_ad1 / 
+[do=stop] Ready Finished focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+auto-hide panel 16,606,356,1020
+[do=click ends=700] Running { phase: Focus, ends_ms: 1797973032852 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+dpi 0
+[ends=1] Running { phase: Focus, ends_ms: 1797972343294 } Nothing focus 30 break 6 | settings 30 6 24 min Focus, then a 6-minute break
+notice n9-150: 443,672,1476,924 front=Shell_TrayWnd / 
+scenes took 121.7496579 s
