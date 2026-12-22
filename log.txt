@@ -1,0 +1,7 @@
+modes: 640x480 800x600 1024x768 1152x864 1280x720 1280x800 1280x1024 1366x768 1440x900 1600x900 1600x1200 1680x1050 1920x1080 
+2560x1440: -99
+1920x1080: 0
+screen 1920 x 1080
+after start: notice_monitor = ; layout_fix = false; prayer = true; prayer_city = Riyadh; prayer_lang = ar; prayer_style = classic; battery_style = classic; notice_style = classic; notice_all = false; settings_style = live; pomodoro = true; pomodoro_focus = 25; pomodoro_break = 5; counter_size = 15
+after a change: notice_monitor = ; layout_fix = false; prayer = true; prayer_city = Riyadh; prayer_lang = ar; prayer_style = classic; battery_style = classic; notice_style = classic; notice_all = false; settings_style = live; pomodoro = true; pomodoro_focus = 25; pomodoro_break = 5; counter_size = 18
+alive: True
