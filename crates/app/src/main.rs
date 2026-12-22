@@ -91,6 +91,8 @@ struct App {
     settings_win: Option<SettingsWindow>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
+    /// Where the board's tiles lie in it: x, y, width, height.
+    board_tiles: [(f32, f32, f32, f32); 8],
     status: String,
     hotkey_status: String,
     fix_tx: layout_fix::FixSender,
@@ -310,6 +312,7 @@ fn main() {
         flyout_hidden_at: Instant::now() - Duration::from_secs(1),
         settings_win: None,
         glass: None,
+        board_tiles: Default::default(),
         status: String::new(),
         hotkey_status: String::new(),
         fix_tx: layout_fix::spawn(|o| {

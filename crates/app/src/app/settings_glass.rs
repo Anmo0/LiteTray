@@ -36,8 +36,6 @@ struct Ask {
 pub(crate) struct SettingsGlass {
     tx: Sender<Ask>,
     hwnd: isize,
-    /// The board's tiles: x, y, width, height.
-    tiles: [(f32, f32, f32, f32); 8],
     _watch: slint::Timer,
 }
 
@@ -51,8 +49,7 @@ impl App {
         std::thread::spawn(move || work(rx));
         let watch = slint::Timer::default();
         watch.start(slint::TimerMode::Repeated, Duration::from_secs(2), || with_app(|a| a.watch_glass()));
-        let tiles = self.glass.take().map(|g| g.tiles).unwrap_or_default();
-        self.glass = Some(SettingsGlass { tx, hwnd, tiles, _watch: watch });
+        self.glass = Some(SettingsGlass { tx, hwnd, _watch: watch });
         self.ask_glass(true, false);
     }
 
@@ -76,7 +73,7 @@ impl App {
         let s = scale;
         let panes = match (w.get_style(), w.get_page() < 0) {
             (0, _) => vec![(6.0 * s, 6.0 * s, 250.0 * s, 0.0, 24.0 * s)],
-            (1, true) => g.tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 18.0 * s)).collect(),
+            (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 18.0 * s)).collect(),
             (2, _) => vec![(4.0 * s, 6.0 * s, 88.0 * s, 0.0, 24.0 * s)],
             _ => Vec::new(),
         };
@@ -84,7 +81,8 @@ impl App {
     }
 
     pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
-        if let Some(t) = self.glass.as_mut().and_then(|g| g.tiles.get_mut(n)) {
+        // The board can lay out its tiles before the window has its glass.
+        if let Some(t) = self.board_tiles.get_mut(n) {
             if *t != at {
                 *t = at;
                 self.ask_glass(false, false);
