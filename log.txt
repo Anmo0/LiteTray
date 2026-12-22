@@ -1,0 +1,11 @@
+before the fix: front=True 631 captures, window missing in 18, fewest title pixels 0
+after the fix: front=True 659 captures, window missing in 0, fewest title pixels 480
+cpu=0ms in 12s private=19.2MB ws=56.1MB
+later: private=19.1MB ws=56.1MB
+front=True
+maximized: cpu=0ms in 10s private=31.2MB
+normal again: private=22.4MB ws=70.9MB
+front again=False
+settings glass: looked, lens true
+settings glass: looked, lens true
+settings glass: looked, lens true
