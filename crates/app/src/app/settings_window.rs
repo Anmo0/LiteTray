@@ -74,9 +74,9 @@ impl App {
             .iter()
             .map(|s| {
                 let status = match &s.level {
-                    batteries::Level::Battery(r) if r.charging => format!("{}%, charging", r.percent),
-                    batteries::Level::Battery(r) => format!("{}%, on battery", r.percent),
-                    _ => "Connected".to_string(),
+                    batteries::Level::Battery(r) if r.charging => "Charging",
+                    batteries::Level::Battery(_) => "On battery",
+                    _ => "Connected",
                 };
                 BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key), gauge: self.board_battery(s), status: status.into() }
             })

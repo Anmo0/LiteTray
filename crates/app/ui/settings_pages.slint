@@ -191,7 +191,7 @@ export component GeneralPage inherits Columns {
                     title: "Look";
                     description: "All three have the same settings.";
                     names: ["Live sidebar", "Home board", "Pictures"];
-                    shape: 0.7;
+                    shape: 0.66;
                     pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
                     current: Prefs.style;
                     picked(i) => { Prefs.settings-style-changed(i); }
