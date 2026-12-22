@@ -1,0 +1,67 @@
+﻿1920x1080: 0
+screen 1920 x 1080
+[ends=1104] Ready Nothing focus 25 break 5
+opened False, front WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+panel 0,0,0,0 strip 8,1032,214,1080
+after Esc open: False
+open again: False
+after a click outside open: False
+  panel click 170,164 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+  panel click 268,67 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+  panel click 34,288 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+pomodoro = true
+  panel click 170,164 in 0,0,0,0
+  panel click 170,387 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+  panel click 34,332 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+[close=1] Ready Nothing focus 25 break 5
+[ends=2] Ready Nothing focus 25 break 5
+front before: WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+NO NOTICE for n1-focus-over
+[notice=1] Ready Nothing focus 25 break 5
+NO NOTICE for n3-back-after-it
+NO NOTICE for n4-hover
+[x=1] Ready Nothing focus 25 break 5
+notice gone: True
+[ends=1] Ready Nothing focus 25 break 5
+[x=1] Ready Nothing focus 25 break 5
+[ends=1] Ready Nothing focus 25 break 5
+NO NOTICE for n5-break-over
+[x=1] Ready Nothing focus 25 break 5
+  panel click 60,219 in 0,0,0,0
+[x=1] Ready Nothing focus 25 break 5
+[do=click slept=-36000] Running { phase: Focus, ends_ms: 1797932544369 } Nothing focus 25 break 5
+notice n6-slept: 660,808,1259,976 front=WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / 
+[x=1] Ready Finished focus 25 break 5
+[do=stop style=1 do=click ends=1] Running { phase: Focus, ends_ms: 1797968553863 } Nothing focus 25 break 5
+notice look-code-1: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=2 do=click ends=1] Running { phase: Focus, ends_ms: 1797968556343 } Nothing focus 25 break 5
+notice look-code-2: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=3 do=click ends=1] Running { phase: Focus, ends_ms: 1797968558833 } Nothing focus 25 break 5
+notice look-code-3: 814,601,1106,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=4 do=click ends=1] Running { phase: Focus, ends_ms: 1797968561334 } Nothing focus 25 break 5
+notice look-code-4: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=1 do=click ends=1] Running { phase: Focus, ends_ms: 1797968566318 } Nothing focus 25 break 5
+notice look-wall-1: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=2 do=click ends=1] Running { phase: Focus, ends_ms: 1797968568800 } Nothing focus 25 break 5
+notice look-wall-2: 618,792,1302,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=3 do=click ends=1] Running { phase: Focus, ends_ms: 1797968571292 } Nothing focus 25 break 5
+notice look-wall-3: 814,601,1106,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=4 do=click ends=1] Running { phase: Focus, ends_ms: 1797968573771 } Nothing focus 25 break 5
+notice look-wall-4: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop style=0 lang=en do=click ends=1] Running { phase: Focus, ends_ms: 1797968576245 } Nothing focus 25 break 5
+notice n7-english: 558,808,1361,976 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+[do=stop lang=ar] Ready Finished focus 25 break 5
+[do=click ends=2] Running { phase: Focus, ends_ms: 1797968585643 } Nothing focus 25 break 5
+notice n8b: 619,808,1301,976 front=WindowsForms10.Window.8.app.0.6868a_r13_ad1 / 
+[do=stop] Ready Finished focus 25 break 5
+auto-hide panel 0,0,0,0
+[do=click ends=700] Running { phase: Focus, ends_ms: 1797969300554 } Nothing focus 25 break 5
+dpi 0
+[ends=1] Running { phase: Focus, ends_ms: 1797968609182 } Nothing focus 25 break 5
+notice n9-150: 443,672,1476,924 front=WindowsForms10.Window.8.app.0.22f0777_r13_ad1 / 
+scenes took 104.1897487 s

@@ -1,0 +1,59 @@
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+sonar None
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_audio
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970044368 } Nothing
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+pomodoro ended: FocusAndBreak
+layout fix hotkeys released (full-screen app)
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970052863 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970055343 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970057833 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970060334 } Nothing
+pomodoro ended: Focus
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970065317 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970067800 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970070291 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970072771 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970075245 } Nothing
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970083640 } Nothing
+pomodoro ended: Focus
+layout fix hotkeys released (full-screen app)
+pomodoro Stop -> Ready Finished
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797970100553 } Nothing
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+pomodoro ended: Focus
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
