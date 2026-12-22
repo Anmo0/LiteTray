@@ -3,15 +3,27 @@
 use crate::*;
 
 impl App {
-    /// Only the slider rows (master, apps, monitors): cheap enough to run on every drag step.
+    /// The master volume as shown, 0 to 1: Sonar's own when Sonar is the default output.
+    pub(crate) fn master(&self) -> f32 {
+        if self.master_is_sonar() { self.sonar.as_ref().and_then(|s| s.master).unwrap_or(self.snap.master) } else { self.snap.master }
+    }
+
+    pub(crate) fn app_rows(&self) -> Vec<AppRow> {
+        self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name) }).collect()
+    }
+
+    pub(crate) fn monitor_rows(&self) -> Vec<MonitorRow> {
+        self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect()
+    }
+
+    /// Only the slider rows (master, apps, monitors), here and in Settings: cheap enough to run
+    /// on every drag step.
     pub(crate) fn update_sliders(&self) {
         let f = &self.flyout;
-        let master = if self.master_is_sonar() { self.sonar.as_ref().and_then(|s| s.master).unwrap_or(self.snap.master) } else { self.snap.master };
-        f.set_master(master);
-        let apps: Vec<AppRow> = self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name) }).collect();
-        sync(f.get_apps(), apps, |m| f.set_apps(m));
-        let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
-        sync(f.get_monitors(), mons, |m| f.set_monitors(m));
+        f.set_master(self.master());
+        sync(f.get_apps(), self.app_rows(), |m| f.set_apps(m));
+        sync(f.get_monitors(), self.monitor_rows(), |m| f.set_monitors(m));
+        self.update_levels();
     }
 
     pub(crate) fn update_flyout(&self) {
@@ -32,8 +44,6 @@ impl App {
         let short = if self.master_is_sonar() { "Sonar master".to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
         self.update_sliders();
-        let mons: Vec<MonitorRow> = self.monitors.iter().map(|m| MonitorRow { name: m.name.as_str().into(), level: m.level }).collect();
-        sync(f.get_monitors(), mons, |m| f.set_monitors(m));
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
         f.set_apollo_shown(self.settings.apollo);

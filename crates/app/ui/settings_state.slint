@@ -1,0 +1,195 @@
+// What the Settings window shows and what it can ask for: one place for LiteTray to fill, read by
+// the board, the sidebar and every page.
+
+export struct SetupEdit { name: string, default-index: int, comms-index: int, release: bool }
+export struct CalibrationEdit { name: string, min: int, max: int }
+export struct IntegrationRow { name: string, detail: string, found: bool, enabled: bool }
+// One device on the board and the Batteries page. level: 0..100, or -1 with no reading.
+export struct BoardBattery { device: string, name: string, level: int, charging: bool, low: bool }
+export struct BatteryPick { name: string, in-tray: bool, gauge: BoardBattery, status: string }
+export struct BoardSetup { name: string, output: string, active: bool }
+export struct AppRow { pid: int, name: string, volume: float, icon: image }
+export struct MonitorRow { name: string, level: int }
+// One time of the day's prayers, sunrise included (`minor`).
+export struct PrayerTime { name: string, time: string, next: bool, past: bool, minor: bool }
+export struct Shortcut { name: string, keys: [string] }
+// What a page has to say right now, for the sidebar. tone: 0 plain, 1 good (charging, a break),
+// 2 needs a look (low), 3 focus. level: 0 to 1, or below 0 when there's nothing to measure.
+export struct LiveInfo { text: string, tone: int, level: float }
+
+export global Prefs {
+    // ---- How the window looks ----
+    // 0 live sidebar, 1 home board, 2 pictures (General > This window).
+    in-out property <int> style;
+    // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard, 7 Integrations;
+    // -1 the home board (board look only).
+    in-out property <int> page: 1;
+    // The glass: the screen behind the window seen through it, painted by LiteTray (glass.rs) at
+    // the window's own size, for dark or light text.
+    in property <image> glass;
+    in property <bool> glass-dark;
+    // Drawn this much larger than the monitor asks for (a very large window).
+    in property <float> zoom: 1;
+    callback settings-style-changed(int);
+
+    // ---- Now ----
+    in property <[LiveInfo]> live;
+    in property <string> version;
+
+    // ---- Sound ----
+    in property <string> output-now;
+    in property <string> output-detail;
+    in property <float> volume;
+    in property <[AppRow]> apps;
+    in property <[BoardSetup]> board-setups;
+    callback volume-moved(float);
+    callback app-moved(int, float);
+    callback setup-picked(int);
+    in property <[string]> devices;
+    in-out property <[SetupEdit]> setups;
+    in-out property <string> hotkey;
+    in property <string> hotkey-status;
+    in-out property <bool> mic-mute;
+    in-out property <string> mic-hotkey;
+    in property <string> mic-status;
+    callback mic-mute-toggled(bool);
+    callback apply-mic-hotkey(string);
+    in-out property <bool> headset-switch;
+    in property <[string]> headset-devices;
+    in-out property <int> headset-device;
+    in property <[string]> setup-names;
+    in-out property <int> headset-on-setup;
+    in-out property <int> headset-off-setup;
+    in property <string> headset-status;
+    // SteelSeries Sonar is on: the headset switch moves Sonar's output, with no setups to pick.
+    in property <bool> sonar-on;
+    // Calls output and Pin Release for each setup: shown when chosen, or always when a setup
+    // already uses them (so nothing set is hidden).
+    in property <bool> sound-more-needed;
+    in-out property <bool> sound-more-chosen;
+    out property <bool> sound-more: self.sound-more-chosen || self.sound-more-needed;
+    callback headset-switch-changed(bool, int, int, int);
+    // Keep Sonar's devices as saved (shown while the Sonar integration is on).
+    in property <bool> sonar-keep-available;
+    in-out property <bool> sonar-keep;
+    in property <string> sonar-keep-status;
+    callback sonar-keep-toggled(bool);
+    callback sonar-keep-save();
+    callback add-from-current();
+    callback setup-changed(int, SetupEdit);
+    callback move-setup(int, int);
+    callback delete-setup(int);
+    callback apply-hotkey(string);
+
+    // ---- Display ----
+    // The first monitor that answers, -1 with none.
+    in property <int> brightness: -1;
+    in property <string> brightness-detail;
+    in property <[MonitorRow]> monitors;
+    in-out property <bool> monitors-linked;
+    in-out property <bool> keep-awake;
+    callback monitor-moved(int, int);
+    callback monitors-link-toggled(bool);
+    callback keep-awake-toggled(bool);
+    in-out property <[CalibrationEdit]> calibrations;
+    callback calibration-changed(int, int, int);
+
+    // ---- Batteries ----
+    // Those with a reading first; `board-read` says how many have one.
+    in property <[BoardBattery]> board-batteries;
+    in property <int> board-read;
+    in-out property <[BatteryPick]> batteries;
+    // Low-battery notice level, percent.
+    in-out property <int> low-battery: 10;
+    // Battery card look: 0 = Classic, 1 = Bars, 2 = Rings, 3 = Cells, 4 = Segments.
+    in-out property <int> battery-style;
+    in property <string> ai-prompt-status;
+    callback battery-toggled(int, bool);
+    callback low-battery-changed(int);
+    callback battery-style-changed(int);
+    callback save-device-list();
+    callback copy-ai-prompt();
+
+    // ---- Prayer times ----
+    in-out property <bool> prayer;
+    in property <string> prayer-next;
+    in property <string> prayer-left;
+    in property <string> prayer-place;
+    in property <[PrayerTime]> prayer-times;
+    // How far the day has come along the line of the five prayers, 0 to 1.
+    in property <float> prayer-now;
+    in property <[string]> prayer-cities;
+    in-out property <int> prayer-city;
+    callback prayer-toggled(bool);
+    callback prayer-city-changed(int);
+    // City search: results to pick from and a status line.
+    in-out property <string> city-query;
+    in property <[string]> city-results;
+    in property <string> city-search-status;
+    callback city-search(string);
+    callback city-pick(int);
+    // 0 = Arabic, 1 = English.
+    in-out property <int> prayer-lang;
+    callback prayer-lang-changed(int);
+    // Prayer card look: 0 = Classic, 1 = Timeline, 2 = Mihrab.
+    in-out property <int> prayer-style;
+    callback prayer-style-changed(int);
+
+    // ---- Pomodoro ----
+    in-out property <bool> pomodoro;
+    in property <string> pomodoro-time;
+    in property <string> pomodoro-detail;
+    in property <int> pomodoro-tone;
+    // 0 ready, 1 running, 2 paused.
+    in property <int> pomodoro-state;
+    in property <float> pomodoro-progress;
+    in-out property <int> pomodoro-focus: 25;
+    in-out property <int> pomodoro-break: 5;
+    callback pomodoro-toggled(bool);
+    callback pomodoro-click();
+    callback pomodoro-stop();
+    callback pomodoro-minutes-changed(int, int);
+
+    // ---- Keyboard ----
+    in-out property <bool> layout-fix;
+    in property <[Shortcut]> shortcuts;
+    // Why a shortcut isn't working; empty when all are.
+    in property <string> fix-status;
+    callback layout-fix-toggled(bool);
+
+    // ---- Integrations ----
+    in property <[IntegrationRow]> integrations;
+    // How many of them are on this PC.
+    in property <int> found;
+    in property <string> connected-title;
+    in property <string> connected;
+    in property <string> not-found;
+    callback integration-toggled(int, bool);
+
+    // ---- General ----
+    in-out property <bool> start-with-windows;
+    callback start-with-windows-toggled(bool);
+    callback open-tray-settings();
+    // Text size of the taskbar countdowns: 0 = Normal, 1 = Large, 2 = Larger.
+    in-out property <int> counter-size: 1;
+    callback counter-size-changed(int);
+    // On-screen messages: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
+    in-out property <int> notice-style;
+    in-out property <bool> notice-all;
+    in property <[string]> monitor-names;
+    in-out property <int> notice-monitor;
+    callback notice-style-changed(int);
+    callback notice-all-toggled(bool);
+    callback notice-monitor-changed(int);
+    in-out property <bool> check-updates;
+    in-out property <bool> beta-updates;
+    in property <string> update-status;
+    // The version of an available update, or empty.
+    in property <string> update-version;
+    callback check-updates-toggled(bool);
+    callback beta-updates-toggled(bool);
+    callback check-now();
+    callback install-update();
+    in property <string> usage-status;
+    callback measure-usage();
+}

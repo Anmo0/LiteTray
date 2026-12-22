@@ -1,0 +1,119 @@
+// The ways around the Settings window: the sidebar that says what every tool is doing, and the
+// narrow rail of the pictures look. Both list the tools in the same order, daily ones first, in
+// groups that belong together, with General set apart at the bottom.
+import { Palette } from "std-widgets.slint";
+import { Prefs } from "settings_state.slint";
+import { Tone, Glyph, Press, Level } from "settings_parts.slint";
+
+export struct PageInfo { icon: string, text: string, short: string }
+
+export global Pages {
+    // By page number (Prefs.page).
+    out property <[PageInfo]> all: [
+        { icon: "\u{E713}", text: "General", short: "General" },
+        { icon: "\u{E767}", text: "Sound", short: "Sound" },
+        { icon: "\u{E706}", text: "Display", short: "Display" },
+        { icon: "\u{E83F}", text: "Batteries", short: "Batteries" },
+        { icon: "\u{E787}", text: "Prayer times", short: "Prayer" },
+        { icon: "\u{E916}", text: "Pomodoro", short: "Pomodoro" },
+        { icon: "\u{E765}", text: "Keyboard", short: "Keyboard" },
+        { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
+    ];
+    // The order they are listed in; -1 is the space between two groups. General comes last.
+    out property <[int]> order: [1, 2, 3, -1, 4, 5, -1, 6, 7];
+}
+
+component Item inherits Press {
+    in property <int> n;
+    in property <bool> bars;
+    property <bool> on: Prefs.page == root.n;
+    label: Pages.all[root.n].text;
+    ring: 10px;
+    clicked => { Prefs.page = root.n; }
+    Rectangle {
+        border-radius: 10px;
+        background: root.on ? Tone.chosen : (parent.has-hover ? Tone.hover : transparent);
+        if root.on: Rectangle { x: 0; width: 3px; height: 20px; border-radius: 1.5px; background: Tone.accent; }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            spacing: 14px;
+            Glyph { text: Pages.all[root.n].icon; font-size: 18px; width: 20px; color: root.on ? Tone.ink : Tone.dim; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 1px;
+                Text { text: Pages.all[root.n].text; font-size: 14px; font-weight: root.on ? 600 : 400; overflow: elide; }
+                if Prefs.live[root.n].text != "": Text { text: Prefs.live[root.n].text; font-size: 12px; color: Prefs.live[root.n].tone == 3 ? Tone.dim : Tone.of(Prefs.live[root.n].tone); overflow: elide; }
+                if root.bars && root.n != 3 && Prefs.live[root.n].level >= 0: VerticalLayout {
+                    padding-top: 7px;
+                    Level { value: Prefs.live[root.n].level; fill: Prefs.live[root.n].tone == 0 ? Tone.dim : Tone.of(Prefs.live[root.n].tone); }
+                }
+                // Each device its own bar.
+                if root.bars && root.n == 3 && Prefs.board-read > 0: HorizontalLayout {
+                    padding-top: 7px;
+                    spacing: 6px;
+                    for i in min(3, Prefs.board-read): Level { horizontal-stretch: 1; value: Prefs.board-batteries[i].level / 100; fill: Prefs.board-batteries[i].charging ? Tone.green : (Prefs.board-batteries[i].low ? Tone.red : Tone.dim); }
+                }
+            }
+        }
+    }
+}
+
+export component LiveNav inherits Rectangle {
+    // The glass pane LiteTray paints for it: 8 px in from the window's edges (settings_glass.rs).
+    width: 272px;
+    // A tall window has room for the levels too.
+    property <bool> bars: root.height > 660px;
+    property <length> item: root.bars ? clamp((root.height - 140px) / 8, 64px, 78px) : clamp((root.height - 60px) / 8, 46px, 54px);
+    VerticalLayout {
+        x: 8px; y: 8px;
+        width: root.width - 16px;
+        height: root.height - 16px;
+        padding: 8px;
+        spacing: 2px;
+        for n in Pages.order: Rectangle {
+            height: n < 0 ? 10px : root.item;
+            if n >= 0: Item { n: n; bars: root.bars; width: 100%; height: 100%; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Item { n: 0; height: root.item; }
+    }
+}
+
+component RailItem inherits Press {
+    in property <int> n;
+    property <bool> on: Prefs.page == root.n;
+    label: Pages.all[root.n].text;
+    ring: 10px;
+    clicked => { Prefs.page = root.n; }
+    Rectangle {
+        border-radius: 10px;
+        background: root.on ? Tone.chosen : (parent.has-hover ? Tone.hover : transparent);
+        if root.on: Rectangle { x: 0; width: 3px; height: 20px; border-radius: 1.5px; background: Tone.accent; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            Glyph { text: Pages.all[root.n].icon; font-size: 19px; color: root.on ? Tone.ink : Tone.dim; }
+            Text { text: Pages.all[root.n].short; font-size: 11px; horizontal-alignment: center; font-weight: root.on ? 600 : 400; color: root.on ? Tone.ink : Tone.dim; }
+        }
+    }
+}
+
+export component Rail inherits Rectangle {
+    width: 100px;
+    property <length> item: clamp((root.height - 60px) / 8, 48px, 66px);
+    VerticalLayout {
+        x: 8px; y: 8px;
+        width: root.width - 16px;
+        height: root.height - 16px;
+        padding: 6px;
+        spacing: 2px;
+        for n in Pages.order: Rectangle {
+            height: n < 0 ? 8px : root.item;
+            if n >= 0: RailItem { n: n; width: 100%; height: 100%; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        RailItem { n: 0; height: root.item; }
+    }
+}

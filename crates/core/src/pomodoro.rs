@@ -98,6 +98,17 @@ impl Pomodoro {
         ms.div_ceil(1000) as u32
     }
 
+    /// How much of the current phase has gone, 0 to 1 (0 while Ready).
+    pub fn progress(&self, now_ms: u64, focus_min: u32, break_min: u32) -> f32 {
+        let (phase, left) = match self.state {
+            State::Ready => return 0.0,
+            State::Running { phase, ends_ms } => (phase, ends_ms.saturating_sub(now_ms)),
+            State::Paused { phase, left_ms } => (phase, left_ms),
+        };
+        let all = mins_ms(if phase == Phase::Focus { focus_min } else { break_min });
+        (1.0 - left as f32 / all as f32).clamp(0.0, 1.0)
+    }
+
     /// Milliseconds until the readout (whole minutes, rounded up) changes or the phase ends;
     /// None while nothing counts down.
     pub fn next_wake_ms(&self, now_ms: u64) -> Option<u64> {
@@ -125,6 +136,23 @@ mod tests {
     use super::*;
 
     const M: u64 = 60_000;
+
+    #[test]
+    fn progress_follows_the_phase_and_holds_while_paused() {
+        let mut p = Pomodoro::default();
+        assert_eq!(p.progress(0, 20, 5), 0.0);
+        p.click(0, 20);
+        assert_eq!(p.progress(5 * 60_000, 20, 5), 0.25);
+        p.click(10 * 60_000, 20);
+        assert_eq!(p.progress(99 * 60_000, 20, 5), 0.5);
+        p.click(99 * 60_000, 20);
+        p.tick(109 * 60_000, 5);
+        assert!((p.progress(110 * 60_000, 20, 5) - 0.2).abs() < 0.001);
+        // A focus made shorter while it runs doesn't go below nothing.
+        let mut p = Pomodoro::default();
+        p.click(0, 30);
+        assert_eq!(p.progress(0, 10, 5), 0.0);
+    }
 
     #[test]
     fn click_starts_pauses_and_resumes() {

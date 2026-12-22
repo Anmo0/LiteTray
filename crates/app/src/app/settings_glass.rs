@@ -61,11 +61,30 @@ impl App {
         if !self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
             self.glass = None;
             if let Some(w) = &self.settings_win {
-                w.set_glass(Default::default());
+                w.global::<Prefs>().set_glass(Default::default());
             }
         } else if unsafe { GetForegroundWindow() }.0 as isize == g.hwnd {
             self.ask_glass(false, false);
         }
+    }
+
+    /// A very large window is read from further back: everything in it is drawn a step larger, on
+    /// top of the monitor's own scaling. The board and the pages lay themselves out for the rest.
+    fn fit_settings(&mut self) {
+        use slint::winit_030::WinitWindowAccessor;
+        let Some(w) = &self.settings_win else { return };
+        let win = w.window();
+        let Some(base) = win.with_winit_window(|x| x.scale_factor() as f32) else { return };
+        let size = win.size();
+        let zoom = zoom_for(size.width as f32 / base, size.height as f32 / base);
+        if (win.scale_factor() - base * zoom).abs() < 0.001 {
+            return;
+        }
+        // The smallest size stays the same on the screen, so restoring the window doesn't grow it.
+        w.global::<Prefs>().set_zoom(zoom);
+        win.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: base * zoom });
+        win.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(base * zoom) });
+        self.ask_glass(false, true);
     }
 
     /// Has the glass painted for the window as it is now.
@@ -73,10 +92,12 @@ impl App {
         let (Some(g), Some(w)) = (&self.glass, &self.settings_win) else { return };
         let scale = w.window().scale_factor();
         let s = scale;
-        let panes = match (w.get_style(), w.get_page() < 0) {
-            (0, _) => vec![(6.0 * s, 6.0 * s, 250.0 * s, 0.0, 24.0 * s)],
-            (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 18.0 * s)).collect(),
-            (2, _) => vec![(4.0 * s, 6.0 * s, 88.0 * s, 0.0, 24.0 * s)],
+        let p = w.global::<Prefs>();
+        // The same places as in settings_nav.slint and settings_board.slint.
+        let panes = match (p.get_style(), p.get_page() < 0) {
+            (0, _) => vec![(8.0 * s, 8.0 * s, 256.0 * s, 0.0, 20.0 * s)],
+            (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
+            (2, _) => vec![(8.0 * s, 8.0 * s, 84.0 * s, 0.0, 20.0 * s)],
             _ => Vec::new(),
         };
         let _ = g.tx.send(Ask { hwnd: g.hwnd, look, moved, dark: w.get_dark(), scale, panes });
@@ -90,6 +111,17 @@ impl App {
                 self.ask_glass(false, false);
             }
         }
+    }
+}
+
+/// How much larger a window of this size (in the monitor's own units) draws itself.
+fn zoom_for(w: f32, h: f32) -> f32 {
+    if w >= 2100.0 && h >= 1080.0 {
+        1.3
+    } else if w >= 1600.0 && h >= 900.0 {
+        1.15
+    } else {
+        1.0
     }
 }
 
@@ -107,6 +139,9 @@ pub(crate) fn follow(w: &SettingsWindow) {
             _ => return EventResult::Propagate,
         };
         with_app(move |a| {
+            if moved {
+                post(|a| a.fit_settings());
+            }
             if a.glass.as_ref().is_none_or(|g| g.hwnd != hwnd) {
                 a.start_glass(hwnd);
             } else {
@@ -308,8 +343,9 @@ fn work(rx: Receiver<Ask>) {
             if a.glass.as_ref().is_none_or(|g| g.hwnd != id) {
                 return;
             }
-            win.set_glass(slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
-            win.set_glass_dark(ask.dark);
+            let p = win.global::<Prefs>();
+            p.set_glass(slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+            p.set_glass_dark(ask.dark);
             win.global::<Panes>().set_painted(true);
             if first {
                 slint::Timer::single_shot(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));

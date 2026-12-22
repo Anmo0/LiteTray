@@ -110,40 +110,45 @@ fn main() {
     card.show().unwrap();
 
     let s = SettingsWindow::new().unwrap();
-    s.set_devices(model(vec![
+    let p = s.global::<Prefs>();
+    p.set_output_now("Wireless headset".into());
+    p.set_output_detail("Next setup: Ctrl+Alt+S".into());
+    p.set_volume(80.0);
+    p.set_live(model((0..8).map(|_| LiveInfo { text: "".into(), tone: 0, level: -1.0 }).collect()));
+    p.set_devices(model(vec![
         "SteelSeries Sonar - Gaming".into(),
         "SteelSeries Sonar - Chat".into(),
         "Speakers (VB-Audio Voicemeeter VAIO)".into(),
         "Speakers".into(),
     ]));
-    s.set_setups(model(vec![
+    p.set_setups(model(vec![
         SetupEdit { name: "Sonar".into(), default_index: 0, comms_index: 1, release: false },
         SetupEdit { name: "Voicemeeter".into(), default_index: 2, comms_index: 2, release: true },
     ]));
-    s.set_hotkey("Ctrl+Alt+S".into());
-    s.set_calibrations(model(vec![
+    p.set_hotkey("Ctrl+Alt+S".into());
+    p.set_calibrations(model(vec![
         CalibrationEdit { name: "Main monitor".into(), min: 0, max: 100 },
         CalibrationEdit { name: "Side monitor".into(), min: 10, max: 90 },
     ]));
-    s.set_monitor_names(model(vec!["Main monitor".into(), "Side monitor".into()]));
-    s.set_notice_monitor(0);
-    s.set_start_with_windows(true);
-    s.set_batteries(model(vec![
+    p.set_monitor_names(model(vec!["Main monitor".into(), "Side monitor".into()]));
+    p.set_notice_monitor(0);
+    p.set_start_with_windows(true);
+    p.set_batteries(model(vec![
         pick("Wireless mouse", true),
         pick("Wireless headset", true),
         pick("USB headset", false),
     ]));
-    s.set_layout_fix(true);
+    p.set_layout_fix(true);
     let integ = |name: &str, detail: &str, found: bool, enabled: bool| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled };
-    s.set_integrations(model(vec![
+    p.set_integrations(model(vec![
         integ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", true, true),
         integ("Voicemeeter", "Started in the background when a Sound Setup outputs to it.", true, false),
         integ("OBS Studio", "Switches scene and audio inputs with the Sound Setup ([obs] rules in settings.ini).", false, false),
         integ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", true, true),
         integ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", false, false),
     ]));
-    s.set_check_updates(true);
-    s.set_update_status("You have the latest version.".into());
+    p.set_check_updates(true);
+    p.set_update_status("You have the latest version.".into());
     s.window().set_size(slint::PhysicalSize::new(940, 660));
     s.window().set_position(slint::PhysicalPosition::new(1150, 20));
     s.show().unwrap();

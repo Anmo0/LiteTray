@@ -1,0 +1,705 @@
+// The pages of the Settings window, the same in every look. A page opens with what you'd most
+// often come for (its switch in the title, its controls in a panel) and goes on with the settings
+// in groups. Where there's room the groups stand in two columns.
+import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, Palette } from "std-widgets.slint";
+import { Prefs } from "settings_state.slint";
+import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, Shine, SliderLine, Follow, Keys, Gauge, Ring, DayLine, SetupChips, PomodoroButtons, LayoutSample, Card, Divider, Row, GroupTitle, Note, PickRow, IconButton, Minutes, Level } from "settings_parts.slint";
+import { ShortcutList } from "settings_board.slint";
+
+export global Room {
+    // The width a page has, and whether that makes two columns.
+    in-out property <length> width;
+    out property <length> gap: 24px;
+    out property <bool> two: self.width >= 980px;
+    out property <length> column: self.two ? (self.width - self.gap) / 2 : self.width;
+}
+
+// Two stacks of groups, side by side or one after the other. Give `a` and `b` their heights.
+component Columns inherits Rectangle {
+    in property <length> a;
+    in property <length> b;
+    height: Room.two ? max(root.a, root.b) : root.a + (root.b > 0px ? Room.gap + root.b : 0px);
+}
+
+component Stack inherits VerticalLayout {
+    in property <length> after;
+    in property <bool> second;
+    width: Room.column;
+    x: root.second && Room.two ? Room.column + Room.gap : 0px;
+    y: root.second && !Room.two ? root.after + Room.gap : 0px;
+    spacing: 24px;
+    alignment: start;
+}
+
+component Group inherits VerticalLayout {
+    in property <string> title;
+    spacing: 8px;
+    if root.title != "": GroupTitle { text: root.title; }
+    @children
+}
+
+component Panel inherits Card {
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 14px;
+        @children
+    }
+}
+
+// A look chosen from pictures of it (the pictures look); a list in the others.
+component Look inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <[string]> names;
+    in property <[image]> pictures;
+    in-out property <int> current;
+    // Height of a picture to its width.
+    in property <float> shape: 0.5;
+    callback picked(int);
+    property <int> columns: root.names.length <= 3 ? 3 : (root.width > 760px ? 5 : 3);
+    property <int> rows: ceil(root.names.length / root.columns);
+    property <length> cell: (root.width - 36px - (root.columns - 1) * 10px) / root.columns;
+    min-height: Prefs.style == 2 ? all.preferred-height : line.preferred-height;
+    line := Row {
+        width: 100%;
+        visible: Prefs.style != 2;
+        title: root.title;
+        description: root.description;
+        ComboBox {
+            width: 160px;
+            model: root.names;
+            current-index: root.current;
+            selected => { root.current = self.current-index; root.picked(self.current-index); }
+        }
+    }
+    all := VerticalLayout {
+        width: 100%;
+        visible: Prefs.style == 2;
+        padding: 18px;
+        padding-top: 12px;
+        spacing: 2px;
+        Text { text: root.title; font-size: 14px; }
+        Text { text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+        Rectangle { height: 10px; }
+        VerticalLayout {
+            spacing: 10px;
+            for r in (Prefs.style == 2 ? root.rows : 0): HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                for c in min(root.columns, root.names.length - r * root.columns): Press {
+                    property <int> i: r * root.columns + c;
+                    property <bool> on: self.i == root.current;
+                    label: root.names[self.i];
+                    ring: 10px;
+                    width: root.cell;
+                    height: (root.cell - 12px) * root.shape + 40px;
+                    clicked => { root.current = self.i; root.picked(self.i); }
+                    Rectangle {
+                        border-radius: 10px;
+                        background: on ? Tone.chosen : (parent.has-hover ? Tone.hover : transparent);
+                        border-width: on ? 2px : 0px;
+                        border-color: Tone.accent;
+                        Rectangle {
+                            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 34px;
+                            border-radius: 6px; clip: true;
+                            Image { width: 100%; height: 100%; source: root.pictures[i]; image-fit: contain; image-rendering: smooth; }
+                        }
+                        Text { y: parent.height - 26px; height: 22px; width: 100%; text: root.names[i]; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; font-weight: on ? 600 : 400; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ===== General =====
+export component GeneralPage inherits Columns {
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: "Start and taskbar";
+            Card {
+                Row {
+                    title: "Start with Windows";
+                    description: "LiteTray starts as soon as you sign in.";
+                    Toggle { label: "Start with Windows"; checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
+                }
+                Divider { }
+                Row {
+                    title: "Icons next to the clock";
+                    description: "Windows decides which ones stay in view.";
+                    Button { text: "Choose in Windows"; clicked => { Prefs.open-tray-settings(); } }
+                }
+                Divider { }
+                Row {
+                    title: "Countdown size";
+                    description: "The prayer and Pomodoro times on the taskbar.";
+                    ComboBox { width: 130px; model: ["Normal", "Large", "Larger"]; current-index <=> Prefs.counter-size; selected => { Prefs.counter-size-changed(self.current-index); } }
+                }
+            }
+        }
+        Group {
+            title: "Messages on the screen";
+            Card {
+                Look {
+                    title: "Style";
+                    description: "Volume, microphone and brightness. Pick one to see it.";
+                    names: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
+                    pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
+                    current <=> Prefs.notice-style;
+                    picked(i) => { Prefs.notice-style-changed(i); }
+                }
+                Divider { }
+                Row {
+                    title: "Use it for every message";
+                    description: "Battery, Pomodoro and updates too, instead of Windows notifications.";
+                    Toggle { label: "Use it for every message"; checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
+                }
+                Divider { }
+                Row {
+                    title: "Show them on";
+                    ComboBox { width: 200px; model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
+                }
+            }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        Group {
+            title: "This window";
+            Card {
+                Look {
+                    title: "Look";
+                    description: "All three have the same settings.";
+                    names: ["Live sidebar", "Home board", "Pictures"];
+                    shape: 0.7;
+                    pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
+                    current: Prefs.style;
+                    picked(i) => { Prefs.settings-style-changed(i); }
+                }
+            }
+        }
+        Group {
+            title: "Updates";
+            Card {
+                Row {
+                    title: Prefs.update-version != "" ? "Version " + Prefs.update-version + " is ready" : Prefs.version;
+                    description: Prefs.update-status;
+                    if Prefs.update-version == "": Button { text: "Check now"; clicked => { Prefs.check-now(); } }
+                    if Prefs.update-version != "": Button { text: "Update now"; primary: true; clicked => { Prefs.install-update(); } }
+                }
+                Divider { }
+                Row {
+                    title: "Check automatically";
+                    description: "Looks at GitHub for a new version every 3 days.";
+                    Toggle { label: "Check automatically"; checked <=> Prefs.check-updates; toggled => { Prefs.check-updates-toggled(self.checked); } }
+                }
+                Divider { }
+                Row {
+                    title: "Get test versions first";
+                    description: "Releases marked as pre-release on GitHub, before everyone else.";
+                    Toggle { label: "Get test versions first"; checked <=> Prefs.beta-updates; toggled => { Prefs.beta-updates-toggled(self.checked); } }
+                }
+            }
+        }
+        Group {
+            title: "How light is it?";
+            Card {
+                Row {
+                    title: "Measure what LiteTray uses";
+                    description: Prefs.usage-status != "" ? Prefs.usage-status : "Records its CPU, memory and handles for 10 minutes in usage.txt. Nothing is sent anywhere.";
+                    Button { text: "Measure"; clicked => { Prefs.measure-usage(); } }
+                }
+            }
+        }
+    }
+}
+
+// ===== Sound =====
+// Where it plays and how loud first; then the setups with everything about them (their hotkey and
+// details used to stand apart), then the headset and the microphone.
+export component SoundPage inherits VerticalLayout {
+    spacing: 24px;
+    Panel {
+        HorizontalLayout {
+            spacing: Room.gap + 36px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                Value { text: Prefs.output-now; }
+                Small { text: Prefs.output-detail; height: 17px; }
+                Rectangle { height: 12px; }
+                SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } }
+                Rectangle { height: 10px; }
+                if Prefs.board-setups.length > 0: SetupChips { }
+                Rectangle { vertical-stretch: 1; }
+            }
+            // With room for it, the volume of each app too.
+            if Room.two && Prefs.apps.length > 0: VerticalLayout {
+                width: Room.column - 18px;
+                alignment: center;
+                for a[i] in Prefs.apps: VerticalLayout {
+                    if i < 6: SliderLine { picture: a.icon; name: a.name; name-width: 130px; value: a.volume * 100; moved(v) => { Prefs.app-moved(a.pid, v / 100); } }
+                }
+            }
+        }
+    }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: "Setups";
+                Card {
+                    for s[i] in Prefs.setups: VerticalLayout {
+                    if i > 0: Divider { }
+                    HorizontalLayout {
+                        padding: 13px;
+                        padding-left: 18px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        LineEdit {
+                            horizontal-stretch: 2; min-width: 90px; preferred-width: 120px;
+                            text: s.name;
+                            edited(t) => { Prefs.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
+                        }
+                        ComboBox {
+                            horizontal-stretch: 3; min-width: 120px; preferred-width: 180px;
+                            model: Prefs.devices;
+                            current-index: s.default-index;
+                            // With the details off the calls output isn't shown, so it follows the output.
+                            selected => { Prefs.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: Prefs.sound-more ? s.comms-index : self.current-index, release: s.release }); }
+                        }
+                        HorizontalLayout {
+                            IconButton { label: "Move up"; icon: "\u{E70E}"; enabled: i > 0; clicked => { Prefs.move-setup(i, i - 1); } }
+                            IconButton { label: "Move down"; icon: "\u{E70D}"; enabled: i < Prefs.setups.length - 1; clicked => { Prefs.move-setup(i, i + 1); } }
+                            IconButton { label: "Delete"; icon: "\u{E74D}"; clicked => { Prefs.delete-setup(i); } }
+                        }
+                    }
+                    if Prefs.sound-more: Divider { }
+                    if Prefs.sound-more: Row {
+                        title: "Calls output";
+                        description: "Discord, Teams and calls. Usually the same.";
+                        ComboBox {
+                            width: 200px;
+                            model: Prefs.devices;
+                            current-index: s.comms-index;
+                            selected => { Prefs.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: self.current-index, release: s.release }); }
+                        }
+                    }
+                    if Prefs.sound-more: Divider { }
+                    if Prefs.sound-more: Row {
+                        title: "Pin Release";
+                        description: "Release apps pinned to one output, so every app follows this setup.";
+                        Toggle { label: "Pin Release"; checked: s.release; toggled => { Prefs.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); } }
+                    }
+                }
+                    if Prefs.setups.length > 0: Divider { }
+                    Row {
+                        title: Prefs.setups.length == 0 ? "No setups yet" : "Add another";
+                        description: Prefs.setups.length == 0 ? "A setup is where the sound goes. Pick your output in Windows, then add it." : "A setup is where the sound goes. This adds what Windows plays to now.";
+                        Button { text: "Add"; primary: Prefs.setups.length == 0; clicked => { Prefs.add-from-current(); } }
+                    }
+                }
+                Card {
+                    Row {
+                        title: "Hotkey for the next setup";
+                        description: Prefs.hotkey-status != "" ? Prefs.hotkey-status : "For example Ctrl+Alt+S or F13.";
+                        hk := LineEdit { width: 120px; text: Prefs.hotkey; accepted => { Prefs.apply-hotkey(self.text); } }
+                        Button { text: "Apply"; clicked => { Prefs.apply-hotkey(hk.text); } }
+                    }
+                    Divider { }
+                    Row {
+                        title: "More options for each setup";
+                        description: Prefs.sound-more-needed ? "On because a setup uses them." : "A separate calls output, and Pin Release.";
+                        Toggle { label: "More options for each setup"; enabled: !Prefs.sound-more-needed; checked: Prefs.sound-more; toggled => { Prefs.sound-more-chosen = self.checked; } }
+                    }
+                }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            Group {
+                title: "Headset";
+                Card {
+                    Row {
+                        title: "Follow the headset";
+                        description: Prefs.headset-status != "" ? Prefs.headset-status : "Turn it on and the sound moves to it; turn it off and it moves back.";
+                        Toggle { label: "Follow the headset"; checked <=> Prefs.headset-switch; toggled => { Prefs.headset-switch-changed(self.checked, Prefs.headset-device, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
+                    }
+                    if Prefs.headset-switch: Divider { }
+                    if Prefs.headset-switch: Row {
+                        title: "Which one";
+                        description: "From the devices with a battery.";
+                        ComboBox { width: 200px; model: Prefs.headset-devices; current-index: Prefs.headset-device; selected => { Prefs.headset-switch-changed(true, self.current-index, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
+                    }
+                    // With Sonar, Sonar's output follows the headset by itself: no setups to pick.
+                    if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
+                    if Prefs.headset-switch && !Prefs.sonar-on: Row {
+                        title: "Setup when it's on";
+                        ComboBox { width: 200px; model: Prefs.setup-names; current-index: Prefs.headset-on-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, self.current-index, Prefs.headset-off-setup); } }
+                    }
+                    if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
+                    if Prefs.headset-switch && !Prefs.sonar-on: Row {
+                        title: "Setup when it's off";
+                        ComboBox { width: 200px; model: Prefs.setup-names; current-index: Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
+                    }
+                }
+            }
+            Group {
+                title: "Microphone";
+                Card {
+                    Row {
+                        title: "Mute it with a hotkey";
+                        description: Prefs.mic-status != "" ? Prefs.mic-status : "Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.";
+                        Toggle { label: "Mute it with a hotkey"; checked <=> Prefs.mic-mute; toggled => { Prefs.mic-mute-toggled(self.checked); } }
+                    }
+                    if Prefs.mic-mute: Divider { }
+                    if Prefs.mic-mute: Row {
+                        title: "Hotkey";
+                        description: "For the default microphones, the one Discord uses included.";
+                        mk := LineEdit { width: 120px; text: Prefs.mic-hotkey; accepted => { Prefs.apply-mic-hotkey(self.text); } }
+                        Button { text: "Apply"; clicked => { Prefs.apply-mic-hotkey(mk.text); } }
+                    }
+                }
+            }
+            if Prefs.sonar-keep-available: Group {
+                title: "SteelSeries Sonar";
+                Card {
+                    Row {
+                        title: "Keep its devices in your order";
+                        description: Prefs.sonar-keep-status;
+                        Toggle { label: "Keep its devices in your order"; checked <=> Prefs.sonar-keep; toggled => { Prefs.sonar-keep-toggled(self.checked); } }
+                    }
+                    if Prefs.sonar-keep: Divider { }
+                    if Prefs.sonar-keep: Row {
+                        title: "Save the order again";
+                        description: "Arrange the devices in Sonar's Device Manager first, or after adding a headset or mic.";
+                        Button { text: "Save"; clicked => { Prefs.sonar-keep-save(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ===== Display =====
+export component DisplayPage inherits VerticalLayout {
+    spacing: 24px;
+    if Prefs.monitors.length == 0: Card {
+        Row { title: "No monitor answers brightness control"; description: "Monitors need DDC/CI turned on in their own menu."; }
+    }
+    if Prefs.monitors.length > 0: Panel {
+        for m[i] in Prefs.monitors: HorizontalLayout {
+            height: 48px;
+            spacing: 16px;
+            Text { text: m.name; width: 150px; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            Follow { value: max(0, m.level); label: m.name; horizontal-stretch: 1; moved(v) => { Prefs.monitor-moved(i, round(v)); } }
+            Text { text: m.level < 0 ? "No answer" : m.level + "%"; width: 72px; font-size: 20px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+        }
+    }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: "Brightness";
+                Card {
+                    Row {
+                        title: "Brighter or darker";
+                        description: "From anywhere, 10% at a time.";
+                        VerticalLayout { alignment: center; Keys { keys: ["Ctrl", "Alt", "↑ ↓"]; } }
+                    }
+                    if Prefs.monitors.length > 1: Divider { }
+                    if Prefs.monitors.length > 1: Row {
+                        title: "Move all monitors together";
+                        description: "One slider moves them all.";
+                        Toggle { label: "Move all monitors together"; checked <=> Prefs.monitors-linked; toggled => { Prefs.monitors-link-toggled(self.checked); } }
+                    }
+                    Divider { }
+                    Row {
+                        title: "Keep the PC awake";
+                        description: "No sleep and no dark screen until you turn it off or restart.";
+                        Toggle { label: "Keep the PC awake"; checked <=> Prefs.keep-awake; toggled => { Prefs.keep-awake-toggled(self.checked); } }
+                    }
+                }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            if Prefs.calibrations.length > 0: Group {
+                title: "The range you like";
+                Card {
+                    for c[i] in Prefs.calibrations: VerticalLayout {
+                        if i > 0: Divider { }
+                        Row {
+                            title: c.name;
+                            Text { text: "0% is"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+                            SpinBox { width: 92px; minimum: 0; maximum: 100; value: c.min; edited(v) => { Prefs.calibration-changed(i, v, c.max); } }
+                            Text { text: "100% is"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+                            SpinBox { width: 92px; minimum: 0; maximum: 100; value: c.max; edited(v) => { Prefs.calibration-changed(i, c.min, v); } }
+                        }
+                    }
+                }
+                Note { text: "The monitor's own brightness at both ends of LiteTray's slider. Two monitors that differ can look the same this way."; }
+            }
+        }
+    }
+}
+
+// ===== Batteries =====
+export component BatteriesPage inherits Columns {
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: "Your devices";
+            if Prefs.batteries.length == 0: Card {
+                Row { title: "None right now"; description: "Connect a wireless mouse, keyboard or headset (Bluetooth, Logitech, Razer, SteelSeries, HyperX or Corsair)."; }
+            }
+            if Prefs.batteries.length > 0: Card {
+                for b[i] in Prefs.batteries: VerticalLayout {
+                    if i > 0: Divider { }
+                    HorizontalLayout {
+                        height: 68px;
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 16px;
+                        VerticalLayout { alignment: center; Gauge { b: b.gauge; size: 44px; } }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Body { text: b.name; }
+                            Small { text: b.in-tray ? b.status : b.status + ", hidden"; }
+                        }
+                        if b.gauge.level >= 0: Text { text: b.gauge.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                        Rectangle { width: 4px; }
+                        Toggle { label: "Show " + b.name + " on the taskbar"; checked: b.in-tray; toggled => { Prefs.battery-toggled(i, self.checked); } }
+                    }
+                }
+            }
+            if Prefs.batteries.length > 0: Note { text: "Turn one off to keep it off the taskbar."; }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        Group {
+            title: "Notice and card";
+            Card {
+                Row {
+                    title: "Tell me when one drops below";
+                    description: "Once, then again after a charge.";
+                    SpinBox { width: 92px; minimum: 5; maximum: 50; value: Prefs.low-battery; edited(v) => { Prefs.low-battery-changed(v); } }
+                    Text { text: "%"; vertical-alignment: center; color: Tone.dim; }
+                }
+                Divider { }
+                Look {
+                    title: "Card style";
+                    description: "The card you get from the batteries on the taskbar.";
+                    shape: 0.62;
+                    names: ["Classic", "Bars", "Rings", "Cells", "Segments"];
+                    pictures: [@image-url("looks/battery-0.png"), @image-url("looks/battery-1.png"), @image-url("looks/battery-2.png"), @image-url("looks/battery-3.png"), @image-url("looks/battery-4.png")];
+                    current <=> Prefs.battery-style;
+                    picked(i) => { Prefs.battery-style-changed(i); }
+                }
+            }
+        }
+        Group {
+            title: "Is a device missing?";
+            Card {
+                Row {
+                    title: "Send its details";
+                    description: "Saves a list of the receivers and devices on this PC. Send it to the developer so the battery can be added.";
+                    Button { text: "Save list"; clicked => { Prefs.save-device-list(); } }
+                }
+                Divider { }
+                Row {
+                    title: "Let your AI add it";
+                    description: Prefs.ai-prompt-status != "" ? Prefs.ai-prompt-status : "Paste the prompt into an AI that can work on this PC, like Codex, Claude Code or Antigravity. It writes batteries.ini for LiteTray.";
+                    Button { text: "Copy prompt"; clicked => { Prefs.copy-ai-prompt(); } }
+                }
+            }
+        }
+    }
+}
+
+// ===== Prayer times =====
+export component PrayerPage inherits VerticalLayout {
+    spacing: 24px;
+    if Prefs.prayer: Panel {
+        HorizontalLayout {
+            height: 34px;
+            spacing: 12px;
+            Value { text: Prefs.prayer-next; }
+            Text { text: Prefs.prayer-left; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: Prefs.prayer-place; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+        }
+        Rectangle { height: 18px; }
+        DayLine { times: true; }
+    }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: "City";
+                Card {
+                    Row {
+                        title: "Your city";
+                        description: "125 Saudi cities and towns. Umm al-Qura method, computed on this PC.";
+                        ComboBox { width: 230px; model: Prefs.prayer-cities; current-index <=> Prefs.prayer-city; selected => { Prefs.prayer-city-changed(self.current-index); } }
+                    }
+                    Divider { }
+                    VerticalLayout {
+                        padding: 18px;
+                        padding-top: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Somewhere else"; font-size: 14px; }
+                            Text { text: Prefs.city-search-status != "" ? Prefs.city-search-status : "All 4,553 Saudi towns and villages are built in. For cities elsewhere only the name you type goes to open-meteo.com."; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit { horizontal-stretch: 1; placeholder-text: "الغاط، بلجرشي، Cairo…"; text <=> Prefs.city-query; accepted => { Prefs.city-search(self.text); } }
+                            Button { text: "Search"; clicked => { Prefs.city-search(Prefs.city-query); } }
+                        }
+                    }
+                    for r[i] in Prefs.city-results: VerticalLayout {
+                        Divider { }
+                        PickRow { text: r; clicked => { Prefs.city-pick(i); } }
+                    }
+                }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            Group {
+                title: "On the taskbar and its card";
+                Card {
+                    Row {
+                        title: "Language";
+                        ComboBox { width: 160px; model: ["العربية", "English"]; current-index <=> Prefs.prayer-lang; selected => { Prefs.prayer-lang-changed(self.current-index); } }
+                    }
+                    Divider { }
+                    Look {
+                        title: "Card style";
+                        description: "The card you get from the prayer time on the taskbar.";
+                        shape: 1.16;
+                        names: ["Classic", "Timeline", "Mihrab"];
+                        pictures: [@image-url("looks/prayer-0.png"), @image-url("looks/prayer-1.png"), @image-url("looks/prayer-2.png")];
+                        current <=> Prefs.prayer-style;
+                        picked(i) => { Prefs.prayer-style-changed(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ===== Pomodoro =====
+export component PomodoroPage inherits VerticalLayout {
+    spacing: 24px;
+    if Prefs.pomodoro: Panel {
+        HorizontalLayout {
+            spacing: 24px;
+            Rectangle {
+                width: 92px;
+                height: 92px;
+                Ring { size: 92px; value: Prefs.pomodoro-progress; fill: Tone.of(Prefs.pomodoro-tone); }
+                Glyph { text: Prefs.pomodoro-tone == 1 ? "\u{EC32}" : "\u{E916}"; font-size: 30px; color: Tone.dim; }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Value { text: Prefs.pomodoro-time; }
+                Small { text: Prefs.pomodoro-detail; height: 17px; }
+            }
+            VerticalLayout { alignment: center; PomodoroButtons { } }
+        }
+    }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: "Lengths";
+                Card {
+                    Row { title: "Focus"; Minutes { value: Prefs.pomodoro-focus; maximum: 180; edited(v) => { Prefs.pomodoro-minutes-changed(v, Prefs.pomodoro-break); } } }
+                    Divider { }
+                    Row { title: "Break"; description: "Starts on its own after each focus."; Minutes { value: Prefs.pomodoro-break; maximum: 60; edited(v) => { Prefs.pomodoro-minutes-changed(Prefs.pomodoro-focus, v); } } }
+                }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            Group {
+                title: "On the taskbar";
+                Card {
+                    Row { title: "Click the timer"; description: "Starts, pauses or resumes a focus."; }
+                    Divider { }
+                    Row { title: "Right-click the timer"; description: "Stops it. A message says when a focus or a break is over."; }
+                }
+            }
+        }
+    }
+}
+
+// ===== Keyboard =====
+export component KeyboardPage inherits VerticalLayout {
+    spacing: 24px;
+    Panel {
+        LayoutSample { }
+        Text { text: "Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+    }
+    Group {
+        title: "Shortcuts";
+        Card {
+            VerticalLayout { padding-top: 6px; padding-bottom: 6px; ShortcutList { pad: 18px; } }
+        }
+        if Prefs.fix-status != "": Note { text: Prefs.fix-status; color: Tone.red; }
+    }
+}
+
+// ===== Integrations =====
+export component IntegrationsPage inherits Columns {
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: "On this PC";
+            if Prefs.connected-title == "None found": Card { Row { title: "None of them"; description: "LiteTray works on its own; these only add to it."; } }
+            if Prefs.connected-title != "None found": Card {
+                for g[i] in Prefs.integrations: VerticalLayout {
+                    if g.found: Row {
+                        title: g.name;
+                        description: g.detail;
+                        Toggle { label: g.name; checked: g.enabled; toggled => { Prefs.integration-toggled(i, self.checked); } }
+                    }
+                    if g.found: Divider { }
+                }
+            }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        if Prefs.not-found != "": Group {
+            title: "Not installed";
+            Card {
+                for g[i] in Prefs.integrations: VerticalLayout {
+                    if !g.found: Row { title: g.name; description: g.detail; opacity: 0.75; }
+                    if !g.found: Divider { }
+                }
+            }
+        }
+    }
+}
