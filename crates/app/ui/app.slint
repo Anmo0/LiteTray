@@ -1,5 +1,6 @@
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
-import { LiveInfo, PageInfo, BoardBattery, BoardSetup, Gauge, LiveNav, Rail, LookPicker, Board, Tone } from "settings_looks.slint";
+import { LiveInfo, PageInfo, BoardBattery, BoardSetup, Gauge, LiveNav, Rail, LookPicker, Board, Tone, Panes, Shine } from "settings_looks.slint";
+export { Panes }
 
 export struct SetupChip { name: string, active: bool, index: int }
 /// One line of chips; Rust wraps chips into lines that fit the flyout width.
@@ -738,7 +739,7 @@ export struct IntegrationRow { name: string, detail: string, found: bool, enable
 global SettingsStyle {
     out property <string> icons: "Segoe Fluent Icons";
     out property <length> row-height: 64px;
-    out property <length> card-radius: 8px;
+    out property <length> card-radius: 18px;
     // Cards are panes of their own, lit from above.
     out property <brush> card: Tone.card;
     out property <brush> card-border: Tone.line;
@@ -751,13 +752,14 @@ component Card inherits Rectangle {
     border-radius: SettingsStyle.card-radius;
     border-width: 1px;
     border-color: SettingsStyle.card-border;
+    Shine {}
     VerticalLayout { @children }
 }
 
 // The line between two rows of a card.
 component Divider inherits Rectangle {
     height: 1px;
-    background: SettingsStyle.card-border;
+    background: Tone.rule;
 }
 
 // One setting: icon, title and description on the left, the control (children) on the right.
@@ -849,12 +851,16 @@ export component SettingsWindow inherits Window {
     background: Palette.background;
     // 0 live, 1 board, 2 pictures (General > Settings window).
     in-out property <int> style;
-    // The desktop wallpaper, blurred: the glass behind the window, made for dark or light text.
-    in property <image> wallpaper;
-    in property <bool> wallpaper-dark;
+    // The glass: the screen behind the window seen through it, painted by LiteTray (glass.rs) at
+    // the window's own size, for dark or light text.
+    in property <image> glass;
+    in property <bool> glass-dark;
     out property <bool> dark: Tone.dark;
-    changed dark => { root.theme-changed(); }
-    callback theme-changed();
+    // Told when the glass has to be painted again.
+    property <int> shape: root.style * 2 + (root.home ? 1 : 0);
+    changed shape => { root.glass-changed(); }
+    changed dark => { root.glass-changed(); }
+    callback glass-changed();
     callback settings-style-changed(int);
     // On-screen notices: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
     in-out property <int> notice-style;
@@ -998,10 +1004,10 @@ export component SettingsWindow inherits Window {
         { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
     ];
 
-    if root.wallpaper.width > 0 && root.wallpaper-dark == root.dark: Image {
+    if root.glass.width > 0 && root.glass-dark == root.dark: Image {
         width: 100%;
         height: 100%;
-        source: root.wallpaper;
+        source: root.glass;
         image-fit: fill;
     }
 
@@ -1151,7 +1157,7 @@ export component SettingsWindow inherits Window {
                             if root.style != 2: Row {
                                 icon: "\u{E713}";
                                 title: "Settings window";
-                                description: "How this window looks. The glass takes the colours of your wallpaper.";
+                                description: "How this window looks. You see what lies behind it through the glass.";
                                 ComboBox {
                                     width: 160px;
                                     model: ["Live sidebar", "Home board", "Pictures"];
@@ -1162,7 +1168,7 @@ export component SettingsWindow inherits Window {
                         }
                         if root.style == 2: LookPicker {
                             title: "Settings window";
-                            description: "How this window looks. The glass takes the colours of your wallpaper.";
+                            description: "How this window looks. You see what lies behind it through the glass.";
                             names: ["Live sidebar", "Home board", "Pictures"];
                             pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
                             current: root.style;

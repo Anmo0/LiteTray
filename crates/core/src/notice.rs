@@ -6,6 +6,8 @@
 //! that never gets the focus, has fixed corners, and keeps the GPU busy while it shows. One
 //! small blurred picture per notice gives the same look on every PC and costs nothing after it.
 
+use crate::glass::{self, mix, rgb, Material, Scene, Shape};
+
 /// The looks, as stored in settings.ini (owner, 2026-12-22: all of them, picked in Settings).
 /// "classic" is the pill from before, drawn by the app itself.
 pub const STYLES: [&str; 5] = ["classic", "clear", "fill", "ring", "capsule"];
@@ -124,8 +126,9 @@ pub struct Rect {
 }
 
 enum Piece {
-    /// A rounded box; `fade` is the alpha at its far end (from the near one, across).
-    Fill { r: Rect, radius: f32, color: u32, alpha: f32, fade: f32, flip: bool },
+    Fill { r: Rect, radius: f32, color: u32, alpha: f32 },
+    /// The event's colour filling the pane like a liquid, up to a share of its width.
+    Liquid { level: f32, alpha: f32, flip: bool },
     Ring { cx: f32, cy: f32, radius: f32, width: f32, share: f32, color: u32, alpha: f32 },
     Text { x: i32, y: i32, mask: Mask, color: u32, alpha: f32 },
 }
@@ -136,15 +139,21 @@ pub struct Laid {
     radius: f32,
     glass: bool,
     scale: f32,
+    /// The event's colour and where its light sits in the pane: x, y, reach.
+    tint: u32,
+    lamp: (f32, f32, f32),
     pieces: Vec<Piece>,
 }
 
 /// The space around the panel for its shadow, at 100% scaling.
-const MARGIN: f32 = 24.0;
+const MARGIN: f32 = 40.0;
 
 pub fn margin(scale: f32) -> i32 {
     (MARGIN * scale).round() as i32
 }
+
+/// How soft the glass is, in screen pixels at 100% scaling: what lies behind keeps its shape.
+pub const BLUR: f32 = 5.0;
 
 const WHITE: u32 = 0xFFFFFF;
 const DIM: f32 = 0.70;
@@ -158,14 +167,13 @@ pub fn layout(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn)
     if n.rtl() && style != 3 {
         for p in &mut l.pieces {
             match p {
-                Piece::Fill { r, flip, .. } => {
-                    r.x = l.w - r.x - r.w;
-                    *flip = true;
-                }
+                Piece::Fill { r, .. } => r.x = l.w - r.x - r.w,
+                Piece::Liquid { flip, .. } => *flip = true,
                 Piece::Ring { cx, .. } => *cx = l.w as f32 - *cx,
                 Piece::Text { x, mask, .. } => *x = l.w - *x - mask.w,
             }
         }
+        l.lamp.0 = l.w as f32 - l.lamp.0;
     }
     l
 }
@@ -202,25 +210,13 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
     let w = (text_x + text_w + value_w + right).clamp(s(if capsule { 300.0 } else if fill { 380.0 } else { 330.0 }), max_w.max(s(380.0)));
 
     let mut p = Vec::new();
-    // A shade under the event's colour, so white text reads on it over a white page too.
-    let deep = [16, 8, 0].iter().fold(0, |c, sh| c | (((n.tint >> sh & 255) * 18 / 25) << sh));
-    let all = Rect { x: 0, y: 0, w, h };
     if fill {
-        match n.level {
-            Some(l) => {
-                if low {
-                    p.push(Piece::Fill { r: all, radius: 0.0, color: deep, alpha: 0.22, fade: 0.22, flip: false });
-                }
-                let a = if low { 0.95 } else { 0.66 };
-                p.push(Piece::Fill { r: Rect { w: w * l as i32 / 100, ..all }, radius: 0.0, color: deep, alpha: a, fade: a, flip: false });
-            }
-            None => p.push(Piece::Fill { r: all, radius: 0.0, color: deep, alpha: 0.70, fade: 0.15, flip: false }),
-        }
+        p.push(Piece::Liquid { level: n.level.map_or(1.0, |l| l as f32 / 100.0), alpha: if low { 0.90 } else { 0.62 }, flip: false });
     }
     let icon = text(Face::Icon, s(if capsule { 34.0 } else { 40.0 }), &n.glyph.to_string(), icon_box * 2, 1);
     if capsule {
         let r = Rect { x: left, y: (h - icon_box) / 2, w: icon_box, h: icon_box };
-        p.push(Piece::Fill { r, radius: icon_box as f32 / 2.0, color: n.tint, alpha: 1.0, fade: 1.0, flip: false });
+        p.push(Piece::Fill { r, radius: icon_box as f32 / 2.0, color: n.tint, alpha: 1.0 });
     }
     p.push(Piece::Text { x: left + (icon_box - icon.w) / 2, y: (h - icon.line_h) / 2, mask: icon, color: if capsule { 0x14161A } else { WHITE }, alpha: 1.0 });
 
@@ -239,10 +235,10 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
     if let (true, Some(l)) = (line > 0, n.level) {
         let t = s(4.0);
         let r = Rect { x: text_x, y: top + block + s(7.0), w: w - text_x - right, h: t };
-        p.push(Piece::Fill { r, radius: t as f32 / 2.0, color: WHITE, alpha: 0.2, fade: 0.2, flip: false });
-        p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else { WHITE }, alpha: 1.0, fade: 1.0, flip: false });
+        p.push(Piece::Fill { r, radius: t as f32 / 2.0, color: WHITE, alpha: 0.2 });
+        p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else { WHITE }, alpha: 1.0 });
     }
-    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else { 18.0 * scale }, glass: !capsule, scale, pieces: p }
+    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p }
 }
 
 fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
@@ -279,148 +275,7 @@ fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
     if let Some(m) = sub {
         p.push(Piece::Text { x: (w - m.w) / 2, y: sub_y, mask: m, color: WHITE, alpha: DIM });
     }
-    Laid { w, h, radius: 22.0 * scale, glass: true, scale, pieces: p }
-}
-
-/// The screen behind the notice, shrunk by CELL each way and blurred (0xRRGGBB pixels).
-pub struct Backdrop {
-    w: i32,
-    h: i32,
-    px: Vec<[f32; 3]>,
-}
-
-/// One backdrop pixel stands for this many screen pixels each way.
-pub const CELL: i32 = 8;
-
-impl Backdrop {
-    /// From the shrunk picture. Returns None for an all-black one: what Windows gives for a game
-    /// that owns the screen or protected video.
-    pub fn new(w: i32, h: i32, px: &[u32]) -> Option<Backdrop> {
-        if w <= 0 || h <= 0 || px.len() != (w * h) as usize || px.iter().all(|p| p & 0xFFFFFF == 0) {
-            return None;
-        }
-        let mut v: Vec<[f32; 3]> = px.iter().map(|p| [(p >> 16 & 255) as f32, (p >> 8 & 255) as f32, (p & 255) as f32]).collect();
-        // Three box blurs each way come close to a Gaussian of about 20 screen pixels: soft, but
-        // what lies behind the pane still shows as shapes.
-        for _ in 0..3 {
-            blur(&mut v, w, h, 1, w, 2);
-            blur(&mut v, h, w, w, 1, 2);
-        }
-        Some(Backdrop { w, h, px: v })
-    }
-
-    /// The colour at a point given in screen pixels from the picture's corner.
-    fn at(&self, x: f32, y: f32) -> [f32; 3] {
-        let c = CELL as f32;
-        let (fx, fy) = ((x / c - 0.5).clamp(0.0, (self.w - 1) as f32), (y / c - 0.5).clamp(0.0, (self.h - 1) as f32));
-        let (x0, y0) = (fx as i32, fy as i32);
-        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
-        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-        let p = |x: i32, y: i32| self.px[(y * self.w + x) as usize];
-        let (a, b, c, d) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
-        std::array::from_fn(|i| (a[i] * (1.0 - tx) + b[i] * tx) * (1.0 - ty) + (c[i] * (1.0 - tx) + d[i] * tx) * ty)
-    }
-}
-
-/// The glass behind the Settings window, as RGB bytes with their width and height: the wallpaper
-/// (RGBA bytes) blurred into soft colour and brought to a brightness the text reads on, dark or
-/// light. A missing, black or grey wallpaper has no colour to give, so the glass takes `accent`
-/// (Windows' accent colour) instead: it always looks like glass.
-pub fn wash(wallpaper: Option<(u32, u32, Vec<u8>)>, accent: u32, dark: bool) -> (u32, u32, Vec<u8>) {
-    const W: i32 = 60;
-    const H: i32 = 42;
-    let grey = |c: &[f32; 3]| c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
-    let mut v = wallpaper.and_then(|(w, h, px)| shrink(w, h, &px, W, H)).unwrap_or_else(|| vec![[0.0; 3]; (W * H) as usize]);
-    for _ in 0..3 {
-        blur(&mut v, W, H, 1, W, 4);
-        blur(&mut v, H, W, W, 1, 4);
-    }
-    let colour = v.iter().map(|c| c.iter().fold(0f32, |m, x| m.max(*x)) - c.iter().fold(255f32, |m, x| m.min(*x))).sum::<f32>() / v.len() as f32;
-    let own = ((24.0 - colour) / 16.0).clamp(0.0, 1.0);
-    if own > 0.0 {
-        for (i, c) in v.iter_mut().enumerate() {
-            let a = aurora((i as i32 % W) as f32 / W as f32, (i as i32 / W) as f32 / H as f32, accent);
-            *c = std::array::from_fn(|k| c[k] + (a[k] - c[k]) * own);
-        }
-    }
-    let (lo, hi) = v.iter().map(grey).fold((255f32, 0f32), |(l, h), g| (l.min(g), h.max(g)));
-    let (from, to) = if dark { (34.0, 74.0) } else { (212.0, 244.0) };
-    for c in v.iter_mut() {
-        let g = grey(c);
-        let base = from + (to - from) * (g - lo) / (hi - lo).max(30.0);
-        // How much of the colour stays: in full on dark glass, a tint on light glass.
-        let keep = if dark { 0.75 * (base / g.max(40.0)).min(1.0) + 0.12 } else { 0.30 };
-        *c = std::array::from_fn(|k| (base + (c[k] - g) * keep).clamp(0.0, 255.0));
-    }
-    let b = Backdrop { w: W, h: H, px: v };
-    let (ow, oh) = (W * CELL, H * CELL);
-    let mut out = Vec::with_capacity((ow * oh * 3) as usize);
-    for y in 0..oh {
-        for x in 0..ow {
-            // Noise of under one step: without it the soft gradients show bands.
-            let n = ((x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) & 3) as f32 * 0.25 - 0.375;
-            out.extend(b.at(x as f32 + 0.5, y as f32 + 0.5).map(|c| (c + n).round().clamp(0.0, 255.0) as u8));
-        }
-    }
-    (ow as u32, oh as u32, out)
-}
-
-/// A picture averaged into `cw` x `ch` cells. None when it's empty or all black.
-fn shrink(w: u32, h: u32, rgba: &[u8], cw: i32, ch: i32) -> Option<Vec<[f32; 3]>> {
-    let (w, h) = (w as i64, h as i64);
-    if w < 1 || h < 1 || rgba.len() as i64 != w * h * 4 {
-        return None;
-    }
-    let mut small = Vec::with_capacity((cw * ch) as usize);
-    for y in 0..ch as i64 {
-        for x in 0..cw as i64 {
-            let span = |i: i64, n: i64, full: i64| (i * full / n, ((i + 1) * full / n).max(i * full / n + 1));
-            let ((x0, x1), (y0, y1)) = (span(x, cw as i64, w), span(y, ch as i64, h));
-            let mut sum = [0u64; 3];
-            for py in y0..y1 {
-                for px in x0..x1 {
-                    let i = ((py * w + px) * 4) as usize;
-                    for c in 0..3 {
-                        sum[c] += rgba[i + c] as u64;
-                    }
-                }
-            }
-            let n = ((x1 - x0) * (y1 - y0)) as f32;
-            small.push(sum.map(|s| s as f32 / n));
-        }
-    }
-    small.iter().any(|c| c.iter().any(|v| *v >= 1.0)).then_some(small)
-}
-
-/// Soft lights in the accent colour and its two neighbours; `x` and `y` run from 0 to 1.
-fn aurora(x: f32, y: f32, accent: u32) -> [f32; 3] {
-    let a: [f32; 3] = [16, 8, 0].map(|sh| (accent >> sh & 255) as f32);
-    let (warm, cool) = ([a[0] * 0.55 + 105.0, a[1] * 0.45 + 10.0, a[2] * 0.60 + 60.0], [a[0] * 0.30, a[1] * 0.55 + 85.0, a[2] * 0.55 + 95.0]);
-    let near = |cx: f32, cy: f32, r: f32| (1.0 - ((x - cx).hypot(y - cy) / r).min(1.0)).powi(2);
-    let (l0, l1, l2) = (near(0.15, 0.05, 0.95), near(0.95, 0.30, 0.80), near(0.45, 1.05, 0.80));
-    std::array::from_fn(|k| (a[k] * 0.22 + a[k] * l0 + warm[k] * l1 + cool[k] * l2).min(255.0))
-}
-
-/// Box blur, `r` pixels each way, of `rows` lines of `len` pixels; `step` between pixels, `next`
-/// between lines.
-fn blur(v: &mut [[f32; 3]], len: i32, rows: i32, step: i32, next: i32, r: i32) {
-    let mut line = vec![[0f32; 3]; len as usize];
-    for row in 0..rows {
-        for (i, o) in line.iter_mut().enumerate() {
-            let mut sum = [0f32; 3];
-            for k in -r..=r {
-                let j = (i as i32 + k).clamp(0, len - 1);
-                let p = v[(row * next + j * step) as usize];
-                for c in 0..3 {
-                    sum[c] += p[c];
-                }
-            }
-            *o = sum.map(|c| c / (2 * r + 1) as f32);
-        }
-        for (i, o) in line.iter().enumerate() {
-            v[(row * next + i as i32 * step) as usize] = *o;
-        }
-    }
+    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p }
 }
 
 /// The finished picture: premultiplied 0xAARRGGBB, the panel plus `margin` on every side.
@@ -430,77 +285,98 @@ pub struct Picture {
     pub px: Vec<u32>,
 }
 
-/// Paints a notice. `behind` is the backdrop and where the picture's top-left corner lies in it
-/// (screen pixels); without one the panel is a solid dark.
-pub fn paint(l: &Laid, behind: Option<(&Backdrop, i32, i32)>) -> Picture {
+/// Paints a notice. `behind` is the screen around it and where the picture's top-left corner lies
+/// in it (screen pixels). `bend` is how far the glass has formed, 0 to 1: it grows as the notice
+/// appears.
+pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
     let m = margin(l.scale);
     let (w, h) = (l.w + 2 * m, l.h + 2 * m);
-    let (pw, ph) = (l.w as f32, l.h as f32);
+    // Over a bright screen the glass is light with dark text, over a dark one the reverse.
+    let light = l.glass && behind.brightness(bx + m, by + m, l.w, l.h) > LIGHT_FROM;
+    let mut mat = Material::notice(!light, l.scale);
+    mat.refraction *= bend;
+    mat.outer *= bend;
+    // The pane lies in the scene; everything drawn on it counts from its own corner.
+    let (ox, oy) = ((bx + m) as f32, (by + m) as f32);
+    let shape = Shape::new(ox, oy, l.w as f32, l.h as f32, l.radius);
+    let half = shape.hw.min(shape.hh);
+    let ink = if light { rgb(0x0B0D12) } else { [1.0; 3] };
+    let paint_of = |c: u32| match c {
+        WHITE => ink,
+        c if light && l.glass => deep(rgb(c), 0.62),
+        c => rgb(c),
+    };
+    let tint = rgb(l.tint);
+    // On light glass a colour lies thin under the dark text, on dark glass deep under the white.
+    let dye = if light { mix(tint, [1.0; 3], 0.18) } else { deep(tint, 0.50) };
     let mut out = vec![0u32; (w * h) as usize];
-    let drop = 6.0 * l.scale;
-    // The panel's own pixels, not premultiplied, with the panel's edge as their alpha.
     for y in 0..h {
         for x in 0..w {
-            let (px, py) = (x as f32 + 0.5 - m as f32, y as f32 + 0.5 - m as f32);
-            let d = distance(px, py, pw, ph, l.radius);
-            let cover = (0.5 - d).clamp(0.0, 1.0);
-            // The shadow fades to nothing inside the margin.
-            let sd = distance(px, py - drop, pw, ph, l.radius);
-            let t = (1.0 - (sd.max(0.0) / (m as f32 - drop)).min(1.0)).powi(2);
-            let shadow = 0.36 * t * (1.0 - cover);
+            let (gx, gy) = ((bx + x) as f32 + 0.5, (by + y) as f32 + 0.5);
+            let f = shape.field(gx, gy);
+            let cover = glass::cover(f.0);
+            // The shadow ends inside the margin.
+            let fade = |v: f32| glass::smooth(0.0, m as f32 * 0.6, v);
+            let edge = (x as f32 + 0.5).min(w as f32 - x as f32 - 0.5).min(y as f32 + 0.5).min(h as f32 - y as f32 - 0.5);
+            let shadow = if cover < 1.0 { mat.shade_at(&shape, gx, gy) * fade(edge) * (1.0 - cover) } else { 0.0 };
             if cover <= 0.0 {
                 out[(y * w + x) as usize] = ((shadow * 255.0).round() as u32) << 24;
                 continue;
             }
-            // Close to its edge a thick pane bends what's behind it, pulling it in from outside.
-            let bend = if l.glass { (1.0 + d / (16.0 * l.scale)).clamp(0.0, 1.0).powi(2) * 26.0 * l.scale } else { 0.0 };
-            let (ux, uy) = ((px / pw * 2.0 - 1.0).powi(3), (py / ph * 2.0 - 1.0).powi(3));
-            let mut c = match (l.glass, behind) {
-                (true, Some((b, bx, by))) => glass(b.at((bx + x) as f32 + 0.5 + ux * bend, (by + y) as f32 + 0.5 + uy * bend)),
-                (true, None) => glass([38.0, 38.0, 42.0]),
-                _ => [27.0, 28.0, 32.0],
-            };
+            let (px, py) = (gx - ox, gy - oy);
+            let mut c = if l.glass { mat.body(behind, gx, gy, f) } else { rgb(0x1B1C20) };
             if l.glass {
-                // Light falls on the top of the pane and lies across its corner in a slanted band.
-                mix(&mut c, WHITE, 0.07 * (1.0 - py / (ph * 0.55)).clamp(0.0, 1.0));
-                let across = (px + py * 0.7) / ph.max(1.0);
-                mix(&mut c, WHITE, 0.05 * ((1.05 - across) * 6.0).clamp(0.0, 1.0));
+                // The event's own light, from where its icon is, caught in the glass.
+                let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
+                let a = (-r * r * 1.7).exp() * if light { 0.34 } else { 0.42 };
+                c = if light { mix(c, mix(tint, [1.0; 3], 0.25), a) } else { std::array::from_fn(|i| c[i] + deep(tint, 0.85)[i] * a * (1.0 - c[i])) };
             }
             for p in &l.pieces {
                 match p {
-                    Piece::Fill { r, radius, color, alpha, fade, flip } => {
+                    Piece::Fill { r, radius, color, alpha } => {
                         let (qx, qy) = (px - r.x as f32, py - r.y as f32);
                         let a = (0.5 - distance(qx, qy, r.w as f32, r.h as f32, *radius)).clamp(0.0, 1.0);
                         if a > 0.0 {
-                            let t = (qx / r.w.max(1) as f32).clamp(0.0, 1.0);
-                            let t = if *flip { 1.0 - t } else { t };
-                            mix(&mut c, *color, a * (alpha + (fade - alpha) * t));
+                            c = mix(c, paint_of(*color), a * alpha);
+                        }
+                    }
+                    Piece::Liquid { level, alpha, flip } => {
+                        let x = if *flip { l.w as f32 - px } else { px };
+                        // Its surface bulges where it meets the glass above and below.
+                        let v = py / l.h as f32 * 2.0 - 1.0;
+                        let end = level * l.w as f32 - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
+                        let full = *level >= 1.0;
+                        let into = if full { 1e3 } else { end - x };
+                        let lum = glass::luma(c);
+                        // With no level to show, the colour thins out away from the icon.
+                        let alpha = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, x / l.w as f32)) } else { *alpha };
+                        let toned = dye.map(|t| (t * (0.80 + 0.55 * lum) + 0.05 * lum).min(1.0));
+                        c = mix(c, toned, alpha * (into / l.scale + 0.5).clamp(0.0, 1.0));
+                        // A bright line along the surface, and its glow inside.
+                        if !full {
+                            let t = into / l.scale;
+                            c = mix(c, mix(tint, [1.0; 3], 0.55), 0.80 * (-(t - 0.9).powi(2) / 1.1).exp());
+                            if t > 0.0 {
+                                c = mix(c, tint, 0.34 * (-t / 16.0).exp());
+                            }
                         }
                     }
                     Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
-                        mix(&mut c, *color, alpha * arc(px - cx, py - cy, *radius, *width, *share));
+                        c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
                     }
                     Piece::Text { .. } => {}
                 }
             }
-            // The rim: one pixel, lighter than the pane. On glass it catches the light at the top
-            // left and again, weaker, at the bottom right.
-            let shine = if l.glass {
-                let t = (px / pw + py / ph) - 1.0;
-                0.22 + if t < 0.0 { 0.42 * t * t } else { 0.24 * t * t }
-            } else {
-                0.11
-            };
-            mix(&mut c, WHITE, shine * (1.0 + d + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0));
-            // A touch of noise keeps the soft gradients from showing bands.
-            let n = if l.glass { ((x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) & 3) as f32 * 0.5 - 0.75 } else { 0.0 };
+            c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
+            let n = glass::grain(x, y);
             let a = cover + shadow;
-            let ch = |v: f32| (((v + n).clamp(0.0, 255.0) * cover).round() as u32).min(255);
+            let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(255);
             out[(y * w + x) as usize] = ((a * 255.0).round() as u32) << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
         }
     }
     for p in &l.pieces {
         let Piece::Text { x, y, mask, color, alpha } = p else { continue };
+        let color = paint_of(*color);
         for my in 0..mask.h {
             for mx in 0..mask.w {
                 let (ox, oy) = (x + mx + m, y + my + m);
@@ -508,11 +384,12 @@ pub fn paint(l: &Laid, behind: Option<(&Backdrop, i32, i32)>) -> Picture {
                 if a > 0.0 && ox >= m && oy >= m && ox < m + l.w && oy < m + l.h {
                     let i = (oy * w + ox) as usize;
                     let under = out[i];
-                    let ch = |sh: u32| {
-                        let (u, c) = ((under >> sh & 255) as f32, (color >> sh & 255) as f32);
-                        ((u + (c - u) * a).round() as u32) << sh
+                    let ch = |k: usize| {
+                        let sh = 16 - 8 * k;
+                        let u = (under >> sh & 255) as f32;
+                        ((u + (color[k] * 255.0 - u) * a).round() as u32) << sh
                     };
-                    out[i] = under & 0xFF00_0000 | ch(16) | ch(8) | ch(0);
+                    out[i] = under & 0xFF00_0000 | ch(0) | ch(1) | ch(2);
                 }
             }
         }
@@ -520,25 +397,15 @@ pub fn paint(l: &Laid, behind: Option<(&Backdrop, i32, i32)>) -> Picture {
     Picture { w, h, px: out }
 }
 
-/// The blurred screen seen through the pane. Its colours stay; its brightness moves into a
-/// middle band, so the pane stands out as lighter over a dark window and still carries white
-/// text over a white page.
-fn glass(c: [f32; 3]) -> [f32; 3] {
-    let grey = c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11;
-    let base = 45.0 + grey * 0.23;
-    let out: [f32; 3] = std::array::from_fn(|i| (base + (c[i] - grey) * 0.75).clamp(0.0, 255.0));
-    // Strong green and yellow look far brighter than their grey: hold them down for the text.
-    let bright = (out[0] * out[0] * 0.2126 + out[1] * out[1] * 0.7152 + out[2] * out[2] * 0.0722).sqrt();
-    out.map(|v| v * (114.0 / bright.max(114.0)))
+/// From this brightness of the screen behind it (0 to 1) on, the glass is the light kind.
+const LIGHT_FROM: f32 = 0.56;
+
+/// A darker shade of the same colour.
+fn deep(c: glass::Rgb, k: f32) -> glass::Rgb {
+    c.map(|v| v * k)
 }
 
-fn mix(c: &mut [f32; 3], color: u32, a: f32) {
-    for (i, sh) in [16, 8, 0].into_iter().enumerate() {
-        c[i] += ((color >> sh & 255) as f32 - c[i]) * a.clamp(0.0, 1.0);
-    }
-}
-
-/// Signed distance from a point to a rounded box at the origin (negative inside).
+/// Distance to a rounded box at 0,0 of size w x h (negative inside).
 fn distance(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     let r = r.min(w / 2.0).min(h / 2.0);
     let (qx, qy) = ((x - w / 2.0).abs() - w / 2.0 + r, (y - h / 2.0).abs() - h / 2.0 + r);
@@ -620,6 +487,7 @@ mod tests {
                     assert!(l.w <= max && l.h <= (400.0 * scale) as i32, "{style} {}x{}", l.w, l.h);
                     for p in &l.pieces {
                         let (x, y, w, h) = match p {
+                            Piece::Liquid { .. } => (0, 0, 1, 1),
                             Piece::Fill { r, .. } => (r.x, r.y, r.w, r.h),
                             Piece::Text { x, y, mask, .. } => (*x, *y, mask.w, mask.line_h),
                             Piece::Ring { .. } => continue,
@@ -633,12 +501,11 @@ mod tests {
 
     #[test]
     fn the_picture_is_premultiplied_and_clear_at_its_edges() {
-        let screen = vec![0xFFFFFF; 200 * 40];
-        let b = Backdrop::new(200, 40, &screen).unwrap();
+        let b = Scene::new(400, 160, 2, &[0xFFFFFF; 400 * 160], BLUR).unwrap();
         for style in 1..STYLES.len() as u32 {
             let l = layout(style, &sample(), 1.0, 1440, &mut blocks);
-            let p = paint(&l, Some((&b, 0, 0)));
-            assert_eq!((p.w, p.h), (l.w + 48, l.h + 48));
+            let p = paint(&l, &b, 0, 0, 1.0);
+            assert_eq!((p.w, p.h), (l.w + 80, l.h + 80));
             for px in &p.px {
                 let a = px >> 24;
                 assert!((px >> 16 & 255) <= a && (px >> 8 & 255) <= a && (px & 255) <= a, "{px:08x}");
@@ -650,62 +517,33 @@ mod tests {
         }
     }
 
-    fn contrast_with_white(g: [f32; 3]) -> f32 {
-        let lum = |c: f32| {
-            let c = c / 255.0;
-            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-        };
-        1.05 / (0.2126 * lum(g[0]) + 0.7152 * lum(g[1]) + 0.0722 * lum(g[2]) + 0.05)
+    /// WCAG contrast of the text against the body of the glass it lies on.
+    fn contrast(px: &[u32]) -> f32 {
+        let (w, h) = (700, 260);
+        let (cw, ch) = (w / 4, h / 4);
+        let small: Vec<u32> = (0..ch * cw).map(|i| px[(i % cw / 2 % 4 + i / cw / 2 % 4 * 4) as usize]).collect();
+        let s = Scene::new(cw, ch, 4, &small, BLUR).unwrap();
+        let light = s.brightness(60, 60, 500, 104) > LIGHT_FROM;
+        let m = Material::notice(!light, 1.0);
+        let shape = Shape::new(60.0, 60.0, 500.0, 104.0, 34.0);
+        let lum = |c: glass::Rgb| glass::luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
+        let ink = lum(if light { rgb(0x0B0D12) } else { [1.0; 3] });
+        (150..460).step_by(9).flat_map(|x| (90..135).step_by(9).map(move |y| (x as f32, y as f32))).map(|(x, y)| {
+            let f = shape.field(x, y);
+            let b = lum(m.light(m.body(&s, x, y, f), f, 52.0));
+            (ink.max(b) + 0.05) / (ink.min(b) + 0.05)
+        }).fold(99.0, f32::min)
     }
 
     #[test]
-    fn white_text_stays_readable_over_any_colour() {
-        for i in 0..125 {
-            let c = [i % 5, i / 5 % 5, i / 25].map(|v| v as f32 * 63.75);
-            let r = contrast_with_white(glass(c));
-            assert!(r >= 4.5, "contrast {r} over {c:?}");
+    fn the_text_reads_over_any_screen() {
+        for c in (0..125).map(|i| [i % 5, i / 5 % 5, i / 25].iter().fold(0u32, |a, v| a << 8 | (v * 255 / 4))).filter(|c| *c != 0) {
+            let r = contrast(&[c; 16]);
+            assert!(r >= 4.5, "{r} over {c:06x}");
         }
-    }
-
-    #[test]
-    fn glass_stands_out_over_a_dark_window() {
-        let g = glass([32.0; 3]);
-        assert!(g[0] >= 32.0 + 18.0, "{g:?}");
-    }
-
-    #[test]
-    fn a_black_capture_is_no_backdrop() {
-        assert!(Backdrop::new(4, 4, &[0xFF000000; 16]).is_none());
-        assert!(Backdrop::new(4, 4, &[0; 3]).is_none());
-    }
-
-    #[test]
-    fn a_wallpaper_washes_into_soft_colour() {
-        // Red on the left half, blue on the right, in a picture smaller than the cells.
-        let px: Vec<u8> = (0..20 * 10).flat_map(|i| if i % 20 < 10 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
-        let (w, h, out) = wash(Some((20, 10, px)), 0x0078D4, true);
-        assert_eq!(out.len(), (w * h * 3) as usize);
-        let at = |x: u32| &out[((h / 2 * w + x) * 3) as usize..][..3];
-        assert!(at(0)[0] > at(0)[2] + 40 && at(w - 1)[2] > at(w - 1)[0] + 40, "{:?} {:?}", at(0), at(w - 1));
-    }
-
-    #[test]
-    fn settings_glass_has_colour_and_reads_whatever_the_wallpaper() {
-        let flat = |r, g, b| Some((8, 8, [r, g, b, 255].repeat(64)));
-        for pic in [None, flat(0, 0, 0), flat(12, 12, 14), flat(255, 255, 255), flat(255, 230, 0), Some((8, 8, vec![0; 3]))] {
-            for accent in [0x0078D4, 0x4F5480, 0x000000, 0xFFB900] {
-                for dark in [true, false] {
-                    let (_, _, out) = wash(pic.clone(), accent, dark);
-                    let mut colour = 0;
-                    for p in out.chunks_exact(3) {
-                        colour = colour.max(p.iter().max().unwrap() - p.iter().min().unwrap());
-                        let r = contrast_with_white([p[0] as f32, p[1] as f32, p[2] as f32]);
-                        assert!(if dark { r >= 6.0 } else { 21.0 / r >= 9.0 }, "{p:?} {r} dark {dark}");
-                    }
-                    assert!(colour >= 12, "{colour} {:?} {accent:x} {dark}", pic.as_ref().map(|p| &p.2[..3]));
-                }
-            }
-        }
+        // Text and pictures: 8-pixel squares of black and white.
+        let check: Vec<u32> = (0..16).map(|i| if (i % 4 + i / 4) % 2 == 0 { 0xFFFFFF } else { 0x000001 }).collect();
+        assert!(contrast(&check) >= 4.5, "{}", contrast(&check));
     }
 
     #[test]

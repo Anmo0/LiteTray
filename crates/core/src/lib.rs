@@ -19,3 +19,4 @@ pub mod headset_switch;
 pub mod pomodoro;
 pub mod placement;
 pub mod notice;
+pub mod glass;
