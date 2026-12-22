@@ -149,6 +149,7 @@ impl App {
         if !self.settings.pomodoro {
             self.pomodoro = Default::default();
             self.pomodoro_timer.stop();
+            self.pomodoro_minute = None;
             self.hide_pomodoro_panel();
             if let Some(osd) = &self.osd {
                 osd.unask();
@@ -156,6 +157,7 @@ impl App {
             if self.pomodoro_item.take().is_some() {
                 self.refresh_battery_icons();
             }
+            self.update_live();
             return;
         }
         let now = now_ms();
@@ -193,7 +195,7 @@ impl App {
             self.pomodoro_item = Some(item);
             self.refresh_battery_icons();
             // Settings goes by the minute.
-            let minute = Some((self.pomodoro.state == State::Ready, left.div_ceil(60)));
+            let minute = Some((device, left.div_ceil(60)));
             if self.pomodoro_minute != minute {
                 self.pomodoro_minute = minute;
                 self.update_live();
