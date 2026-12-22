@@ -21,6 +21,9 @@ const FOCUS_RED: u32 = 0xFF6B6B;
 const BREAK_GREEN: u32 = 0x6CCB5F;
 const IDLE_GREY: u32 = 0xC8C8C8;
 
+/// How long the controls may take to come up and settle.
+const PANEL_OPENS: Duration = Duration::from_millis(800);
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -258,6 +261,7 @@ impl App {
         if self.pomodoro_hwnd.is_none() {
             self.pomodoro_hwnd = popup_setup(w.window(), POPUP_POMODORO);
         }
+        self.pomodoro_opened_at = Instant::now();
         self.tick_pomodoro();
         post(|a| a.place_pomodoro_panel());
     }
@@ -273,15 +277,34 @@ impl App {
         let size = (px(w.get_wide()), px(w.get_high()));
         let (x, y) = litetray_core::placement::beside_taskbar(size, (at.x, at.y), four(screen), four(work), taskbar_rect(mon), px(12.0));
         w.window().set_position(slint::PhysicalPosition::new(x, y));
-        self.focus_pomodoro_panel(8);
+        self.focus_pomodoro_panel();
     }
 
-    /// Tries again for a moment: the button that opened the controls may still be down.
-    fn focus_pomodoro_panel(&mut self, tries: u32) {
+    /// Gives the controls the focus, so they hear the keyboard and close at a click elsewhere, and
+    /// sees to it that they keep it while they open: the first time, Windows takes it back as soon
+    /// as the window has come up.
+    fn focus_pomodoro_panel(&mut self) {
         let Some(hwnd) = self.pomodoro_hwnd.filter(|_| self.pomodoro_open()) else { return };
-        if !take_focus(hwnd) && tries > 0 {
-            slint::Timer::single_shot(Duration::from_millis(80), move || with_app(move |a| a.focus_pomodoro_panel(tries - 1)));
+        let front = || unsafe { GetForegroundWindow() } == hwnd;
+        if !front() {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
+            }
         }
+        if self.pomodoro_opened_at.elapsed() < PANEL_OPENS && (front() || focus_is_free()) {
+            slint::Timer::single_shot(Duration::from_millis(80), || with_app(|a| a.focus_pomodoro_panel()));
+        }
+    }
+
+    /// The focus went elsewhere: the controls close, unless they are still opening and nothing
+    /// else has it.
+    pub(crate) fn on_pomodoro_panel_left(&mut self) {
+        if self.pomodoro_opened_at.elapsed() < PANEL_OPENS && focus_is_free() {
+            self.focus_pomodoro_panel();
+            return;
+        }
+        self.pomodoro_hidden_at = Instant::now();
+        self.hide_pomodoro_panel();
     }
 
     fn fill_pomodoro_panel(&self, now: u64) {

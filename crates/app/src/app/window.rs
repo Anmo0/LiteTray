@@ -27,22 +27,13 @@ pub(crate) fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
     Some(hwnd)
 }
 
-/// Gives a popup the focus, so it hears the keyboard and hides at a click elsewhere. While the
-/// mouse button is still down on the taskbar (a long press) Windows can refuse that; joining the
-/// input of the thread in front for a moment gets it through. True when the popup is in front.
-pub(crate) fn take_focus(hwnd: HWND) -> bool {
-    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+/// Nobody has the focus, or only the taskbar the popup was opened from: it is free to take.
+pub(crate) fn focus_is_free() -> bool {
     unsafe {
-        let _ = SetForegroundWindow(hwnd);
         let front = GetForegroundWindow();
-        if front != hwnd && !front.is_invalid() {
-            let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(front, None));
-            if AttachThreadInput(me, other, true).as_bool() {
-                let _ = SetForegroundWindow(hwnd);
-                let _ = AttachThreadInput(me, other, false);
-            }
-        }
-        GetForegroundWindow() == hwnd
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(front, &mut class).max(0) as usize;
+        front.is_invalid() || String::from_utf16_lossy(&class[..n]).starts_with("Shell_") // Tray, and SecondaryTray
     }
 }
 
@@ -58,8 +49,7 @@ pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WP
                 a.card_hidden_at = Instant::now();
                 let _ = a.card.hide();
             } else if which == POPUP_POMODORO {
-                a.pomodoro_hidden_at = Instant::now();
-                a.hide_pomodoro_panel();
+                a.on_pomodoro_panel_left();
             } else {
                 a.flyout_hidden_at = Instant::now();
                 let _ = a.flyout.hide();
