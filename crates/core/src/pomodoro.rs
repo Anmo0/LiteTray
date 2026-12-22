@@ -3,8 +3,8 @@
 //! A click starts a focus, pauses it and resumes it. When a focus ends the break starts by
 //! itself; when the break ends the timer waits for the next click (the user decides when to
 //! focus again). The controls opened from the taskbar can also skip, restart and stop, and add
-//! or take minutes from what is running. The readout shows whole minutes, so a running timer
-//! wakes once a minute at most, never every second.
+//! or take minutes from what is running. Once it runs the readout counts the seconds (owner,
+//! 2026-12-22), so it wakes once a second then; waiting, paused or unseen it doesn't.
 //!
 //! A round counts as finished only when its focus ran to the end: `last` says how the round
 //! before went, and a focus that was stopped or skipped is never `Finished`.
@@ -197,14 +197,15 @@ impl Pomodoro {
         (share, if self.phase() == Some(Phase::Break) { share + (1.0 - share) * done } else { share * done })
     }
 
-    /// Milliseconds until the readout (whole minutes, rounded up) changes or the phase ends;
-    /// None while nothing counts down.
-    pub fn next_wake_ms(&self, now_ms: u64) -> Option<u64> {
+    /// Milliseconds until the shown second changes (with `seen`: the readout is in sight) or the
+    /// phase ends, at most a minute; None while nothing counts down.
+    pub fn next_wake_ms(&self, now_ms: u64, seen: bool) -> Option<u64> {
         let State::Running { ends_ms, .. } = self.state else { return None };
         let left = ends_ms.saturating_sub(now_ms);
-        // The shown minute changes when `left` crosses a whole minute.
-        let to_minute = left % MINUTE;
-        Some(if to_minute == 0 { left.min(MINUTE) } else { to_minute }.max(1))
+        // What is shown changes when `left` crosses a whole second (or minute).
+        let step = if seen { 1000 } else { MINUTE };
+        let to_next = left % step;
+        Some(if to_next == 0 { left.min(step) } else { to_next }.max(1))
     }
 
     pub fn phase(&self) -> Option<Phase> {
@@ -217,6 +218,12 @@ impl Pomodoro {
     pub fn is_running(&self) -> bool {
         matches!(self.state, State::Running { .. })
     }
+}
+
+/// Time left as a clock counts it: "24:59", "1:05:00".
+pub fn clock(secs: u32) -> String {
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 /// "5 minutes" in words, in Arabic or English.
@@ -258,7 +265,7 @@ mod tests {
         assert_eq!(p.state, State::Running { phase: Phase::Focus, ends_ms: 1_000 + 25 * M });
         p.click(1_000 + 10 * M, 25);
         assert_eq!(p.state, State::Paused { phase: Phase::Focus, left_ms: 15 * M });
-        assert_eq!(p.next_wake_ms(5 * M), None, "paused: no wakes");
+        assert_eq!(p.next_wake_ms(5 * M, true), None, "paused: no wakes");
         // An hour later, resume: still 15 minutes to go.
         p.click(100 * M, 25);
         assert_eq!(p.state, State::Running { phase: Phase::Focus, ends_ms: 115 * M });
@@ -300,7 +307,7 @@ mod tests {
         p.click(0, 25);
         assert_eq!(p.tick(15 * M, 5), None);
         assert_eq!(p.left_secs(15 * M, 25), 10 * 60);
-        assert_eq!(p.next_wake_ms(15 * M), Some(M), "and wakes for its next minute");
+        assert_eq!(p.next_wake_ms(15 * M, true), Some(1000), "and wakes for its next second");
         // Paused before a night's sleep: nothing was lost and nothing ended.
         p.click(15 * M, 25);
         assert_eq!(p.tick(9 * 60 * M, 5), None);
@@ -447,16 +454,25 @@ mod tests {
     }
 
     #[test]
-    fn wakes_once_a_minute_at_most() {
+    fn wakes_once_a_second_in_sight_and_once_a_minute_out_of_it() {
         let mut p = Pomodoro::default();
+        assert_eq!(p.next_wake_ms(0, true), None, "waiting: no wakes");
         p.click(0, 25);
-        assert_eq!(p.next_wake_ms(0), Some(M), "at a whole minute: a minute away");
-        assert_eq!(p.next_wake_ms(20_000), Some(40_000), "24:40 left shows 25, changes to 24 in 40 s");
-        assert_eq!(p.next_wake_ms(25 * M - 10_000), Some(10_000), "last 10 s: wake at the end");
-        assert_eq!(p.next_wake_ms(25 * M + 5), Some(1), "overdue: wake at once");
+        assert_eq!(p.next_wake_ms(0, true), Some(1000));
+        assert_eq!(p.next_wake_ms(20_300, true), Some(700), "back on the second after a late wake");
+        assert_eq!(p.next_wake_ms(25 * M - 300, true), Some(300), "the end isn't missed");
+        assert_eq!(p.next_wake_ms(0, false), Some(M));
+        assert_eq!(p.next_wake_ms(20_000, false), Some(40_000));
+        assert_eq!(p.next_wake_ms(25 * M - 10_000, false), Some(10_000), "last 10 s: wake at the end");
+        assert_eq!(p.next_wake_ms(25 * M + 5, true), Some(1), "overdue: wake at once");
         p.stop();
-        assert_eq!(p.next_wake_ms(0), None);
+        assert_eq!(p.next_wake_ms(0, true), None);
         assert_eq!(p.phase(), None);
+    }
+
+    #[test]
+    fn the_time_left_as_a_clock() {
+        assert_eq!([0, 7, 60, 1499, 1500, 3600, 10_800 - 1].map(clock).join(" "), "0:00 0:07 1:00 24:59 25:00 1:00:00 2:59:59");
     }
 
     #[test]
