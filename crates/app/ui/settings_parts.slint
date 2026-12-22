@@ -221,6 +221,17 @@ export component DayLine inherits Rectangle {
     }
 }
 
+// The focus timer, large: how far it is as a ring, and the time in it.
+export component FocusRing inherits Rectangle {
+    in property <length> size;
+    Ring { size: root.size; value: Prefs.pomodoro-progress; fill: Tone.of(Prefs.pomodoro-tone); }
+    VerticalLayout {
+        alignment: center;
+        Text { text: Prefs.pomodoro-time; font-size: clamp(root.size * 0.15, 24px, 34px); font-weight: 600; horizontal-alignment: center; }
+        Text { text: Prefs.pomodoro-state == 0 ? "Ready" : (Prefs.pomodoro-state == 2 ? "Paused" : (Prefs.pomodoro-tone == 1 ? "Break" : "Focus")); font-size: 13px; color: Tone.dim; horizontal-alignment: center; }
+    }
+}
+
 // The setups to switch between, the one in use filled.
 export component SetupChips inherits HorizontalLayout {
     alignment: start;
