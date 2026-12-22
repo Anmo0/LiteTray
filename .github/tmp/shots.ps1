@@ -66,24 +66,16 @@ function Click($x,$y){ $r=New-Object R; [W]::GetWindowRect((Hwnd),[ref]$r)|Out-N
 function Drag($x,$y,$x2){ $r=New-Object R; [W]::GetWindowRect((Hwnd),[ref]$r)|Out-Null; [W]::SetCursorPos($r.l+7+$x,$r.t+$y)|Out-Null; Start-Sleep -Milliseconds 120; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); $n=12; for($i=1;$i -le $n;$i++){ [W]::SetCursorPos($r.l+7+$x+($x2-$x)*$i/$n,$r.t+$y)|Out-Null; [W]::mouse_event(1,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 30 }; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 600 }
 function Keys($k){ [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 500 }
 function Said($n){ $t=(Get-Content "$d\settings.ini") -match '^(pomodoro|prayer|settings_style|counter|taskbar|layout|notice|prayer_style|battery_style)'; $script:log+="after ${n}: $($t -join '; ')" }
-$p=Start-New; $h=Hwnd; Put $h 956 699; Said 'start'
-Click 112 302; Win 'hand-1-pomodoro' $h
-Click 813 370; Said 'break up'; Click 888 67; Said 'pomodoro off'; Win 'hand-2-off' $h; Strip 'hand-2-strip'; Click 888 67; Said 'pomodoro on'
-Click 112 122; Drag 572 142 760; Win 'hand-3-brightness' $h
-Click 112 66; Drag 660 194 420; Win 'hand-4-volume' $h
-Click 100 648; Click 860 282; Win 'hand-5-list' $h; Keys '{DOWN}{ENTER}'; Said 'size'; Win 'hand-6-size' $h
-Keys '{TAB}{TAB}'; Win 'hand-7-focus' $h
-Cmd 'look=1 page=-1'; Click 581 266; Said 'prayer off on the board'; Win 'hand-8-board' $h; Click 581 266
-Click 300 90; Win 'hand-9-tile' $h; Click 40 69; Win 'hand-10-back' $h
-Click 672 396; Win 'hand-11-pause' $h
-# Every size on the way from small to full, in each look.
-foreach($l in 0,1,2){ Cmd "look=$l page=$(if($l -eq 1){-1}else{3})"; for($w=780;$w -le 1900;$w+=40){ [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,$w,[int](520+($w-780)*0.45),4)|Out-Null; Start-Sleep -Milliseconds 40 } }
-Start-Sleep 1; Win 'hand-12-sized' $h
-[W]::SetWindowPos($h,[IntPtr]::Zero,60,20,760,500,4)|Out-Null; Start-Sleep 1; $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $log+="smallest: $($r.r-$r.l) x $($r.b-$r.t)"; Cmd 'look=1 page=-1'; Win 'hand-13-smallest' $h
-$log+="alive: $(!$p.HasExited)"
-$p.Refresh(); $log+="open: $([math]::Round($p.PrivateMemorySize64/1MB,1)) MB"
-[Windows.Forms.SendKeys]::SendWait('%{F4}'); Start-Sleep 6; $p.Refresh(); $log+="closed for real: alive $(!$p.HasExited), $([math]::Round($p.PrivateMemorySize64/1MB,1)) MB, window $(Hwnd)"
-Cmd 'open=1'; Start-Sleep 2; Win 'hand-14-again' (Hwnd)
+# Who had the dropped look: a real start, not the sample one.
+Ini 'pictures'; (Get-Content "$d\settings.ini") -replace 'first_run_done = true','first_run_done = false' | Set-Content "$d\settings.ini"
+$p=Start-Process $new -PassThru; Start-Sleep 5; Get-Process SystemSettings -EA SilentlyContinue | Stop-Process -Force; $h=Hwnd; [W]::SetForegroundWindow($h)|Out-Null; Start-Sleep 1; Put $h 956 699; Win 'gone-1-start' $h
+Said 'start'; Click 100 648; Win 'gone-2-general' $h; Click 860 282; Keys '{DOWN}{ENTER}'; Said 'a change'; Win 'gone-3-changed' $h
+$log+="alive: $(!$p.HasExited)"; Stop-Process $p -Force; Start-Sleep 1
+Ini; $p=Start-New; $h=Hwnd
+Put $h 956 699; Cmd 'look=0 page=1'; Win 'two-m-live-1' $h; Cmd 'page=0'; Win 'two-m-live-0' $h; Click 860 590; Win 'two-m-list' $h; Keys '{ESC}'; Cmd 'look=1 page=-1'; Win 'two-m-board' $h
+[W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; Cmd 'look=0 page=0'; Shot 'two-max-general'; Cmd 'page=1'; Shot 'two-max-sound'; Cmd 'look=1 page=-1'; Shot 'two-max-board'; Cmd 'page=0'; Shot 'two-max-board-general'
+# Picked with the mouse from the pictures, there and back.
+Click 1700 330; Shot 'two-pick-board'; Cmd 'look=0 page=0'; Click 1300 330; Shot 'two-pick-live'
 if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 30) }
 $log | Set-Content "$out\log.txt"
 exit 0
