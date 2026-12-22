@@ -1,0 +1,29 @@
+﻿1920x1080: 0
+screen 1920 x 1080
+dpi125: 0
+board: window 362,73,1558,947 picture 328,39,1592,981
+sidebar-sound: window 362,73,1558,947 picture 328,39,1592,981
+sidebar-general: window 362,73,1558,947 picture 328,39,1592,981
+sidebar-batteries: window 362,73,1558,947 picture 328,39,1592,981
+sidebar-pomodoro: window 362,73,1558,947 picture 328,39,1592,981
+dpi100: 0
+dpi150: 0
+strip-en: strip 12,1008,535,1080
+strip-running-en: strip 12,1008,535,1080
+pomodoro notice 358,672,1561,924
+panel-en: window 87,369,597,990 picture 57,339,627,1020
+prayer-en-0: window 12,0,642,1020 picture 0,0,672,1050
+prayer-en-1: window 12,445,612,996 picture 0,415,642,1026
+prayer-en-2: window 12,343,582,996 picture 0,313,612,1026
+battery-0: window 12,541,522,996 picture 0,511,552,1026
+battery-1: window 12,492,522,996 picture 0,462,552,1026
+battery-2: window 12,447,522,996 picture 0,417,552,1026
+battery-3: window 12,591,522,996 picture 0,561,552,1026
+battery-4: window 12,399,522,996 picture 0,369,552,1026
+strip-ar: strip 12,1008,568,1080
+strip-running-ar: strip 12,1008,568,1080
+pomodoro notice 443,672,1476,924
+panel-ar: window 87,369,597,990 picture 57,339,627,1020
+prayer-ar-0: window 12,0,642,1020 picture 0,0,672,1050
+prayer-ar-1: window 12,445,612,996 picture 0,415,642,1026
+prayer-ar-2: window 12,343,582,996 picture 0,313,612,1026

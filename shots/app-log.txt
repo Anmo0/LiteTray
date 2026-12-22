@@ -1,0 +1,55 @@
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+settings glass: looked, lens true
+settings glass: looked, lens true
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+layout fix hotkeys released (full-screen app)
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797973053316 } Nothing
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+layout fix hotkeys released (full-screen app)
+pomodoro ended: Focus
+pomodoro Stop -> Ready Finished
+pomodoro Click -> Running { phase: Focus, ends_ms: 1797973125273 } Nothing
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
+layout fix hotkeys back
+layout fix hotkeys released (full-screen app)
