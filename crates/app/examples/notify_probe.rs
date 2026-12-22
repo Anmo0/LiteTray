@@ -26,7 +26,7 @@ fn main() {
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, w!("Probe"), w!("Probe"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None).unwrap();
         let pump = |d: Duration| { let t = Instant::now(); let mut m = MSG::default(); while t.elapsed() < d { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } std::thread::sleep(Duration::from_millis(10)); } };
-        let small = windows::Win32::UI::Controls::LoadIconWithScaleDown(None, IDI_APPLICATION, 16, 16).ok();
+        let small = LoadIconW(None, IDI_APPLICATION).ok();
         let base = || NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP | NIF_ICON, uCallbackMessage: WM_TRAY, hIcon: small.unwrap_or_default(), ..Default::default() };
         let mut nid = base();
         println!("add: {}", Shell_NotifyIconW(NIM_ADD, &nid).as_bool());
