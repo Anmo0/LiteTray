@@ -1,9 +1,9 @@
-// The Settings window: its look (sidebar, board or rail) around the pages.
+// The Settings window: its look (sidebar or board) around the pages.
 import { Slider, Switch, ScrollView, Palette } from "std-widgets.slint";
 import { Prefs } from "settings_state.slint";
 import { Tone, Toggle, IconButton } from "settings_parts.slint";
 import { Board, Panes } from "settings_board.slint";
-import { Pages, LiveNav, Rail } from "settings_nav.slint";
+import { Pages, LiveNav } from "settings_nav.slint";
 import { Room, GeneralPage, SoundPage, DisplayPage, BatteriesPage, PrayerPage, PomodoroPage, KeyboardPage, IntegrationsPage } from "settings_pages.slint";
 export { Prefs, Panes }
 
@@ -34,7 +34,7 @@ export component SettingsWindow inherits Window {
     callback glass-changed();
 
     // The pages keep to a width that reads well, in the middle of what's left of a very wide window.
-    property <length> nav: Prefs.style == 0 ? 272px : (Prefs.style == 2 ? 100px : 0px);
+    property <length> nav: Prefs.style == 0 ? 272px : 0px;
     property <length> free: root.width - root.nav;
     property <length> edge: Prefs.style == 1 ? 32px : 20px;
     property <length> left: root.edge + max(0px, (root.free - root.edge - 32px - root.wide) / 2);
@@ -50,7 +50,6 @@ export component SettingsWindow inherits Window {
     if root.home: Board { width: 100%; height: 100%; }
 
     if !root.home && Prefs.style == 0: LiveNav { x: 0; y: 0; height: 100%; }
-    if !root.home && Prefs.style == 2: Rail { x: 0; y: 0; height: 100%; }
     if !root.home: Rectangle {
         x: root.nav;
         width: root.free;
