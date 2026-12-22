@@ -22,6 +22,8 @@ public class W{
  [DllImport("user32.dll")]static extern int QueryDisplayConfig(uint f,ref uint np,byte[] p,ref uint nm,byte[] m,IntPtr z);
  [DllImport("user32.dll")]static extern int DisplayConfigSetDeviceInfo(byte[] p);
  [DllImport("shell32.dll")]public static extern IntPtr SHAppBarMessage(uint m,ref ABD d);
+ [DllImport("user32.dll")]public static extern bool PrintWindow(IntPtr h,IntPtr dc,uint f);
+ [DllImport("user32.dll")]public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
  public static string Modes(){var s="";var m=new DM();m.sz=(ushort)Marshal.SizeOf(typeof(DM));for(int i=0;EnumDisplaySettingsW(null,i,ref m);i++)s+=m.w+"x"+m.h+" ";return s;}
  public static int Mode(uint w,uint h){var m=new DM();m.sz=(ushort)Marshal.SizeOf(typeof(DM));for(int i=0;EnumDisplaySettingsW(null,i,ref m);i++)if(m.w==w&&m.h==h)return ChangeDisplaySettingsW(ref m,0);return -99;}
  public static int Dpi(int rel){uint a,b;GetDisplayConfigBufferSizes(2,out a,out b);var p=new byte[72*a];var q=new byte[64*b];int e=QueryDisplayConfig(2,ref a,p,ref b,q,IntPtr.Zero);if(e!=0)return 1000+e;var k=new byte[24];BitConverter.GetBytes(-4).CopyTo(k,0);BitConverter.GetBytes(24).CopyTo(k,4);Array.Copy(p,0,k,8,12);BitConverter.GetBytes(rel).CopyTo(k,20);return DisplayConfigSetDeviceInfo(k);}
@@ -50,6 +52,7 @@ function Hwnd { [W]::FindWindow([NullString]::Value,'LiteTray Settings') }
 function Put($h,$w,$hh){ [W]::ShowWindow($h,9)|Out-Null; $x=[math]::Max(20,($SW-$w)/2); $y=[math]::Max(10,($SH-60-$hh)/2); [W]::SetWindowPos($h,[IntPtr]::Zero,$x,$y,$w,$hh,4)|Out-Null; Start-Sleep -Milliseconds 700 }
 function Win($n,$h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $l=[math]::Max(0,$r.l+7); $tt=[math]::Max(0,$r.t); Shot $n $l $tt ([math]::Min($SW,$r.r-7)-$l) ([math]::Min($SH,$r.b-7)-$tt) }
 function Strip($n){ $b=[W]::FindWindow('Shell_TrayWnd',[NullString]::Value); $r=New-Object R; [W]::GetWindowRect($b,[ref]$r)|Out-Null; Shot $n 0 $r.t ([math]::Min(700,$SW)) ($r.b-$r.t) }
+function Print($n,$h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $w=$r.r-$r.l; $hh=$r.b-$r.t; $s=New-Object Drawing.Bitmap $w,$hh; $g=[Drawing.Graphics]::FromImage($s); $dc=$g.GetHdc(); $ok=[W]::PrintWindow($h,$dc,2); $g.ReleaseHdc($dc); $s.Save("$out\$n.png",'Png'); $g.Dispose(); $s.Dispose(); $script:log+="print ${n}: $w x $hh $ok" }
 $new='target\release\litetray.exe'
 function Start-New { $env:LITETRAY_DEMO=$demo; $p=Start-Process $new -PassThru; Start-Sleep 4; for($i=0;$i -lt 30 -and (Hwnd) -eq [IntPtr]::Zero;$i++){ Start-Sleep -Milliseconds 200 }; Start-Sleep 1; [W]::SetForegroundWindow((Hwnd))|Out-Null; return $p }
 
@@ -68,16 +71,22 @@ Cmd 'look=1 page=-1'; Start-Sleep 1; Shot 'dark-max-board'
 foreach($pg in 1,0,3,4,5){ Cmd "look=0 page=$pg"; Shot "dark-max-live-$pg" }
 Cmd 'look=2 page=0'; Shot 'dark-max-pic-0'; Cmd 'look=1 page=4'; Shot 'dark-max-board-4'
 [W]::ShowWindow($h,9)|Out-Null; Start-Sleep 1; $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $log+="restored to $($r.r-$r.l) x $($r.b-$r.t) (was 1400 x 900)"
+# As on a 2560 x 1440 monitor: the window made that large, and printed by Windows itself.
+Cmd 'huge=1'; [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,2576,1400,4)|Out-Null; Start-Sleep 2
+Cmd 'look=1 page=-1'; Start-Sleep 1; Print 'dark-2560-board' $h
+foreach($pg in 1,2,3,4,5,6,7,0){ Cmd "look=0 page=$pg"; Print "dark-2560-live-$pg" $h }
+Cmd 'look=2 page=0'; Print 'dark-2560-pic-0' $h
 # ---- The countdowns ----
 Cmd 'close=1'; if($script:back){ Stop-Process $script:back -Force; $script:back=$null }; Start-Sleep 1
-foreach($s in 12,15,18){ Cmd "size=$s"; Strip "strip-new-dark-$s" }
+foreach($s in 15,18){ Cmd "size=$s"; Strip "strip-new-dark-$s" }
 Cmd 'size=15 lang=en'; Strip 'strip-new-dark-en'; Cmd 'lang=ar'
 Theme 0 1; Start-Sleep 2; Strip 'strip-new-light-15'; Theme 0 0; Start-Sleep 2; Strip 'strip-new-dark-back'
 foreach($k in 1,2){ $log+="dpi step ${k}: $([W]::Dpi($k))"; Start-Sleep 4; Strip "strip-new-dpi$k" }
 Cmd 'open=1 look=1 page=-1'; Start-Sleep 1; Shot 'dark-dpi150-board'; Cmd 'close=1'
 $log+="dpi back: $([W]::Dpi(0))"; Start-Sleep 3
-[W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($true); Start-Sleep 3; Shot 'autohide-away' 0 ($SH-80) 700 80; [W]::SetCursorPos($SW/2,$SH-1)|Out-Null; Start-Sleep 2; Shot 'autohide-shown' 0 ($SH-80) 700 80; [W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($false); Start-Sleep 2
+[W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($true); Start-Sleep 3; Shot 'autohide-away' 0 ($SH-80) 700 80; for($i=60;$i -ge 0;$i-=4){ [W]::mouse_event(0x8001,32768,[int](65535*($SH-1-$i)/$SH),0,[IntPtr]::Zero); Start-Sleep -Milliseconds 25 }; [W]::mouse_event(1,0,5,0,[IntPtr]::Zero); Start-Sleep 2; Shot 'autohide-shown' 0 ($SH-80) 700 80; [W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($false); Start-Sleep 2
 Stop-Process $p -Force; Start-Sleep 1
+[W]::Dpi(2)|Out-Null; Start-Sleep 3; $p=Start-New; Cmd 'close=1'; Start-Sleep 1; Strip 'strip-new-start150'; Stop-Process $p -Force; Start-Sleep 1; $p=Start-Process 'old\litetray.exe' -PassThru; Start-Sleep 5; Strip 'strip-old-start150'; Stop-Process $p -Force; [W]::Dpi(0)|Out-Null; Start-Sleep 3
 # ---- Light ----
 Theme 1 1; Back 'code'; $p=Start-New; $h=Hwnd
 Put $h 956 699; Cmd 'look=1 page=-1'; Win 'light-m-board' $h; foreach($pg in 1,4){ Cmd "look=0 page=$pg"; Win "light-m-live-$pg" $h }; Cmd 'look=2 page=3'; Win 'light-m-pic-3' $h
@@ -89,7 +98,7 @@ Ini; $p=Start-Process 'old\litetray.exe' -PassThru; Start-Sleep 5; Strip 'strip-
 function Mem($p){ $p.Refresh(); "$([math]::Round($p.PrivateMemorySize64/1MB,1)) MB" }
 function Cpu($p,$s){ $p.Refresh(); $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep $s; $p.Refresh(); "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds-$c)) ms/${s}s" }
 Back 'code'
-foreach($e in @(@('old','old\litetray.exe'),@('new',$new),@('old','old\litetray.exe'),@('new',$new))){ foreach($look in 'live','board'){
+foreach($e in @(@('old','old\litetray.exe'),@('new',$new))){ foreach($look in 'live','board'){
  Ini $look; (Get-Content "$d\settings.ini") -replace 'first_run_done = true','first_run_done = false' | Set-Content "$d\settings.ini"
  $p=Start-Process $e[1] -PassThru; Start-Sleep 5; Get-Process SystemSettings -EA SilentlyContinue | Stop-Process -Force; $h=Hwnd; [W]::SetForegroundWindow($h)|Out-Null; Start-Sleep 3
  $a=Mem $p; $b=Cpu $p 6; [W]::ShowWindow($h,3)|Out-Null; Start-Sleep 3; $c=Mem $p; $k=Cpu $p 6; [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,0,0,0x83)|Out-Null; Start-Sleep 5; $q=Mem $p

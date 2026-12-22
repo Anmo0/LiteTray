@@ -61,6 +61,8 @@ impl App {
                 "look" => { self.settings.settings_style = n as u32; self.dress_settings(); self.update_settings_window(); }
                 "page" => if let Some(w) = &self.settings_win { w.global::<Prefs>().set_page(n) },
                 "open" => self.open_settings(),
+                // Lets the window be larger than the CI screen, for the 2560x1440 pictures.
+                "huge" => if let Some(w) = &self.settings_win { use slint::winit_030::WinitWindowAccessor; w.window().with_winit_window(|x| x.set_max_inner_size(Some(slint::winit_030::winit::dpi::PhysicalSize::new(4000u32, 3000u32)))); },
                 "close" => if let Some(w) = &self.settings_win { let _ = w.hide(); },
                 "size" => { self.settings.counter_size = n as u32; self.prayer_item = None; self.pomodoro_item = None; self.tick_prayer(); self.tick_pomodoro(); self.refresh_battery_icons(); }
                 "lang" => { self.settings.prayer_lang = v.into(); self.prayer_item = None; self.pomodoro_item = None; self.tick_prayer(); self.tick_pomodoro(); }
