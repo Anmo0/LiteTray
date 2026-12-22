@@ -433,6 +433,7 @@ fn main() {
     // Prayer readout and card countdowns (each tick schedules the next one).
     with_app(|a| a.tick_prayer());
     with_app(|a| a.tick_pomodoro());
+    with_app(|a| a.demo_start());
     let hourly = slint::Timer::default();
     hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 

@@ -12,6 +12,7 @@ mod pomodoro;
 mod window;
 mod wiring;
 mod helpers;
+mod demo;
 
 pub(crate) use helpers::*;
 pub(crate) use pomodoro::Do;
