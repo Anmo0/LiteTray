@@ -80,6 +80,7 @@ impl App {
             osd.unask();
         }
         self.tick_pomodoro();
+        self.update_live();
     }
 
     /// New lengths, from the controls or from Settings. What is running keeps its end; they
