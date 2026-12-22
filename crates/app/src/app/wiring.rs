@@ -180,6 +180,32 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
             a.notice("Notices show here");
         }
     }));
+    // A new look shows itself at once.
+    w.on_notice_style_changed(|i| with_app(move |a| {
+        a.settings.notice_style = (i.max(0) as u32).min(notice::STYLES.len() as u32 - 1);
+        save_settings(&a.settings);
+        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, "Brightness 60%").value("60%", Some(60)), osd::SHORT_MS);
+    }));
+    w.on_notice_all_toggled(|on| with_app(move |a| {
+        a.settings.notice_all = on;
+        save_settings(&a.settings);
+    }));
+    w.on_setup_picked(|i| with_app(move |a| a.apply(i as usize, false)));
+    w.on_brightness_moved(|v| with_app(move |a| {
+        // The monitor the board shows (all of them when linked).
+        if let Some(i) = a.monitors.iter().position(|m| m.level >= 0) {
+            a.set_level(i, v);
+            a.update_live();
+        }
+    }));
+    w.on_glass_changed(|| with_app(|a| a.ask_glass(false, false)));
+    w.global::<Panes>().on_placed(|n, x, y, w, h| with_app(move |a| a.tile_placed(n.max(0) as usize, (x, y, w, h))));
+    w.on_settings_style_changed(|i| with_app(move |a| {
+        a.settings.settings_style = (i.max(0) as u32).min(litetray_core::settings::SETTINGS_STYLES.len() as u32 - 1);
+        save_settings(&a.settings);
+        a.dress_settings();
+        a.update_settings_window();
+    }));
     w.on_start_with_windows_toggled(|on| {
         let _ = sys::set_start_with_windows(on);
     });

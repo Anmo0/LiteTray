@@ -40,6 +40,11 @@ fn batteries() -> Vec<BatteryRow> {
     ]
 }
 
+fn pick(name: &str, in_tray: bool) -> BatteryPick {
+    let gauge = BoardBattery { device: "\u{E962}".into(), name: name.into(), level: 82, charging: false, low: false };
+    BatteryPick { name: name.into(), in_tray, gauge, status: "82%, on battery".into() }
+}
+
 fn hwnd(w: &slint::Window) -> windows::Win32::Foundation::HWND {
     let wh = w.window_handle();
     match wh.window_handle().unwrap().as_raw() {
@@ -124,9 +129,9 @@ fn main() {
     s.set_notice_monitor(0);
     s.set_start_with_windows(true);
     s.set_batteries(model(vec![
-        BatteryPick { name: "Wireless mouse".into(), in_tray: true },
-        BatteryPick { name: "Wireless headset".into(), in_tray: true },
-        BatteryPick { name: "USB headset".into(), in_tray: false },
+        pick("Wireless mouse", true),
+        pick("Wireless headset", true),
+        pick("USB headset", false),
     ]));
     s.set_layout_fix(true);
     let integ = |name: &str, detail: &str, found: bool, enabled: bool| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled };

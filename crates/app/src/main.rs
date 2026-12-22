@@ -6,8 +6,9 @@
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::brightness::{step, Calibration};
+use litetray_core::notice::{self, glyph, Notice};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -88,6 +89,10 @@ struct App {
     flyout_hwnd: Option<HWND>,
     flyout_hidden_at: Instant,
     settings_win: Option<SettingsWindow>,
+    /// The glass of the Settings window, while it is open.
+    glass: Option<app::SettingsGlass>,
+    /// Where the board's tiles lie in it: x, y, width, height.
+    board_tiles: [(f32, f32, f32, f32); 8],
     status: String,
     hotkey_status: String,
     fix_tx: layout_fix::FixSender,
@@ -306,6 +311,8 @@ fn main() {
         flyout_hwnd: None,
         flyout_hidden_at: Instant::now() - Duration::from_secs(1),
         settings_win: None,
+        glass: None,
+        board_tiles: Default::default(),
         status: String::new(),
         hotkey_status: String::new(),
         fix_tx: layout_fix::spawn(|o| {
@@ -317,7 +324,7 @@ fn main() {
                 _ => None,
             };
             if let Some(t) = why {
-                post(move |a| a.notice(t));
+                post(move |a| a.warn(t));
             }
             paths::log(&match o {
                 layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),

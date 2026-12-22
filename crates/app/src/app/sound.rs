@@ -18,7 +18,7 @@ impl App {
         if let Some(i) = next_in_cycle(self.settings.setups.len(), cur) {
             self.apply(i, true);
         } else {
-            self.notice("No Sound Setups yet");
+            self.warn("No Sound Setups yet");
         }
     }
 
@@ -48,8 +48,8 @@ impl App {
                 self.status = error.clone().unwrap_or_default();
                 if notify {
                     match &error {
-                        Some(e) => self.notice(&format!("{name}: {e}")),
-                        None => self.notice(&name),
+                        Some(e) => self.warn(&format!("{name}: {e}")),
+                        None => self.sound_notice(&name, Some("Sound setup")),
                     }
                 }
                 if error.is_none() {
@@ -176,7 +176,7 @@ impl App {
             obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(&format!("OBS \u{2192} {scene}")),
             obs::Outcome::Done { scene, fixed } => self.notice(&format!("OBS \u{2192} {scene} (fixed {})", fixed.join(", "))),
             obs::Outcome::NotRunning => {}
-            obs::Outcome::Failed(e) => self.notice(&format!("OBS: {e}")),
+            obs::Outcome::Failed(e) => self.warn(&format!("OBS: {e}")),
         }
     }
 
@@ -197,7 +197,7 @@ impl App {
         paths::log(&format!("sonar {s:?}"));
         if let Some(st) = s.as_ref() {
             for n in &st.notices {
-                self.notice(n);
+                self.sound_notice(n, None);
             }
         }
         // The reply to Save: its devices, or Sonar couldn't be read.
@@ -212,7 +212,7 @@ impl App {
             }
             Some(Some(_)) | None if self.sonar_save_pending => {
                 self.sonar_save_pending = false;
-                self.notice("Sonar not reachable");
+                self.warn("Sonar not reachable");
             }
             _ => {}
         }
@@ -220,7 +220,7 @@ impl App {
         let mut s = if self.settings.sonar { s } else { None };
         // The headset switch moved Sonar's output.
         if let Some(name) = s.as_mut().and_then(|s| s.moved.take()) {
-            self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)));
+            self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)), Some("Sonar output"));
         }
         // While the master slider is being dragged, keep its value rather than an older reading.
         if Instant::now() < self.master_dragged_until {
@@ -250,7 +250,7 @@ impl App {
         // Sonar plays through this device: make sure Windows doesn't have it muted.
         let _ = self.audio.send(audio_thread::Cmd::Unmute(d.id.clone()));
         let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
-        self.notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)));
+        self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)), Some("Sonar output"));
         self.update_flyout();
     }
 }

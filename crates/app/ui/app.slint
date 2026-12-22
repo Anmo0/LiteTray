@@ -1,4 +1,6 @@
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
+import { LiveInfo, PageInfo, BoardBattery, BoardSetup, Gauge, LiveNav, Rail, LookPicker, Board, Tone, Panes, Shine } from "settings_looks.slint";
+export { Panes }
 
 export struct SetupChip { name: string, active: bool, index: int }
 /// One line of chips; Rust wraps chips into lines that fit the flyout width.
@@ -202,33 +204,35 @@ component CellTile inherits HorizontalLayout {
     Rectangle { width: 5px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 2px; background: #ffffff40; }
 }
 
-// Segments: a light list, the level as ten small blocks.
+// Segments: the level as ten bright blocks on a dark card (owner, 2026-12-22: the light one had
+// too little contrast; dark, with more green).
 component SegmentRow inherits HorizontalLayout {
     in property <BatteryRow> b;
     padding: 12px;
-    spacing: 12px;
-    property <color> ink: root.b.charging ? #2f9e44 : (root.b.low ? #e03131 : #1d1d1f);
-    Rectangle {
-        width: 36px; height: 36px; border-radius: 18px; background: #f0f0f3;
-        y: (parent.height - self.height) / 2;
-        Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #3a3a3c; }
-    }
+    padding-top: 11px;
+    padding-bottom: 11px;
+    spacing: 14px;
+    property <color> ink: root.b.low ? BatteryLook.red : BatteryLook.green;
+    Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; color: white; horizontal-alignment: center; vertical-alignment: center; }
     VerticalLayout {
-        spacing: 6px;
+        spacing: 7px;
         alignment: center;
         HorizontalLayout {
-            Text { text: root.b.name; font-size: 13px; font-weight: 600; color: #1d1d1f; horizontal-stretch: 1; overflow: elide; }
-            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 13px; font-weight: 700; color: root.ink; }
+            spacing: 6px;
+            Text { text: root.b.name; font-size: 14px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 14px; color: BatteryLook.green; vertical-alignment: center; }
+            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 18px; font-weight: 700; color: root.b.low ? BatteryLook.red : white; vertical-alignment: center; }
         }
         if root.b.level >= 0: HorizontalLayout {
-            spacing: 3px;
-            height: 6px;
+            spacing: 4px;
+            height: 14px;
             for k in 10: Rectangle {
-                border-radius: 2px;
-                background: k < round(root.b.level / 10) ? (root.b.charging ? #40c057 : (root.b.low ? #fa5252 : #1d1d1f)) : #e5e5ea;
+                border-radius: 3px;
+                // Any charge at all lights the first block.
+                background: k < max(1, round(root.b.level / 10)) ? root.ink : #ffffff2e;
             }
         }
-        Text { text: root.b.status; font-size: 11px; color: #86868b; }
+        Text { text: root.b.status; font-size: 12px; color: #ffffffb8; }
     }
 }
 
@@ -239,7 +243,7 @@ export component BatteryCard inherits Window {
     width: 340px;
     // 0 classic, 1 bars, 2 rings, 3 cells, 4 segments (Settings > Batteries > Card style).
     in property <int> style;
-    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #f5f5f7 : Palette.background;
+    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #121513 : Palette.background;
     in property <[BatteryRow]> batteries;
     // The window is exactly as tall as what it shows. Left to itself it keeps an older, taller
     // size (another look, more devices), and the spare space pushed the header down.
@@ -259,7 +263,7 @@ export component BatteryCard inherits Window {
                 font-size: root.style == 0 ? 14px : 15px;
                 font-weight: 600;
                 vertical-alignment: center;
-                color: root.style == 0 ? Palette.foreground : (root.style == 4 ? #1d1d1f : white);
+                color: root.style == 0 ? Palette.foreground : white;
             }
         }
         if root.style == 0: VerticalLayout {
@@ -289,10 +293,10 @@ export component BatteryCard inherits Window {
         }
         if root.style == 4: Rectangle {
             border-radius: 12px;
-            background: white;
+            background: #ffffff0f;
             VerticalLayout {
                 for b[i] in root.batteries: VerticalLayout {
-                    if i > 0: Rectangle { height: 1px; background: #0000000f; }
+                    if i > 0: Rectangle { height: 1px; background: #ffffff1a; }
                     SegmentRow { b: b; }
                 }
             }
@@ -724,7 +728,7 @@ export component Flyout inherits Window {
 
 export struct SetupEdit { name: string, default-index: int, comms-index: int, release: bool }
 export struct CalibrationEdit { name: string, min: int, max: int }
-export struct BatteryPick { name: string, in-tray: bool }
+export struct BatteryPick { name: string, in-tray: bool, gauge: BoardBattery, status: string }
 // An optional integration: found on this PC or not, and turned on or not.
 export struct IntegrationRow { name: string, detail: string, found: bool, enabled: bool }
 
@@ -735,40 +739,11 @@ export struct IntegrationRow { name: string, detail: string, found: bool, enable
 global SettingsStyle {
     out property <string> icons: "Segoe Fluent Icons";
     out property <length> row-height: 64px;
-    out property <length> card-radius: 8px;
-    // Cards sit a shade off the window background, like Windows' own setting cards.
-    out property <brush> card: Palette.foreground.with-alpha(0.045);
-    out property <brush> card-border: Palette.foreground.with-alpha(0.08);
-    out property <brush> dim: Palette.foreground.with-alpha(0.62);
-}
-
-component NavItem inherits Rectangle {
-    in property <string> icon;
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked;
-    height: 38px;
-    border-radius: 5px;
-    background: selected ? Palette.foreground.with-alpha(0.08) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
-    animate background { duration: 120ms; }
-    // The accent pill on the selected page, as in Windows Settings.
-    Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.selected ? 16px : 0px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 1.5px;
-        background: Palette.accent-background;
-        animate height { duration: 150ms; easing: ease-out; }
-    }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 10px;
-        spacing: 14px;
-        Text { text: root.icon; font-family: SettingsStyle.icons; font-size: 16px; vertical-alignment: center; width: 18px; }
-        Text { text: root.text; font-size: 14px; vertical-alignment: center; font-weight: root.selected ? 600 : 400; }
-    }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    out property <length> card-radius: 18px;
+    // Cards are panes of their own, lit from above.
+    out property <brush> card: Tone.card;
+    out property <brush> card-border: Tone.line;
+    out property <brush> dim: Palette.foreground.with-alpha(0.72);
 }
 
 // A titled group of rows.
@@ -777,13 +752,14 @@ component Card inherits Rectangle {
     border-radius: SettingsStyle.card-radius;
     border-width: 1px;
     border-color: SettingsStyle.card-border;
+    Shine {}
     VerticalLayout { @children }
 }
 
 // The line between two rows of a card.
 component Divider inherits Rectangle {
     height: 1px;
-    background: SettingsStyle.card-border;
+    background: Tone.rule;
 }
 
 // One setting: icon, title and description on the left, the control (children) on the right.
@@ -873,6 +849,47 @@ export component SettingsWindow inherits Window {
     min-width: 780px;
     min-height: 520px;
     background: Palette.background;
+    // 0 live, 1 board, 2 pictures (General > Settings window).
+    in-out property <int> style;
+    // The glass: the screen behind the window seen through it, painted by LiteTray (glass.rs) at
+    // the window's own size, for dark or light text.
+    in property <image> glass;
+    in property <bool> glass-dark;
+    out property <bool> dark: Tone.dark;
+    // Told when the glass has to be painted again.
+    property <int> shape: root.style * 2 + (root.home ? 1 : 0);
+    changed shape => { root.glass-changed(); }
+    changed dark => { root.glass-changed(); }
+    callback glass-changed();
+    callback settings-style-changed(int);
+    // On-screen notices: 0 classic, 1 clear glass, 2 colour glass, 3 ring, 4 capsule.
+    in-out property <int> notice-style;
+    callback notice-style-changed(int);
+    in-out property <bool> notice-all;
+    callback notice-all-toggled(bool);
+    // The board is the first thing its look shows; a tile opens a page and Back returns.
+    property <bool> home: root.style == 1 && root.page < 0;
+    // What each page is doing now, for the live sidebar and the board.
+    in property <[LiveInfo]> live;
+    in property <string> output-now;
+    in property <string> output-detail;
+    in property <[BoardSetup]> board-setups;
+    callback setup-picked(int);
+    in property <[BoardBattery]> board-batteries;
+    in property <string> prayer-next;
+    in property <string> prayer-left;
+    in property <string> prayer-place;
+    in property <[float]> prayer-marks;
+    in property <float> prayer-now;
+    in property <string> pomodoro-time;
+    in property <string> pomodoro-detail;
+    in property <int> pomodoro-tone;
+    in property <int> brightness: -1;
+    in property <string> brightness-detail;
+    callback brightness-moved(int);
+    in property <[string]> connected;
+    in property <string> version;
+    in property <string> version-detail;
     default-font-family: "Segoe UI Variable Text";
 
     in property <[string]> devices;
@@ -918,7 +935,8 @@ export component SettingsWindow inherits Window {
     in property <string> update-status;
     // The version of an available update, or empty.
     in property <string> update-version;
-    // The page shown: 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Keyboard, 6 Integrations.
+    // The page shown: 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard,
+    // 7 Integrations; -1 the home board (board look only).
     in-out property <int> page: 0;
 
     callback add-from-current();
@@ -975,50 +993,77 @@ export component SettingsWindow inherits Window {
     in-out property <int> counter-size: 1;
     callback counter-size-changed(int);
 
-    property <[{icon: string, text: string}]> pages: [
-        { icon: "\u{E713}", text: "General" },
-        { icon: "\u{E767}", text: "Sound" },
-        { icon: "\u{E706}", text: "Display" },
-        { icon: "\u{E83F}", text: "Batteries" },
-        { icon: "\u{E787}", text: "Prayer times" },
-        { icon: "\u{E916}", text: "Pomodoro" },
-        { icon: "\u{E765}", text: "Keyboard" },
-        { icon: "\u{E71B}", text: "Integrations" },
+    property <[PageInfo]> pages: [
+        { icon: "\u{E713}", text: "General", short: "General" },
+        { icon: "\u{E767}", text: "Sound", short: "Sound" },
+        { icon: "\u{E706}", text: "Display", short: "Display" },
+        { icon: "\u{E83F}", text: "Batteries", short: "Batteries" },
+        { icon: "\u{E787}", text: "Prayer times", short: "Prayer" },
+        { icon: "\u{E916}", text: "Pomodoro", short: "Pomodoro" },
+        { icon: "\u{E765}", text: "Keyboard", short: "Keyboard" },
+        { icon: "\u{E71B}", text: "Integrations", short: "Apps" },
     ];
 
-    HorizontalLayout {
+    if root.glass.width > 0 && root.glass-dark == root.dark: Image {
+        width: 100%;
+        height: 100%;
+        source: root.glass;
+        image-fit: fill;
+    }
+
+    if root.home: Board {
+        output: root.output-now;
+        output-detail: root.output-detail;
+        setups: root.board-setups;
+        batteries: root.board-batteries;
+        prayer <=> root.prayer;
+        prayer-next: root.prayer-next;
+        prayer-left: root.prayer-left;
+        prayer-city: root.prayer-place;
+        prayer-marks: root.prayer-marks;
+        prayer-now: root.prayer-now;
+        pomodoro <=> root.pomodoro;
+        pomodoro-time: root.pomodoro-time;
+        pomodoro-detail: root.pomodoro-detail;
+        pomodoro-tone: root.pomodoro-tone;
+        brightness: root.brightness;
+        brightness-detail: root.brightness-detail;
+        layout-fix <=> root.layout-fix;
+        connected: root.connected;
+        version: root.version;
+        version-detail: root.version-detail;
+        open(i) => { root.page = i; }
+        setup-picked(i) => { root.setup-picked(i); }
+        prayer-toggled(v) => { root.prayer-toggled(v); }
+        pomodoro-toggled(v) => { root.pomodoro-toggled(v); }
+        layout-fix-toggled(v) => { root.layout-fix-toggled(v); }
+        brightness-moved(v) => { root.brightness-moved(v); }
+    }
+
+    if !root.home: HorizontalLayout {
         // ---- Sidebar ----
-        VerticalLayout {
-            width: 236px;
-            padding: 14px;
-            padding-top: 18px;
-            spacing: 4px;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-bottom: 18px;
-                spacing: 10px;
-                Image { source: @image-url("../../../assets/litetray_64.png"); width: 24px; height: 24px; }
-                Text { text: "LiteTray"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
-            }
-            for p[i] in root.pages: NavItem {
-                icon: p.icon;
-                text: p.text;
-                selected: root.page == i;
-                clicked => { root.page = i; }
-            }
-            Rectangle { vertical-stretch: 1; }
-        }
+        if root.style == 0: LiveNav { pages: root.pages; live: root.live; page <=> root.page; }
+        if root.style == 1: Rectangle { width: 28px; }
+        if root.style == 2: Rail { pages: root.pages; page <=> root.page; }
 
         // ---- The page ----
         VerticalLayout {
             horizontal-stretch: 1;
-            padding-top: 18px;
-            Text {
-                text: root.pages[root.page].text;
-                font-size: 28px;
-                font-weight: 600;
+            padding-top: 6px;
+            HorizontalLayout {
                 height: 52px;
-                vertical-alignment: center;
+                spacing: 10px;
+                if root.style == 1: VerticalLayout {
+                    alignment: center;
+                    IconButton { icon: "\u{E72B}"; clicked => { root.page = -1; } }
+                }
+                Text {
+                    text: root.pages[root.page].text;
+                    font-size: 28px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
             }
             ScrollView {
                 vertical-stretch: 1;
@@ -1054,7 +1099,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 icon: "\u{E7F4}";
                                 title: "On-screen notices";
-                                description: "The screen that shows volume, brightness and sound setup notices.";
+                                description: "The screen that shows LiteTray's own messages.";
                                 ComboBox {
                                     width: 220px;
                                     model: root.monitor-names;
@@ -1075,6 +1120,59 @@ export component SettingsWindow inherits Window {
                                     selected => { root.counter-size-changed(self.current-index); }
                                 }
                             }
+                        }
+                        GroupTitle { text: "Looks"; }
+                        if root.style == 2: LookPicker {
+                            title: "On-screen notices";
+                            description: "Volume, microphone and brightness messages. Pick one to see it.";
+                            names: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
+                            pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
+                            current <=> root.notice-style;
+                            picked(i) => { root.notice-style-changed(i); }
+                        }
+                        Card {
+                            if root.style != 2: Row {
+                                icon: "\u{E790}";
+                                title: "On-screen notice style";
+                                description: "Volume, microphone and brightness messages. Pick one to see it.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
+                                    current-index <=> root.notice-style;
+                                    selected => { root.notice-style-changed(self.current-index); }
+                                }
+                            }
+                            if root.style != 2: Divider { }
+                            Row {
+                                icon: "\u{E7F4}";
+                                title: "Use this style for every message";
+                                description: "Battery, Pomodoro and updates too, instead of Windows notifications.";
+                                Switch {
+                                    text: self.checked ? "On" : "Off";
+                                    checked <=> root.notice-all;
+                                    toggled => { root.notice-all-toggled(self.checked); }
+                                }
+                            }
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
+                                icon: "\u{E713}";
+                                title: "Settings window";
+                                description: "How this window looks. You see what lies behind it through the glass.";
+                                ComboBox {
+                                    width: 160px;
+                                    model: ["Live sidebar", "Home board", "Pictures"];
+                                    current-index <=> root.style;
+                                    selected => { root.settings-style-changed(self.current-index); }
+                                }
+                            }
+                        }
+                        if root.style == 2: LookPicker {
+                            title: "Settings window";
+                            description: "How this window looks. You see what lies behind it through the glass.";
+                            names: ["Live sidebar", "Home board", "Pictures"];
+                            pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
+                            current: root.style;
+                            picked(i) => { root.settings-style-changed(i); }
                         }
                         GroupTitle { text: "Updates"; }
                         Card {
@@ -1305,6 +1403,14 @@ export component SettingsWindow inherits Window {
                     // ===== Batteries =====
                     if root.page == 3: VerticalLayout {
                         spacing: 8px;
+                        if root.style == 2: LookPicker {
+                            title: "Card style";
+                            description: "The card you get when you click the batteries on the taskbar.";
+                            names: ["Classic", "Bars", "Rings", "Cells", "Segments"];
+                            pictures: [@image-url("looks/battery-0.png"), @image-url("looks/battery-1.png"), @image-url("looks/battery-2.png"), @image-url("looks/battery-3.png"), @image-url("looks/battery-4.png")];
+                            current <=> root.battery-style;
+                            picked(i) => { root.battery-style-changed(i); }
+                        }
                         Note { text: "Devices with a battery found on this PC. Turn one off to keep it off the taskbar."; }
                         if root.batteries.length == 0: Card {
                             Row {
@@ -1316,14 +1422,25 @@ export component SettingsWindow inherits Window {
                         if root.batteries.length > 0: Card {
                             for b[i] in root.batteries: VerticalLayout {
                                 if i > 0: Divider { }
-                                Row {
-                                    icon: "\u{E83F}";
-                                    title: b.name;
-                                    description: "Show on the taskbar";
-                                    Switch {
-                                        text: self.checked ? "On" : "Off";
-                                        checked: b.in-tray;
-                                        toggled => { root.battery-toggled(i, self.checked); }
+                                Rectangle {
+                                    height: 62px;
+                                    HorizontalLayout {
+                                        padding-left: 18px;
+                                        padding-right: 16px;
+                                        spacing: 16px;
+                                        VerticalLayout { alignment: center; Gauge { b: b.gauge; } }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: b.name; font-size: 14px; overflow: elide; }
+                                            Text { text: b.in-tray ? b.status : b.status + ", hidden from the taskbar"; font-size: 12px; color: SettingsStyle.dim; overflow: elide; }
+                                        }
+                                        Switch {
+                                            text: self.checked ? "On" : "Off";
+                                            checked: b.in-tray;
+                                            toggled => { root.battery-toggled(i, self.checked); }
+                                        }
                                     }
                                 }
                             }
@@ -1332,12 +1449,12 @@ export component SettingsWindow inherits Window {
                             Row {
                                 icon: "\u{E7BA}";
                                 title: "Low battery notice";
-                                description: "A Windows notification when a device drops below this level. It comes once, then again after a charge.";
+                                description: "A message when a device drops below this level. It comes once, then again after a charge.";
                                 SpinBox { width: 110px; minimum: 5; maximum: 50; value: root.low-battery; edited(v) => { root.low-battery-changed(v); } }
                                 Text { text: "%"; vertical-alignment: center; color: SettingsStyle.dim; }
                             }
-                            Divider { }
-                            Row {
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
                                 icon: "\u{E790}";
                                 title: "Card style";
                                 description: "How the card looks when you click the batteries on the taskbar.";
@@ -1407,8 +1524,8 @@ export component SettingsWindow inherits Window {
                                     selected => { root.prayer-lang-changed(self.current-index); }
                                 }
                             }
-                            Divider { }
-                            Row {
+                            if root.style != 2: Divider { }
+                            if root.style != 2: Row {
                                 icon: "\u{E790}";
                                 title: "Card style";
                                 description: "How the card looks when you click the prayer time on the taskbar.";
@@ -1419,6 +1536,14 @@ export component SettingsWindow inherits Window {
                                     selected => { root.prayer-style-changed(self.current-index); }
                                 }
                             }
+                        }
+                        if root.style == 2: LookPicker {
+                            title: "Card style";
+                            description: "The card you get when you click the prayer time on the taskbar.";
+                            names: ["Classic", "Timeline", "Mihrab"];
+                            pictures: [@image-url("looks/prayer-0.png"), @image-url("looks/prayer-1.png"), @image-url("looks/prayer-2.png")];
+                            current <=> root.prayer-style;
+                            picked(i) => { root.prayer-style-changed(i); }
                         }
                         GroupTitle { text: "Any town, village or city"; }
                         Card {

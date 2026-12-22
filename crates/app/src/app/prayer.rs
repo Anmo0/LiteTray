@@ -136,6 +136,7 @@ impl App {
             self.prayer_item = Some(item);
             self.refresh_battery_icons();
         }
+        self.update_live();
         if self.prayer_card.window().is_visible() {
             let c = &self.prayer_card;
             c.set_style(self.settings.prayer_style as i32);

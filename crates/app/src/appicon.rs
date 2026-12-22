@@ -60,3 +60,12 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     }
     Some((w, h, px))
 }
+
+/// Windows' accent colour as 0xRRGGBB (its own blue when it can't be read).
+pub fn accent() -> u32 {
+    let (mut c, mut opaque) = (0u32, windows::core::BOOL(0));
+    match unsafe { windows::Win32::Graphics::Dwm::DwmGetColorizationColor(&mut c, &mut opaque) } {
+        Ok(()) if c & 0xFFFFFF != 0 => c & 0xFFFFFF,
+        _ => 0x0078D4,
+    }
+}
