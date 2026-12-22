@@ -74,25 +74,25 @@ Theme 0; Back 'code'; $env:LITETRAY_DEMO=$demo
 $p=Start-Process $exe -PassThru; Start-Sleep 5
 $w=[Diagnostics.Stopwatch]::StartNew()
 # ---- The counter and its controls, with a real mouse and keyboard ----
-Strip 'c1-ready'; Counter; Strip 'c2-focus'; Cmd 'ends=1104'
+Strip 'c1-ready'; $s=StripRect; Click ($s.l+60) (($s.t+$s.b)/2); Say "prayer card front: $([W]::Front())"; Shot 'q-prayer' 0 300 520 780; Click 1200 400; Counter; Strip 'c2-focus'; Start-Sleep -Milliseconds 1000; Strip 'c2b-focus'; Start-Sleep -Milliseconds 1000; Strip 'c2c-focus'; Cmd 'ends=1104'
 Counter $true; Start-Sleep -Milliseconds 700; Say "opened $(Open), front $([W]::Front())"; Corner 'p1-focus'; $r=Rect (Panel); $s=StripRect; Say "panel $($r.l),$($r.t),$($r.r),$($r.b) strip $($s.l),$($s.t),$($s.r),$($s.b)"
 Key 9; Key 9; Key 9; Corner 'p2-tabbed'; Key 27; Say "after Esc open: $(Open)"
 Counter $true; Say "open again: $(Open)"; Click 1200 400; Say "after a click outside open: $(Open)"
 Counter $true; In 170 164; Cmd 'x=1'; Corner 'p3-paused'; Strip 'c3-paused'
-In 268 67; Cmd 'x=1'; In 34 288; Cmd 'x=1'; Corner 'p4-longer'; Say ((Get-Content "$d\settings.ini") -match 'pomodoro' -join ' ; ')
+In 296 67; Cmd 'x=1'; In 308 288; Cmd 'x=1'; Corner 'p4-longer'; Say ((Get-Content "$d\settings.ini") -match 'pomodoro' -join ' ; ')
 In 170 164; In 170 387; Start-Sleep 1; Cmd 'x=1'; $h=[W]::FindWindow([NullString]::Value,'LiteTray Settings'); $r=Rect $h; Shot 's1-settings' ([math]::Max(0,$r.l)) ([math]::Max(0,$r.t)) ($r.r-$r.l) ([math]::Min($SH,$r.b)-[math]::Max(0,$r.t))
-Counter $true; In 34 332; Cmd 'x=1'; Shot 's2-both'; Cmd 'close=1'
+Counter $true; In 308 332; Cmd 'x=1'; Shot 's2-both'; Cmd 'close=1'
 # ---- The end of a focus and of a break ----
 Click 1200 400; Cmd 'ends=2'; Say "front before: $([W]::Front())"; Start-Sleep 3; Shot 'n1-focus-over-full'; Notice 'n1-focus-over'; Strip 'c4-break'
 Cmd 'notice=1'; Shot 'n2-other-notice' 460 700 1000 380; Start-Sleep 4; Notice 'n3-back-after-it'
 OnNotice 0.27 $false; Notice 'n4-hover'; OnNotice 0.27; Cmd 'x=1'; Say "notice gone: $((NoticeWin) -eq [IntPtr]::Zero)"
 Cmd 'ends=1'; Start-Sleep 2; OnNotice 0.52; Cmd 'x=1'; Cmd 'ends=1'; Start-Sleep 2; Notice 'n5-break-over'; Strip 'c5-finished'; Counter $true; Corner 'p5-finished'; Key 27
 OnNotice 0.3; Cmd 'x=1'; Strip 'c6-started-from-notice'
-Counter $true; In 60 219; Cmd 'x=1'; Corner 'p6-stopped'; Strip 'c7-stopped'; Key 27
+Counter $true; In 275 219; Cmd 'x=1'; Corner 'p6-stopped'; Strip 'c7-stopped'; Key 27
 $s=StripRect; Counter; Cmd 'after-click=1'; Click ($s.r-28) (($s.t+$s.b)/2) $true; Cmd 'after-right-click=1'; Say "right-click opened controls: $(Open)"
 Counter; Cmd 'x=1'; Counter $true; Say "held: $(Open)"; Counter $true; Say "held again (closes): $(Open)"; Cmd 'still-running=1'
 # ---- Asleep past everything ----
-Cmd 'do=click slept=-36000'; [W]::PostMessage([W]::FindWindow('LiteTrayMsg',[NullString]::Value),0x218,[IntPtr]0x12,[IntPtr]::Zero)|Out-Null; Start-Sleep 5; Notice 'n6-slept'; Cmd 'x=1'
+Cmd 'do=stop do=click slept=-36000'; [W]::PostMessage([W]::FindWindow('LiteTrayMsg',[NullString]::Value),0x218,[IntPtr]0x12,[IntPtr]::Zero)|Out-Null; Start-Sleep 5; Notice 'n6-slept'; Cmd 'x=1'
 # ---- Every look, two backgrounds ----
 foreach($bg in 'code','wall'){ Back $bg; foreach($st in 1,2,3,4){ Cmd "do=stop style=$st do=click ends=1"; Start-Sleep 2; Notice "look-$bg-$st" } }
 Cmd 'do=stop style=0 lang=en do=click ends=1'; Start-Sleep 2; Notice 'n7-english'; Counter $true; Corner 'p7-english'; Strip 'c8-english'; Key 27; Cmd 'do=stop lang=ar'
