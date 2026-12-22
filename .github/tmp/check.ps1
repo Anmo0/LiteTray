@@ -55,10 +55,10 @@ function Rect($h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $r 
 function Panel { [W]::FindWindow([NullString]::Value,'LiteTray Pomodoro') }
 function Open { [W]::IsWindowVisible((Panel)) }
 function StripRect { $bar=[W]::FindWindow('Shell_TrayWnd',[NullString]::Value); $s=[W]::FindWindowEx($bar,[IntPtr]::Zero,'LiteTrayStrip',[NullString]::Value); Rect $s }
-function Move($x,$y){ [W]::SetCursorPos([int]$x,[int]$y)|Out-Null; [W]::mouse_event(1,1,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
-function Click($x,$y,$right=$false){ Move $x $y; if($right){ [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero) } else { [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero) }; Start-Sleep -Milliseconds 500 }
+function MouseTo($x,$y){ [W]::SetCursorPos([int]$x,[int]$y)|Out-Null; [W]::mouse_event(1,1,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
+function Click($x,$y,$right=$false){ MouseTo $x $y; if($right){ [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero) } else { [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero) }; Start-Sleep -Milliseconds 500 }
 function Key($v,$shift=$false){ if($shift){[W]::keybd_event(16,0,0,[IntPtr]::Zero)}; [W]::keybd_event($v,0,0,[IntPtr]::Zero); [W]::keybd_event($v,0,2,[IntPtr]::Zero); if($shift){[W]::keybd_event(16,0,2,[IntPtr]::Zero)}; Start-Sleep -Milliseconds 250 }
-function Counter($hold=$false){ $s=StripRect; $x=$s.r-28*$script:Z; $y=($s.t+$s.b)/2; if(!$hold){ Click $x $y; return }; Move $x $y; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
+function Counter($hold=$false){ $s=StripRect; $x=$s.r-28*$script:Z; $y=($s.t+$s.b)/2; if(!$hold){ Click $x $y; return }; MouseTo $x $y; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
 function Strip($n){ $s=StripRect; Shot $n 0 $s.t ([math]::Min(460*$script:Z,$SW)) ($s.b-$s.t) }
 function Corner($n){ Shot $n 0 ($SH-[math]::Min($SH,520*$script:Z)) (520*$script:Z) ([math]::Min($SH,520*$script:Z)) }
 # A point of the panel in its own units (Arabic: counted from the right).
@@ -66,7 +66,7 @@ function In($x,$y,$right=$false){ $r=Rect (Panel); Click ($r.r-$x*$script:Z) ($r
 function NoticeWin { [W]::FindWindow('LiteTrayNotice',[NullString]::Value) }
 function Notice($n){ $h=NoticeWin; if($h -eq [IntPtr]::Zero){ Say "NO NOTICE for $n"; Shot $n; return }; $r=Rect $h; Say "notice ${n}: $($r.l),$($r.t),$($r.r),$($r.b) front=$([W]::Front())"; Shot $n ([math]::Max(0,$r.l-60)) ([math]::Max(0,$r.t-60)) ([math]::Min($SW,$r.r-$r.l+120)) ([math]::Min($SH-$r.t+60,$r.b-$r.t+220)) }
 # A press on the notice, from its left edge.
-function OnNotice($fx,$press=$true){ $r=Rect (NoticeWin); $x=$r.l+40*$script:Z+$fx*($r.r-$r.l-80*$script:Z); $y=($r.t+$r.b)/2; if($press){ Click $x $y } else { Move $x $y; Start-Sleep -Milliseconds 300 } }
+function OnNotice($fx,$press=$true){ $r=Rect (NoticeWin); $x=$r.l+40*$script:Z+$fx*($r.r-$r.l-80*$script:Z); $y=($r.t+$r.b)/2; if($press){ Click $x $y } else { MouseTo $x $y; Start-Sleep -Milliseconds 300 } }
 $script:Z=1.0
 $exe='target\release\litetray.exe'
 Set-Content "$d\settings.ini" "[general]`nfirst_run_done = true`nprayer = true`nprayer_city = Riyadh`nprayer_lang = ar`npomodoro = true`ncheck_updates = false`n" -Encoding ascii
@@ -100,7 +100,7 @@ Cmd 'do=stop style=0 lang=en do=click ends=1'; Start-Sleep 2; Notice 'n7-english
 $full=Start-Process powershell -ArgumentList '-WindowStyle','Hidden','-Command','Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.FormBorderStyle=0; $f.StartPosition=0; $f.Bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.BackColor=''DarkSlateGray''; $f.TopMost=$true; $f.Add_Shown({$f.Activate()}); [Windows.Forms.Application]::Run($f)' -PassThru
 Start-Sleep 4; Click 900 300; Cmd 'do=click ends=2'; Start-Sleep 3; Shot 'n8-over-fullscreen'; Notice 'n8b'; Stop-Process $full -Force; Start-Sleep 1; Cmd 'do=stop'
 # ---- Auto-hide ----
-Move 960 300; [W]::AutoHide($true); Start-Sleep 3; for($i=60;$i -ge 0;$i-=4){ [W]::mouse_event(0x8001,9000,[int](65535*($SH-1-$i)/$SH),0,[IntPtr]::Zero); Start-Sleep -Milliseconds 25 }; Start-Sleep 1; Counter $true; Start-Sleep 1; Corner 'p8-autohide'; $r=Rect (Panel); Say "auto-hide panel $($r.l),$($r.t),$($r.r),$($r.b)"; Key 27; Move 960 300; [W]::AutoHide($false); Start-Sleep 2
+MouseTo 960 300; [W]::AutoHide($true); Start-Sleep 3; for($i=60;$i -ge 0;$i-=4){ [W]::mouse_event(0x8001,9000,[int](65535*($SH-1-$i)/$SH),0,[IntPtr]::Zero); Start-Sleep -Milliseconds 25 }; Start-Sleep 1; Counter $true; Start-Sleep 1; Corner 'p8-autohide'; $r=Rect (Panel); Say "auto-hide panel $($r.l),$($r.t),$($r.r),$($r.b)"; Key 27; MouseTo 960 300; [W]::AutoHide($false); Start-Sleep 2
 # ---- Light, and 150% ----
 Theme 1; Back 'wall'; Cmd 'do=click ends=700'; Counter $true; Corner 'p9-light'; Key 27; Theme 0
 Say "dpi $([W]::Dpi(2))"; Start-Sleep 4; $script:Z=1.5; Counter $true; Start-Sleep -Milliseconds 500; Corner 'p10-150'; Key 27; Cmd 'ends=1'; Start-Sleep 2; Notice 'n9-150'; [W]::Dpi(0)|Out-Null; $script:Z=1.0; Start-Sleep 2
