@@ -271,10 +271,14 @@ impl App {
         let size = (px(w.get_wide()), px(w.get_high()));
         let (x, y) = litetray_core::placement::beside_taskbar(size, (at.x, at.y), four(screen), four(work), taskbar_rect(mon), px(12.0));
         w.window().set_position(slint::PhysicalPosition::new(x, y));
-        if let Some(hwnd) = self.pomodoro_hwnd {
-            unsafe {
-                let _ = SetForegroundWindow(hwnd);
-            }
+        self.focus_pomodoro_panel(8);
+    }
+
+    /// Tries again for a moment: the button that opened the controls may still be down.
+    fn focus_pomodoro_panel(&mut self, tries: u32) {
+        let Some(hwnd) = self.pomodoro_hwnd.filter(|_| self.pomodoro_open()) else { return };
+        if !take_focus(hwnd) && tries > 0 {
+            slint::Timer::single_shot(Duration::from_millis(80), move || with_app(move |a| a.focus_pomodoro_panel(tries - 1)));
         }
     }
 
@@ -308,6 +312,7 @@ impl App {
         };
         let length = |n: u32| SharedString::from(if ar { minutes(n, true) } else { format!("{n} min") });
         let later = |p| if phase == Some(p) { say("من الجولة الجاية", "From the next round") } else { SharedString::default() };
+        w.set_dark(!sys::light_apps());
         w.set_rtl(ar);
         w.set_words(PomodoroWords {
             title,

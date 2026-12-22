@@ -445,6 +445,13 @@ fn font_installed(name: &str) -> bool {
     }
 }
 
+/// Windows' app theme is light (Settings > Personalization > Colors).
+pub fn light_apps() -> bool {
+    let (mut v, mut n) = (1u32, 4u32);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as _), Some(&mut n)) };
+    r.is_err() || v == 1
+}
+
 /// The PC's current offset from UTC in hours, daylight saving included.
 pub fn utc_offset_hours() -> f64 {
     use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
