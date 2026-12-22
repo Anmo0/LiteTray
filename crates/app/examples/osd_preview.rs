@@ -1,7 +1,8 @@
 //! Shows sample notices on the notice monitor (a BenQ/ZOWIE screen if there is one), to look
-//! at the design. `cargo run --example osd_preview -- <look 0-4> "text" ...`
+//! at the design. "Brightness 60%" shows a level, "Microphone muted" a warning, "Sonar|Headset"
+//! a second line. `cargo run --example osd_preview -- <look 0-4> "text" ...`
 use litetray::{ddc, osd::{Osd, SHORT_MS}};
-use litetray_core::notice::{glyph, Notice, BLUE};
+use litetray_core::notice::{glyph, Notice, AMBER, BLUE, RED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn main() {
@@ -12,7 +13,15 @@ fn main() {
     println!("monitor {} {} {} {}", rect.left, rect.top, rect.right, rect.bottom);
     let osd = Osd::new().unwrap();
     for t in texts {
-        osd.show(&Notice::new(glyph::INFO, BLUE, &t), style, rect, 96, SHORT_MS);
+        let n = match t.rsplit_once(' ') {
+            Some((_, v)) if v.ends_with('%') => Notice::new(glyph::BRIGHTNESS, AMBER, &t).value(v, v.trim_end_matches('%').parse().ok()),
+            _ if t.contains("muted") => Notice::new(glyph::MIC_OFF, RED, &t),
+            _ => match t.split_once('|') {
+                Some((sub, title)) => Notice::new(glyph::SPEAKER, BLUE, title).detail(sub),
+                None => Notice::new(glyph::INFO, BLUE, &t),
+            },
+        };
+        osd.show(&n, style, rect, 96, SHORT_MS);
         let end = std::time::Instant::now() + std::time::Duration::from_millis(1800);
         while std::time::Instant::now() < end {
             unsafe {

@@ -14,9 +14,11 @@ export global Tone {
     out property <string> icons: "Segoe Fluent Icons";
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <brush> dim: Palette.foreground.with-alpha(0.66);
-    // A pane on the glass: lit from above, with a bright edge.
-    out property <brush> card: self.dark ? @linear-gradient(180deg, #ffffff1c 0%, #ffffff0d 100%) : @linear-gradient(180deg, #ffffffb8 0%, #ffffff80 100%);
-    out property <brush> line: self.dark ? #ffffff26 : #00000017;
+    // A pane on the glass: a shade under it so the text reads, lit from above, with a fine edge.
+    out property <brush> card: self.dark ? @linear-gradient(180deg, #20222a80 0%, #0c0d1294 100%) : @linear-gradient(180deg, #ffffffc4 0%, #ffffff94 100%);
+    out property <brush> line: self.dark ? #ffffff2b : #ffffffe0;
+    // Between two rows of a card.
+    out property <brush> rule: self.dark ? #ffffff17 : #00000014;
     out property <brush> track: Palette.foreground.with-alpha(0.15);
     // Each state in a shade that reads on that theme's glass.
     out property <color> blue: self.dark ? #60cdff : #0067c0;
@@ -35,6 +37,29 @@ component Glyph inherits Text {
     font-family: Tone.icons;
     vertical-alignment: center;
     horizontal-alignment: center;
+}
+
+// Where the board's tiles lie. LiteTray paints them into the glass behind the window, as panes
+// that bend it; the tiles themselves then draw only what's on them.
+export global Panes {
+    in property <bool> painted;
+    callback placed(int, length, length, length, length);
+}
+
+// The light a pane catches: a line along its top edge, bright towards the left, and a weaker one
+// along the bottom.
+export component Shine inherits Rectangle {
+    in property <length> inset: 18px;
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: root.inset; y: 0; height: 1px; width: max(0px, root.width - 2 * root.inset);
+        background: Tone.dark ? @linear-gradient(90deg, #ffffff00 0%, #ffffff9e 16%, #ffffff40 58%, #ffffff00 100%) : @linear-gradient(90deg, #ffffff00 0%, #ffffff 20%, #ffffff 70%, #ffffff00 100%);
+    }
+    Rectangle {
+        x: root.inset; y: root.height - 1px; height: 1px; width: max(0px, root.width - 2 * root.inset);
+        background: Tone.dark ? @linear-gradient(90deg, #ffffff00 0%, #ffffff24 50%, #ffffff70 86%, #ffffff00 100%) : @linear-gradient(90deg, #00000000 0%, #00000014 50%, #0000001c 86%, #00000000 100%);
+    }
 }
 
 // A device's level as a ring, drawn clockwise from the top, around its icon.
@@ -74,14 +99,13 @@ export component LiveNav inherits VerticalLayout {
     alignment: start;
     for p[i] in root.pages: Rectangle {
         height: 44px;
-        border-radius: 6px;
-        background: root.page == i ? Palette.foreground.with-alpha(0.09) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
-        if root.page == i: Rectangle { x: 0; width: 3px; height: 18px; border-radius: 1.5px; background: Palette.accent-background; }
+        border-radius: 14px;
+        background: root.page == i ? Palette.foreground.with-alpha(0.13) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
         HorizontalLayout {
             padding-left: 14px;
             padding-right: 14px;
             spacing: 14px;
-            Glyph { text: p.icon; font-size: 17px; width: 20px; }
+            Glyph { text: p.icon; font-size: 17px; width: 20px; color: root.page == i ? Tone.blue : Palette.foreground.with-alpha(0.85); }
             Text { text: p.text; font-size: 14px; vertical-alignment: center; font-weight: root.page == i ? 600 : 400; }
             Text { text: root.live[i].text; font-size: 13px; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; overflow: elide; color: Tone.of(root.live[i].tone); }
         }
@@ -99,9 +123,8 @@ export component Rail inherits VerticalLayout {
     alignment: start;
     for p[i] in root.pages: Rectangle {
         height: 58px;
-        border-radius: 6px;
-        background: root.page == i ? Palette.foreground.with-alpha(0.09) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
-        if root.page == i: Rectangle { x: 0; width: 3px; height: 26px; border-radius: 1.5px; background: Palette.accent-background; }
+        border-radius: 16px;
+        background: root.page == i ? Palette.foreground.with-alpha(0.13) : (ta.has-hover ? Palette.foreground.with-alpha(0.05) : transparent);
         VerticalLayout {
             alignment: center;
             spacing: 4px;
@@ -126,9 +149,10 @@ export component LookPicker inherits Rectangle {
     property <int> rows: ceil(root.names.length / root.columns);
     height: 262px;
     background: Tone.card;
-    border-radius: 8px;
+    border-radius: 18px;
     border-width: 1px;
     border-color: Tone.line;
+    Shine {}
     HorizontalLayout {
         x: 0; y: 0;
         width: root.width;
@@ -174,17 +198,23 @@ export component LookPicker inherits Rectangle {
 
 // ---------- Board: every tool as a live tile; a click opens its page ----------
 component Tile inherits Rectangle {
+    in property <int> n;
+    // Tells where it lies whenever that changes.
+    property <length> spot: self.absolute-position.x + 3.17 * self.absolute-position.y + 7.31 * self.width + 13.7 * self.height;
+    function tell() { Panes.placed(root.n, root.absolute-position.x, root.absolute-position.y, root.width, root.height); }
+    init => { root.tell(); }
+    changed spot => { root.tell(); }
     in property <string> icon;
     in property <string> title;
     in property <bool> switchable;
     in-out property <bool> on;
     callback open();
     callback toggled(bool);
-    background: ta.has-hover ? Palette.foreground.with-alpha(0.085) : Tone.card;
-    animate background { duration: 120ms; }
-    border-radius: 8px;
-    border-width: 1px;
+    background: Panes.painted ? transparent : Tone.card;
+    border-radius: 18px;
+    border-width: Panes.painted ? 0px : 1px;
     border-color: Tone.line;
+    Rectangle { border-radius: 18px; background: Palette.foreground.with-alpha(ta.has-hover ? 0.05 : 0.0); animate background { duration: 120ms; } }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
     VerticalLayout {
         padding: 16px;
@@ -242,6 +272,7 @@ export component Board inherits VerticalLayout {
         spacing: 12px;
         vertical-stretch: 5;
         Tile {
+            n: 0;
             icon: "\u{E767}"; title: "Sound";
             horizontal-stretch: 1;
             open => { root.open(1); }
@@ -270,6 +301,7 @@ export component Board inherits VerticalLayout {
             }
         }
         Tile {
+            n: 1;
             icon: "\u{E83F}"; title: "Batteries";
             width: root.width * 0.41;
             open => { root.open(3); }
@@ -289,6 +321,7 @@ export component Board inherits VerticalLayout {
         spacing: 12px;
         vertical-stretch: 4;
         Tile {
+            n: 2;
             icon: "\u{E787}"; title: "Prayer times"; switchable: true;
             on <=> root.prayer;
             toggled(v) => { root.prayer-toggled(v); }
@@ -324,6 +357,7 @@ export component Board inherits VerticalLayout {
             }
         }
         Tile {
+            n: 3;
             icon: "\u{E916}"; title: "Pomodoro"; switchable: true;
             on <=> root.pomodoro;
             toggled(v) => { root.pomodoro-toggled(v); }
@@ -336,6 +370,7 @@ export component Board inherits VerticalLayout {
             }
         }
         Tile {
+            n: 4;
             icon: "\u{E706}"; title: "Display";
             width: root.width * 0.24;
             open => { root.open(2); }
@@ -356,6 +391,7 @@ export component Board inherits VerticalLayout {
         spacing: 12px;
         vertical-stretch: 3;
         Tile {
+            n: 5;
             icon: "\u{E765}"; title: "Keyboard"; switchable: true;
             on <=> root.layout-fix;
             toggled(v) => { root.layout-fix-toggled(v); }
@@ -375,6 +411,7 @@ export component Board inherits VerticalLayout {
             }
         }
         Tile {
+            n: 6;
             icon: "\u{E71B}"; title: "Integrations";
             horizontal-stretch: 1;
             open => { root.open(7); }
@@ -390,6 +427,7 @@ export component Board inherits VerticalLayout {
             }
         }
         Tile {
+            n: 7;
             icon: "\u{E713}"; title: "General";
             width: root.width * 0.28;
             open => { root.open(0); }

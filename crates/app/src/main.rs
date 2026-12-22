@@ -89,6 +89,8 @@ struct App {
     flyout_hwnd: Option<HWND>,
     flyout_hidden_at: Instant,
     settings_win: Option<SettingsWindow>,
+    /// The glass of the Settings window, while it is open.
+    glass: Option<app::SettingsGlass>,
     status: String,
     hotkey_status: String,
     fix_tx: layout_fix::FixSender,
@@ -307,6 +309,7 @@ fn main() {
         flyout_hwnd: None,
         flyout_hidden_at: Instant::now() - Duration::from_secs(1),
         settings_win: None,
+        glass: None,
         status: String::new(),
         hotkey_status: String::new(),
         fix_tx: layout_fix::spawn(|o| {

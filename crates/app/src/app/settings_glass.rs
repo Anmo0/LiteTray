@@ -1,0 +1,264 @@
+//! The glass of the Settings window: the screen behind the window, seen through it.
+//!
+//! A thread keeps a shrunk picture of the screen while Settings is open and paints the window's
+//! part of it as glass (`litetray_core::glass`). Moving the window only paints again from the
+//! picture; what lies behind the window is photographed again when Settings comes to the front,
+//! when it stops moving, and every other second while it is in front. The picture is painted,
+//! not left to Windows' acrylic, because that goes flat whenever the window isn't in front or
+//! transparency effects are off, and can't bend anything. Closing Settings ends all of it.
+
+use crate::*;
+use litetray_core::glass::{self, Scene};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use windows::Win32::Foundation::{COLORREF, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_TEXT_COLOR, DWMWINDOWATTRIBUTE};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+
+/// One pixel of the kept picture stands for this many screen pixels each way.
+const CELL: i32 = 4;
+/// How soft the window's glass is, in screen pixels at 100% scaling.
+const BLUR: f32 = 14.0;
+
+/// What the glass has to look like now.
+#[derive(Clone, Default)]
+struct Ask {
+    hwnd: isize,
+    /// Photograph what's behind the window first.
+    look: bool,
+    moved: bool,
+    dark: bool,
+    scale: f32,
+    panes: Vec<(f32, f32, f32, f32, f32)>,
+}
+
+/// Lives while Settings is open.
+pub(crate) struct SettingsGlass {
+    tx: Sender<Ask>,
+    hwnd: isize,
+    /// The board's tiles: x, y, width, height.
+    tiles: [(f32, f32, f32, f32); 8],
+    _watch: slint::Timer,
+}
+
+impl App {
+    /// Settings has a (new) window: starts its glass. The window stays hidden from view until
+    /// the first glass is in it, so it doesn't open grey.
+    fn start_glass(&mut self, hwnd: isize) {
+        attribute(hwnd, DWMWA_CLOAK, 1);
+        slint::Timer::single_shot(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
+        let (tx, rx) = channel();
+        std::thread::spawn(move || work(rx));
+        let watch = slint::Timer::default();
+        watch.start(slint::TimerMode::Repeated, Duration::from_secs(2), || with_app(|a| a.watch_glass()));
+        let tiles = self.glass.take().map(|g| g.tiles).unwrap_or_default();
+        self.glass = Some(SettingsGlass { tx, hwnd, tiles, _watch: watch });
+        self.ask_glass(true, false);
+    }
+
+    /// Every other second: looks again while Settings is in front, and ends with the window.
+    fn watch_glass(&mut self) {
+        let Some(g) = &self.glass else { return };
+        if !self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
+            self.glass = None;
+            if let Some(w) = &self.settings_win {
+                w.set_glass(Default::default());
+            }
+        } else if unsafe { GetForegroundWindow() }.0 as isize == g.hwnd {
+            self.ask_glass(true, false);
+        }
+    }
+
+    /// Has the glass painted for the window as it is now.
+    pub(crate) fn ask_glass(&self, look: bool, moved: bool) {
+        let (Some(g), Some(w)) = (&self.glass, &self.settings_win) else { return };
+        let scale = w.window().scale_factor();
+        let size = w.window().size();
+        let (h, s) = (size.height as f32, scale);
+        let panes = match (w.get_style(), w.get_page() < 0) {
+            (0, _) => vec![(6.0 * s, 6.0 * s, 250.0 * s, h - 12.0 * s, 24.0 * s)],
+            (1, true) => g.tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 18.0 * s)).collect(),
+            (2, _) => vec![(4.0 * s, 6.0 * s, 88.0 * s, h - 12.0 * s, 24.0 * s)],
+            _ => Vec::new(),
+        };
+        let _ = g.tx.send(Ask { hwnd: g.hwnd, look, moved, dark: w.get_dark(), scale, panes });
+    }
+
+    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
+        if let Some(t) = self.glass.as_mut().and_then(|g| g.tiles.get_mut(n)) {
+            if *t != at {
+                *t = at;
+                self.ask_glass(false, false);
+            }
+        }
+    }
+}
+
+/// Follows the window's own events: new window, moved, resized, brought to the front.
+pub(crate) fn follow(w: &SettingsWindow) {
+    use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+    w.window().on_winit_window_event(|win, e| {
+        let (look, moved) = match e {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => (false, true),
+            WindowEvent::Focused(true) => (true, false),
+            _ => return EventResult::Propagate,
+        };
+        let hwnd = match win.window_handle().window_handle().map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => return EventResult::Propagate,
+        };
+        with_app(move |a| {
+            if a.glass.as_ref().is_none_or(|g| g.hwnd != hwnd) {
+                a.start_glass(hwnd);
+            } else {
+                a.ask_glass(look, moved);
+            }
+        });
+        EventResult::Propagate
+    });
+}
+
+fn attribute(hwnd: isize, what: DWMWINDOWATTRIBUTE, value: u32) {
+    unsafe {
+        let _ = DwmSetWindowAttribute(HWND(hwnd as _), what, &value as *const u32 as _, 4);
+    }
+}
+
+/// The whole desktop, shrunk.
+struct Desk {
+    at: RECT,
+    w: i32,
+    h: i32,
+    px: Vec<u32>,
+}
+
+impl Desk {
+    fn new() -> Option<Desk> {
+        let m = |i| unsafe { GetSystemMetrics(i) };
+        let (x, y) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN));
+        let (w, h) = (m(SM_CXVIRTUALSCREEN) / CELL, m(SM_CYVIRTUALSCREEN) / CELL);
+        let at = RECT { left: x, top: y, right: x + w * CELL, bottom: y + h * CELL };
+        Some(Desk { at, w, h, px: osd::grab(at, CELL)? })
+    }
+
+    /// `r` widened to whole cells and cut to the desktop, in cells.
+    fn cells(&self, r: RECT, more: i32) -> (i32, i32, i32, i32) {
+        let f = |v: i32, max: i32| v.div_euclid(CELL).clamp(0, max);
+        let (x0, y0) = (f(r.left - self.at.left - more, self.w), f(r.top - self.at.top - more, self.h));
+        (x0, y0, f(r.right - self.at.left + more + CELL - 1, self.w), f(r.bottom - self.at.top + more + CELL - 1, self.h))
+    }
+
+    /// Photographs a part again; true when it has changed.
+    fn look(&mut self, r: RECT) -> bool {
+        let (x0, y0, x1, y1) = self.cells(r, 80);
+        if x1 <= x0 || y1 <= y0 {
+            return false;
+        }
+        let part = RECT { left: self.at.left + x0 * CELL, top: self.at.top + y0 * CELL, right: self.at.left + x1 * CELL, bottom: self.at.top + y1 * CELL };
+        let Some(px) = osd::grab(part, CELL) else { return false };
+        let mut changed = 0;
+        for (row, new) in px.chunks((x1 - x0) as usize).enumerate() {
+            let from = (y0 as usize + row) * self.w as usize + x0 as usize;
+            for (o, n) in self.px[from..from + new.len()].iter_mut().zip(new) {
+                let far = |s: u32| (*o >> s & 255).abs_diff(*n >> s & 255) > 6;
+                changed += (far(16) || far(8) || far(0)) as usize;
+                *o = *n;
+            }
+        }
+        // A blinking cursor isn't worth painting for.
+        changed * 2000 > px.len()
+    }
+
+    /// The part behind `r`, for painting; past the desktop's edge the nearest pixel.
+    fn scene(&self, r: RECT, blur: f32) -> Option<Scene> {
+        let (w, h) = ((r.right - r.left + CELL - 1) / CELL, (r.bottom - r.top + CELL - 1) / CELL);
+        let (x0, y0) = ((r.left - self.at.left).div_euclid(CELL), (r.top - self.at.top).div_euclid(CELL));
+        let px: Vec<u32> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| self.px[((y0 + y).clamp(0, self.h - 1) * self.w + (x0 + x).clamp(0, self.w - 1)) as usize]).collect();
+        Scene::new(w, h, CELL, &px, blur)
+    }
+}
+
+/// Runs `f` while the window is left out of screen pictures, which it is for a frame or two.
+/// It stays on screen all the time. None when Windows can't do that (before Windows 10 2004).
+fn unseen<T>(hwnd: HWND, f: impl FnOnce() -> T) -> Option<T> {
+    unsafe {
+        SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).ok()?;
+        let _ = DwmFlush();
+        let _ = DwmFlush();
+        let out = f();
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
+        Some(out)
+    }
+}
+
+/// The window's inside, in screen pixels. None while it is minimized or gone.
+fn inside(hwnd: HWND) -> Option<RECT> {
+    unsafe {
+        let (mut r, mut p) = (RECT::default(), POINT::default());
+        GetClientRect(hwnd, &mut r).ok()?;
+        if IsIconic(hwnd).as_bool() || r.right < 8 || r.bottom < 8 || !ClientToScreen(hwnd, &mut p).as_bool() {
+            return None;
+        }
+        Some(RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
+    }
+}
+
+fn work(rx: Receiver<Ask>) {
+    let mut desk: Option<Desk> = None;
+    let mut last = Ask::default();
+    // Set while the window moves: when that ends, look again at what is behind it now.
+    let mut settling = false;
+    let mut painted = false;
+    loop {
+        let mut ask = match rx.recv_timeout(if settling { Duration::from_millis(220) } else { Duration::from_secs(3600) }) {
+            Ok(a) => a,
+            Err(RecvTimeoutError::Timeout) if settling => {
+                settling = false;
+                Ask { look: true, moved: false, ..last.clone() }
+            }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // Only the newest state counts.
+        while let Ok(a) = rx.try_recv() {
+            ask = Ask { look: ask.look || a.look, moved: ask.moved || a.moved, ..a };
+        }
+        settling |= ask.moved;
+        let hwnd = HWND(ask.hwnd as _);
+        let Some(r) = inside(hwnd) else { continue };
+        let mut changed = false;
+        if desk.is_none() {
+            desk = unseen(hwnd, Desk::new).flatten();
+            changed = true;
+        } else if let (true, Some(d)) = (ask.look, &mut desk) {
+            changed = unseen(hwnd, || d.look(r)).unwrap_or(false);
+        }
+        let same = ask.dark == last.dark && ask.panes == last.panes && ask.scale == last.scale && !ask.moved;
+        last = ask.clone();
+        if painted && same && !changed {
+            continue;
+        }
+        let mut scene = desk.as_ref().and_then(|d| d.scene(r, BLUR * ask.scale)).unwrap_or_else(|| Scene::plain(if ask.dark { 0x101014 } else { 0xF0F0F4 }));
+        scene.light_up(litetray::appicon::accent(), ask.dark);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let px = glass::window(&scene, w, h, &ask.panes, ask.dark, ask.scale);
+        // The title bar takes the colour of the glass right under it.
+        let top = &px[..(w * 3) as usize];
+        let tone = [0, 1, 2].map(|c| (top.iter().skip(c).step_by(3).map(|v| *v as u32).sum::<u32>() / w as u32).min(255));
+        attribute(ask.hwnd, DWMWA_CAPTION_COLOR, COLORREF(tone[0] | tone[1] << 8 | tone[2] << 16).0);
+        attribute(ask.hwnd, DWMWA_TEXT_COLOR, if ask.dark { 0xFFFFFF } else { 0x1A1A1A });
+        let (first, id) = (!painted, ask.hwnd);
+        painted = true;
+        post(move |a| {
+            let Some(win) = &a.settings_win else { return };
+            if a.glass.as_ref().is_none_or(|g| g.hwnd != id) {
+                return;
+            }
+            win.set_glass(slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+            win.set_glass_dark(ask.dark);
+            win.global::<Panes>().set_painted(true);
+            if first {
+                slint::Timer::single_shot(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
+            }
+        });
+    }
+}

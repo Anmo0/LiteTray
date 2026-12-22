@@ -5,10 +5,13 @@
 //! A notice never activates or takes focus and ignores the mouse, so a full-screen game on
 //! the primary screen is never disturbed.
 
-use litetray_core::notice::{self, Backdrop, Face, Mask, Notice, CELL};
+use litetray_core::glass::Scene;
+use litetray_core::notice::{self, Face, Mask, Notice};
 use std::cell::RefCell;
-use windows::core::{w, PCWSTR};
+use std::time::{Duration, Instant};
+use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -191,20 +194,71 @@ impl Osd {
 /// The painted notice on screen now.
 struct Painted {
     hwnd: HWND,
-    /// The blurred screen behind it and the screen point of its corner. Kept while the window
+    /// The screen behind it and the screen point of that picture's corner. Kept while the window
     /// shows, so a notice that follows at once doesn't photograph the one before it.
-    behind: Option<(Backdrop, POINT)>,
+    behind: Scene,
+    area: RECT,
     monitor: RECT,
+    laid: notice::Laid,
+    /// Where the finished notice's picture goes.
+    at: POINT,
+    scale: f32,
+    shown: Instant,
+    leaving: Option<Instant>,
 }
 
 thread_local! {
     static PAINTED: RefCell<Option<Painted>> = const { RefCell::new(None) };
 }
 
+const TIMER_MOVE: usize = 8;
+/// How long the glass takes to form and to go.
+const COME_MS: f32 = 260.0;
+const GO_MS: f32 = 150.0;
+
+impl Painted {
+    /// Paints the notice as it is at this moment. True while it is still moving.
+    fn frame(&self) -> windows::core::Result<bool> {
+        let part = |t: Instant, ms: f32| (t.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
+        let (come, go) = if moves() { (part(self.shown, COME_MS), self.leaving.map_or(0.0, |t| part(t, GO_MS))) } else { (1.0, 0.0) };
+        // Quick at first, then settling.
+        let come = 1.0 - (1.0 - come).powi(3);
+        let y = self.at.y + ((1.0 - come) * 18.0 * self.scale) as i32 + (go * go * 10.0 * self.scale) as i32;
+        let there = come * (1.0 - go);
+        let pic = notice::paint(&self.laid, &self.behind, self.at.x - self.area.left, y - self.area.top, 0.25 + 0.75 * there);
+        put(self.hwnd, &pic, self.at.x, y, ((there * 1.6).min(1.0) * 255.0) as u8)?;
+        Ok(come < 1.0 || self.leaving.is_some())
+    }
+}
+
+/// Windows' own setting for animations (Accessibility > Visual effects).
+fn moves() -> bool {
+    let mut on = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    on.as_bool()
+}
+
 unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER if wp.0 == TIMER_HIDE => {
-            close_painted();
+            let _ = KillTimer(Some(hwnd), TIMER_HIDE);
+            if moves() {
+                PAINTED.with(|p| p.borrow_mut().iter_mut().for_each(|p| p.leaving = Some(Instant::now())));
+                SetTimer(Some(hwnd), TIMER_MOVE, 10, None);
+            } else {
+                close_painted();
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wp.0 == TIMER_MOVE => {
+            let gone = PAINTED.with(|p| p.borrow().as_ref().and_then(|p| p.leaving).is_some_and(|t| t.elapsed().as_secs_f32() * 1000.0 >= GO_MS));
+            if gone {
+                close_painted();
+            } else if !PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.frame().unwrap_or(false))) {
+                let _ = KillTimer(Some(hwnd), TIMER_MOVE);
+            }
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
@@ -227,46 +281,71 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) -> win
     let s = |v: i32| v * dpi as i32 / 96;
     let mon_w = monitor.right - monitor.left;
     let laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
-    let x = monitor.left + (mon_w - laid.w) / 2 - notice::margin(scale);
-    let y = monitor.bottom - laid.h - s(96) - notice::margin(scale);
-    // Another monitor needs another backdrop.
-    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.monitor != monitor)) {
+    let m = notice::margin(scale);
+    let at = POINT { x: monitor.left + (mon_w - laid.w) / 2 - m, y: monitor.bottom - laid.h - s(96) - m };
+    // The screen the glass can show: around the notice, as far as its edge bends the light. A
+    // little wider, so the next message mostly fits in it too.
+    let need = RECT { left: at.x, top: at.y, right: at.x + laid.w + 2 * m, bottom: at.y + laid.h + 2 * m };
+    let fits = |p: &Painted| p.monitor == monitor && p.area.left <= need.left && p.area.top <= need.top && p.area.right >= need.right;
+    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| !fits(p))) {
         close_painted();
-    }
-    if PAINTED.with(|p| p.borrow().is_none()) {
-        let behind = photograph(monitor, s(420));
-        let hwnd = unsafe {
-            let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
-            let wc = WNDCLASSW { lpfnWndProc: Some(painted_proc), hInstance: hinst, lpszClassName: w!("LiteTrayNotice"), ..Default::default() };
-            RegisterClassW(&wc);
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("LiteTrayNotice"),
-                PCWSTR::null(),
-                WS_POPUP,
-                x, y, 10, 10, None, None, Some(hinst), None,
-            )?
-        };
-        PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, behind, monitor }));
-    }
-    let shown = PAINTED.with(|p| {
-        let p = p.borrow();
-        let p = p.as_ref().unwrap();
-        let pic = notice::paint(&laid, p.behind.as_ref().map(|(b, at)| (b, x - at.x, y - at.y)));
-        put(p.hwnd, &pic, x, y).map(|_| p.hwnd)
-    });
-    match shown {
-        Ok(hwnd) => unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-            SetTimer(Some(hwnd), TIMER_HIDE, ms, None);
-            Ok(())
-        },
-        Err(e) => {
-            close_painted();
-            Err(e)
+        // Until the next frame the old notice is still in a picture of the screen.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
         }
     }
+    let known = PAINTED.with(|p| {
+        let mut p = p.borrow_mut();
+        let Some(p) = p.as_mut() else { return None };
+        // In place, whether it stood still or was already on its way out.
+        if p.leaving.take().is_some() {
+            p.shown = Instant::now() - Duration::from_millis(120);
+        }
+        p.at = at;
+        Some(p.hwnd)
+    });
+    let hwnd = match known {
+        Some(h) => {
+            PAINTED.with(|p| p.borrow_mut().as_mut().unwrap().laid = laid);
+            h
+        }
+        None => {
+            let wide = (need.right - need.left).max(s(760)).min(mon_w) / 2;
+            let mid = (monitor.left + monitor.right) / 2;
+            let area = RECT { left: mid - wide, top: need.top.min(monitor.bottom - s(420)), right: mid + wide, bottom: need.bottom + s(24) };
+            let (cw, ch) = ((area.right - area.left) / CELL, (area.bottom - area.top) / CELL);
+            let behind = grab(area, CELL).and_then(|px| Scene::new(cw, ch, CELL, &px, notice::BLUR * scale)).unwrap_or_else(|| Scene::plain(0x202126));
+            let hwnd = unsafe {
+                let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
+                let wc = WNDCLASSW { lpfnWndProc: Some(painted_proc), hInstance: hinst, lpszClassName: w!("LiteTrayNotice"), ..Default::default() };
+                RegisterClassW(&wc);
+                CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                    w!("LiteTrayNotice"),
+                    PCWSTR::null(),
+                    WS_POPUP,
+                    at.x, at.y, 10, 10, None, None, Some(hinst), None,
+                )?
+            };
+            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, behind, area, monitor, laid, at, scale, shown: Instant::now(), leaving: None }));
+            hwnd
+        }
+    };
+    if let Err(e) = PAINTED.with(|p| p.borrow().as_ref().unwrap().frame()) {
+        close_painted();
+        return Err(e);
+    }
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetTimer(Some(hwnd), TIMER_MOVE, 10, None);
+        SetTimer(Some(hwnd), TIMER_HIDE, ms, None);
+    }
+    Ok(())
 }
+
+/// One pixel of the picture behind a notice stands for this many screen pixels each way.
+const CELL: i32 = 2;
 
 /// A 32-bit picture GDI can draw into, freed when it goes.
 struct Dib {
@@ -323,31 +402,32 @@ impl Drop for Dib {
     }
 }
 
-/// The strip of the screen where notices show (the lowest `height` pixels, full width), shrunk
-/// and blurred. One small copy when a notice opens; nothing runs while it stays.
-fn photograph(monitor: RECT, height: i32) -> Option<(Backdrop, POINT)> {
-    let at = POINT { x: monitor.left, y: monitor.bottom - height };
-    let (w, h) = (monitor.right - monitor.left, height);
-    let (cw, ch) = (w / CELL, h / CELL);
-    let mut dib = Dib::new(cw.max(1), ch.max(1)).ok()?;
+/// A part of the screen shrunk by `cell` each way (0x00RRGGBB, top row first). None when it can't
+/// be read.
+pub fn grab(r: RECT, cell: i32) -> Option<Vec<u32>> {
+    let (w, h) = ((r.right - r.left) / cell, (r.bottom - r.top) / cell);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let mut dib = Dib::new(w, h).ok()?;
     unsafe {
         let screen = GetDC(None);
         SetStretchBltMode(dib.hdc, HALFTONE);
         let _ = SetBrushOrgEx(dib.hdc, 0, 0, None);
-        let ok = StretchBlt(dib.hdc, 0, 0, cw, ch, Some(screen), at.x, at.y, cw * CELL, ch * CELL, SRCCOPY);
+        let ok = StretchBlt(dib.hdc, 0, 0, w, h, Some(screen), r.left, r.top, w * cell, h * cell, SRCCOPY);
         ReleaseDC(None, screen);
         if !ok.as_bool() {
             return None;
         }
     }
-    Backdrop::new(cw, ch, dib.px()).map(|b| (b, at))
+    Some(dib.px().to_vec())
 }
 
-/// Puts a finished picture in a layered window, edges and shadow included.
-fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32) -> windows::core::Result<()> {
+/// Puts a finished picture in a layered window, edges and shadow included, `alpha` of it.
+fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows::core::Result<()> {
     let mut dib = Dib::new(pic.w, pic.h)?;
     dib.px().copy_from_slice(&pic.px);
-    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 };
     let (to, size, from) = (POINT { x, y }, SIZE { cx: pic.w, cy: pic.h }, POINT::default());
     unsafe { UpdateLayeredWindow(hwnd, None, Some(&to), Some(&size), Some(dib.hdc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA) }
 }
