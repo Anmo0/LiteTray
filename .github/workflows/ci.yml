@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -25,10 +25,24 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build
-        run: cargo build --release --locked -p litetray
+        run: cargo build --release --locked -p litetray --bin litetray --example osd_preview
 
       - uses: actions/upload-artifact@v7
         with:
           name: litetray-exe
           path: target/release/litetray.exe
           if-no-files-found: error
+
+      # Temporary branch only: real pictures, put on a branch of their own.
+      - name: Pictures
+        timeout-minutes: 8
+        run: .github/tmp/shots.ps1
+        shell: powershell
+
+      - name: Keep the pictures
+        shell: bash
+        run: |
+          mkdir ../keep && cp shots/* ../keep/ && cd ../keep
+          git init -q && git checkout -q -b tmp/shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/shots
