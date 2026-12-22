@@ -2,8 +2,8 @@
 //!
 //! A thread keeps a shrunk picture of the screen while Settings is open and paints the window's
 //! part of it as glass (`litetray_core::glass`). Moving the window only paints again from the
-//! picture; what lies behind the window is photographed again when Settings comes to the front,
-//! when it stops moving, and every other second while it is in front. The picture is painted,
+//! picture; what lies behind the window is photographed again when Settings comes to the front
+//! and when the windows behind it change, which is looked at every other second. The picture is painted,
 //! not left to Windows' acrylic, because that goes flat whenever the window isn't in front or
 //! transparency effects are off, and can't bend anything. Closing Settings ends all of it.
 
@@ -12,7 +12,7 @@ use litetray::behind::Lens;
 use litetray_core::glass::{self, Scene};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use windows::Win32::Foundation::{COLORREF, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_TEXT_COLOR, DWMWINDOWATTRIBUTE};
+use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_CLOAKED, DWMWA_TEXT_COLOR, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
 /// One pixel of the kept picture stands for this many screen pixels each way.
@@ -51,10 +51,11 @@ impl App {
         let watch = slint::Timer::default();
         watch.start(slint::TimerMode::Repeated, Duration::from_secs(2), || with_app(|a| a.watch_glass()));
         self.glass = Some(SettingsGlass { tx, hwnd, _watch: watch });
-        self.ask_glass(true, false);
+        self.ask_glass(false, false);
     }
 
-    /// Every other second: looks again while Settings is in front, and ends with the window.
+    /// Every other second while Settings is in front: is it still the same behind? Also ends the
+    /// glass with the window.
     fn watch_glass(&mut self) {
         let Some(g) = &self.glass else { return };
         if !self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
@@ -63,7 +64,7 @@ impl App {
                 w.set_glass(Default::default());
             }
         } else if unsafe { GetForegroundWindow() }.0 as isize == g.hwnd {
-            self.ask_glass(true, false);
+            self.ask_glass(false, false);
         }
     }
 
@@ -185,6 +186,28 @@ impl Desk {
     }
 }
 
+/// A number for the windows that stand behind this one: which, where, and what they are called
+/// (a browser's title changes with its page).
+fn behind(hwnd: HWND) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut sum = DefaultHasher::new();
+    let mut next = unsafe { GetWindow(hwnd, GW_HWNDNEXT) };
+    while let Ok(h) = next {
+        unsafe {
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as _, 4);
+            if IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && cloaked == 0 {
+                let r = whole(h);
+                let mut title = [0u16; 128];
+                let n = GetWindowTextW(h, &mut title);
+                (h.0 as isize, r.left, r.top, r.right, r.bottom, &title[..n.max(0) as usize]).hash(&mut sum);
+            }
+            next = GetWindow(h, GW_HWNDNEXT);
+        }
+    }
+    sum.finish()
+}
+
 /// The window with its frame, in screen pixels.
 fn whole(hwnd: HWND) -> RECT {
     let mut r = RECT::default();
@@ -208,17 +231,21 @@ fn inside(hwnd: HWND) -> Option<RECT> {
 
 fn work(rx: Receiver<Ask>) {
     let mut desk: Option<Desk> = None;
-    let mut lens: Option<Lens> = None;
+    // What stood behind the window when it was last photographed, and when that was.
+    let mut stage = 0;
+    let mut seen = Instant::now();
     let mut last = Ask::default();
     // Set while the window moves: when that ends, look again at what is behind it now.
     let mut settling = false;
     let mut painted = false;
     loop {
+        let mut settled = false;
         let mut ask = match rx.recv_timeout(if settling { Duration::from_millis(220) } else { Duration::from_secs(3600) }) {
             Ok(a) => a,
             Err(RecvTimeoutError::Timeout) if settling => {
                 settling = false;
-                Ask { look: true, moved: false, ..last.clone() }
+                settled = true;
+                Ask { look: false, moved: false, ..last.clone() }
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -239,10 +266,20 @@ fn work(rx: Receiver<Ask>) {
             }
             desk = Desk::new();
             changed = true;
-            lens = Lens::new();
-            paths::log(&format!("settings glass: lens {}", lens.is_some()));
-        } else if let (true, Some(d)) = (ask.look, &mut desk) {
-            changed = d.look(r, lens.as_ref(), hwnd);
+            stage = behind(hwnd);
+            seen = Instant::now();
+        } else if let Some(d) = &mut desk {
+            let now = behind(hwnd);
+            if now != stage || ask.look && seen.elapsed() > Duration::from_millis(1500) {
+                // The lens brings Direct3D into memory, so it lives for this one picture.
+                let lens = Lens::new();
+                changed = d.look(r, lens.as_ref(), hwnd);
+                paths::log(&format!("settings glass: looked, lens {}", lens.is_some()));
+                (stage, seen) = (now, Instant::now());
+            } else if settled {
+                // What the window has just uncovered can be read off the screen.
+                changed = d.look(r, None, hwnd);
+            }
         }
         let same = ask.dark == last.dark && ask.panes == last.panes && ask.scale == last.scale && !ask.moved;
         last = ask.clone();
