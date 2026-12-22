@@ -27,6 +27,25 @@ pub(crate) fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
     Some(hwnd)
 }
 
+/// Gives a popup the focus, so it hears the keyboard and hides at a click elsewhere. While the
+/// mouse button is still down on the taskbar (a long press) Windows can refuse that; joining the
+/// input of the thread in front for a moment gets it through. True when the popup is in front.
+pub(crate) fn take_focus(hwnd: HWND) -> bool {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+        let front = GetForegroundWindow();
+        if front != hwnd && !front.is_invalid() {
+            let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(front, None));
+            if AttachThreadInput(me, other, true).as_bool() {
+                let _ = SetForegroundWindow(hwnd);
+                let _ = AttachThreadInput(me, other, false);
+            }
+        }
+        GetForegroundWindow() == hwnd
+    }
+}
+
 /// The flyout and the battery card hide when they lose focus, like Windows' own flyouts.
 pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, which: usize) -> LRESULT {
     // LITETRAY_KEEP_FLYOUT keeps them open for screenshots during testing.

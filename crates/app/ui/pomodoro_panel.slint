@@ -76,7 +76,13 @@ export component PomodoroPanel inherits Window {
     always-on-top: true;
     width: 340px;
     height: 414px;
-    background: Palette.background;
+    // A shade off the usual window, like Windows' own flyouts, so it stands out on a dark screen.
+    background: root.dark ? #2a2a2a : #f9f9f9;
+    // Windows' theme when it opened. A window that is hidden while the theme changes misses it.
+    in property <bool> dark: true;
+    changed dark => { root.dress(); }
+    init => { root.dress(); }
+    function dress() { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     default-font-family: root.rtl ? "LiteTray Arabic" : "Segoe UI Variable Text";
     in property <bool> rtl;
     in property <PomodoroWords> words;
@@ -108,6 +114,7 @@ export component PomodoroPanel inherits Window {
     pure function from(x: length, w: length) -> length { return root.rtl ? root.inner - x - w : x; }
     property <color> tint: root.phase == 1 ? Tone.red : (root.phase == 2 || root.last == 1 ? Tone.green : Tone.dim);
 
+    Rectangle { border-radius: 8px; border-width: 1px; border-color: root.dark ? #ffffff24 : #0000001f; }
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(e) => {
