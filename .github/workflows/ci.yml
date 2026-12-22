@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -13,23 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build the probe
-        run: cargo build --locked -p litetray --example notify_probe
-
-      # Temporary branch only, never merged: pictures of real Windows, put on a branch of their own.
-      - name: The released app
+      - name: The released app and the build to hand over
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download v1.5.8 -p litetray.exe -D rel
+        run: |
+          gh release download v1.5.8 -p litetray.exe -D rel
+          gh run download RUNID -n litetray-exe -D new
 
-      - name: Pictures
-        timeout-minutes: 15
-        run: .github/tmp/probe.ps1
+      - name: Measure
+        timeout-minutes: 10
+        run: .github/tmp/measure.ps1
         shell: powershell
 
       - name: Keep the pictures
@@ -37,6 +31,6 @@ jobs:
         shell: bash
         run: |
           mkdir ../keep && cp shots/* ../keep/ && cd ../keep
-          git init -q && git checkout -q -b tmp/pomodoro-shots && git add -A
+          git init -q && git checkout -q -b tmp/pomodoro-shots-final && git add -A
           git -c user.name=ci -c user.email=ci@localhost commit -qm shots
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/pomodoro-shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/pomodoro-shots-final
