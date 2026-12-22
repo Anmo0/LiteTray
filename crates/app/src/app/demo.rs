@@ -34,7 +34,7 @@ impl App {
         let s = &mut self.settings;
         (s.prayer, s.pomodoro, s.layout_fix, s.mic_mute, s.brightness_link) = (true, true, true, true, true);
         (s.sonar, s.voicemeeter, s.obs_sync, s.keep_translucenttb) = (true, true, true, true);
-        (s.prayer_city, s.headset_switch, s.headset_key, s.headset_name) = ("Jazan".into(), true, "2".into(), "Arctis Nova 7".into());
+        (s.prayer_city, s.headset_switch, s.headset_key, s.headset_name) = ("Riyadh".into(), true, "2".into(), "Arctis Nova 7".into());
         s.cycle_hotkey = "Ctrl+Alt+S".into();
         self.update_status = "You have the latest version.".into();
         self.tick_prayer();

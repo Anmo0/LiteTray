@@ -47,7 +47,7 @@ $env:LITETRAY_PIDS=((Get-Process explorer,msedge,powershell,ServerManager,cmd,co
 $script:back=$null
 function Back($n){ if($script:back){ Stop-Process $script:back -Force -EA SilentlyContinue }; $script:back=Start-Process powershell -ArgumentList '-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',"$t\back.ps1","$t\$n.png" -PassThru; Start-Sleep -Milliseconds 2500 }
 function Cmd($c){ Remove-Item "$demo\done.txt" -EA SilentlyContinue; Set-Content "$demo\cmd.tmp" $c -Encoding ascii; Move-Item "$demo\cmd.tmp" "$demo\cmd.txt" -Force; for($i=0;$i -lt 40 -and !(Test-Path "$demo\done.txt");$i++){ Start-Sleep -Milliseconds 50 }; Start-Sleep -Milliseconds 450 }
-function Ini($s='live'){ Set-Content "$d\settings.ini" "[general]`nfirst_run_done = true`nprayer = true`nprayer_city = Jazan`nprayer_lang = ar`npomodoro = true`nsettings_style = $s`n" -Encoding ascii }
+function Ini($s='live'){ Set-Content "$d\settings.ini" "[general]`nfirst_run_done = true`nprayer = true`nprayer_city = Riyadh`nprayer_lang = ar`npomodoro = true`nsettings_style = $s`n" -Encoding ascii }
 function Hwnd { [W]::FindWindow([NullString]::Value,'LiteTray Settings') }
 function Put($h,$w,$hh){ [W]::ShowWindow($h,9)|Out-Null; $x=[math]::Max(20,($SW-$w)/2); $y=[math]::Max(10,($SH-60-$hh)/2); [W]::SetWindowPos($h,[IntPtr]::Zero,$x,$y,$w,$hh,4)|Out-Null; Start-Sleep -Milliseconds 700 }
 function Win($n,$h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $l=[math]::Max(0,$r.l+7); $tt=[math]::Max(0,$r.t); Shot $n $l $tt ([math]::Min($SW,$r.r-7)-$l) ([math]::Min($SH,$r.b-7)-$tt) }
