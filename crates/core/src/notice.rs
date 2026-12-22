@@ -29,6 +29,8 @@ pub mod glyph {
     pub const FOCUS: char = '\u{E916}';
     pub const BREAK: char = '\u{EC32}';
     pub const KEYBOARD: char = '\u{E765}';
+    pub const DONE: char = '\u{E73E}';
+    pub const CLOSE: char = '\u{E711}';
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +46,9 @@ pub struct Notice {
     pub value: String,
     /// The level it stands for, 0..=100.
     pub level: Option<u8>,
+    /// What can be pressed on it, the likely one first. With any, there is a cross to close it
+    /// too, and `Laid::button_at` counts that one last.
+    pub actions: Vec<String>,
 }
 
 impl Notice {
@@ -51,7 +56,7 @@ impl Notice {
     /// changed under it; "OBS: no answer" and "It stopped. Try this" split into two lines.
     pub fn new(glyph: char, tint: u32, text: &str) -> Notice {
         let (title, sub) = split(text);
-        Notice { glyph, tint, text: text.to_string(), title, sub, value: String::new(), level: None }
+        Notice { glyph, tint, text: text.to_string(), title, sub, value: String::new(), level: None, actions: Vec::new() }
     }
 
     /// A number shown large, taken off the end of the title.
@@ -67,6 +72,11 @@ impl Notice {
     /// The small line under the title (not in the classic pill).
     pub fn detail(mut self, sub: &str) -> Notice {
         self.sub = sub.to_string();
+        self
+    }
+
+    pub fn actions(mut self, labels: &[&str]) -> Notice {
+        self.actions = labels.iter().map(|l| l.to_string()).collect();
         self
     }
 
@@ -131,6 +141,15 @@ enum Piece {
     Liquid { level: f32, alpha: f32, flip: bool },
     Ring { cx: f32, cy: f32, radius: f32, width: f32, share: f32, color: u32, alpha: f32 },
     Text { x: i32, y: i32, mask: Mask, color: u32, alpha: f32 },
+    /// Something to press, brighter under the mouse. Its label is a Text of its own.
+    Button { r: Rect, kind: Kind },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Main,
+    Other,
+    Close,
 }
 
 pub struct Laid {
@@ -143,6 +162,21 @@ pub struct Laid {
     tint: u32,
     lamp: (f32, f32, f32),
     pieces: Vec<Piece>,
+    /// The button under the mouse.
+    pub hover: Option<usize>,
+}
+
+impl Laid {
+    fn buttons(&self) -> impl Iterator<Item = Rect> + '_ {
+        self.pieces.iter().filter_map(|p| if let Piece::Button { r, .. } = p { Some(*r) } else { None })
+    }
+
+    /// The button at a point of the panel: an index into the notice's actions, and one past them
+    /// for the cross. A little room around each counts too.
+    pub fn button_at(&self, x: i32, y: i32) -> Option<usize> {
+        let near = (4.0 * self.scale) as i32;
+        self.buttons().position(|r| x >= r.x - near && x < r.x + r.w + near && y >= r.y - near && y < r.y + r.h + near)
+    }
 }
 
 /// The space around the panel for its shadow, at 100% scaling.
@@ -156,6 +190,8 @@ pub fn margin(scale: f32) -> i32 {
 pub const BLUR: f32 = 5.0;
 
 const WHITE: u32 = 0xFFFFFF;
+/// The opposite of the text's own colour: what stands on a button filled with it.
+const PAPER: u32 = 0x000001;
 const DIM: f32 = 0.70;
 
 /// Places a notice's parts. `style` is an index into STYLES (1..=4); `max_w` the widest panel.
@@ -167,7 +203,7 @@ pub fn layout(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn)
     if n.rtl() && style != 3 {
         for p in &mut l.pieces {
             match p {
-                Piece::Fill { r, .. } => r.x = l.w - r.x - r.w,
+                Piece::Fill { r, .. } | Piece::Button { r, .. } => r.x = l.w - r.x - r.w,
                 Piece::Liquid { flip, .. } => *flip = true,
                 Piece::Ring { cx, .. } => *cx = l.w as f32 - *cx,
                 Piece::Text { x, mask, .. } => *x = l.w - *x - mask.w,
@@ -177,6 +213,27 @@ pub fn layout(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn)
     }
     l
 }
+
+/// The buttons in a row from `x`, their middles at `mid`, the cross last. Returns where they end.
+fn button_row(p: &mut Vec<Piece>, labels: Vec<Mask>, cross: Mask, x: i32, mid: i32, scale: f32) -> i32 {
+    let s = |v: f32| (v * scale).round() as i32;
+    let mut x = x;
+    let h = s(BUTTON);
+    for (i, m) in labels.into_iter().enumerate() {
+        let r = Rect { x, y: mid - h / 2, w: m.w + s(PRESS_PAD) * 2, h };
+        p.push(Piece::Button { r, kind: if i == 0 { Kind::Main } else { Kind::Other } });
+        x += r.w + s(8.0);
+        p.push(Piece::Text { x: r.x + s(PRESS_PAD), y: mid - m.line_h / 2, mask: m, color: if i == 0 { PAPER } else { WHITE }, alpha: 1.0 });
+    }
+    let r = Rect { x, y: mid - s(CROSS) / 2, w: s(CROSS), h: s(CROSS) };
+    p.push(Piece::Button { r, kind: Kind::Close });
+    p.push(Piece::Text { x: x + (r.w - cross.w) / 2, y: mid - cross.line_h / 2, mask: cross, color: WHITE, alpha: 0.75 });
+    x + r.w
+}
+
+const BUTTON: f32 = 40.0;
+const PRESS_PAD: f32 = 18.0;
+const CROSS: f32 = 32.0;
 
 fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Laid {
     let s = |v: f32| (v * scale).round() as i32;
@@ -195,10 +252,17 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
     });
     let text_x = left + icon_box + s(if capsule { 18.0 } else { 24.0 });
     let right = s(if capsule { 36.0 } else { 32.0 });
-    let (title_px, sub_px, value_px) = if capsule { (26.0, 16.0, 30.0) } else if fill { (30.0, 17.0, 38.0) } else { (30.0, 17.0, 30.0) };
+    let (mut title_px, sub_px, value_px) = if capsule { (26.0, 16.0, 30.0) } else if fill { (30.0, 17.0, 38.0) } else { (30.0, 17.0, 30.0) };
 
+    if !n.actions.is_empty() {
+        title_px = 25.0;
+    }
     let value = (!n.value.is_empty()).then(|| text(if clear { Face::Semibold } else { Face::Bold }, s(value_px), &n.value, max_w / 2, 1));
-    let value_w = value.as_ref().map_or(0, |v| v.w + s(26.0));
+    let labels: Vec<Mask> = n.actions.iter().map(|a| text(Face::Semibold, s(16.0), a, s(220.0), 1)).collect();
+    let buttons_w = if labels.is_empty() { 0 } else { labels.iter().map(|m| m.w + s(PRESS_PAD) * 2 + s(8.0)).sum::<i32>() + s(CROSS) + s(28.0) };
+    // The cross ends nearer the edge than a text would.
+    let right = if labels.is_empty() { right } else { s(18.0) };
+    let value_w = value.as_ref().map_or(0, |v| v.w + s(26.0)) + buttons_w;
     let room = (max_w - text_x - right - value_w).max(s(120.0));
     let mut title = text(Face::Semibold, s(title_px), &n.title, room, 1);
     // Long text goes on two lines in a smaller font, as in the classic pill.
@@ -220,6 +284,10 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
     }
     p.push(Piece::Text { x: left + (icon_box - icon.w) / 2, y: (h - icon.line_h) / 2, mask: icon, color: if capsule { 0x14161A } else { WHITE }, alpha: 1.0 });
 
+    if !labels.is_empty() {
+        let cross = text(Face::Icon, s(13.0), &glyph::CLOSE.to_string(), s(CROSS), 1);
+        button_row(&mut p, labels, cross, w - right - buttons_w + s(28.0), h / 2, scale);
+    }
     // The clear look draws the level as a thin line under the text.
     let line = if clear && n.level.is_some() { s(4.0) + s(7.0) } else { 0 };
     let block = title.line_h + sub.as_ref().map_or(0, |m| m.line_h);
@@ -238,7 +306,7 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
         p.push(Piece::Fill { r, radius: t as f32 / 2.0, color: WHITE, alpha: 0.2 });
         p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else { WHITE }, alpha: 1.0 });
     }
-    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p }
+    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p, hover: None }
 }
 
 fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
@@ -248,9 +316,13 @@ fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
     let title = text(Face::Semibold, s(17.0), &n.title, room, 3);
     let sub = (!n.sub.is_empty()).then(|| text(Face::Regular, s(14.0), &n.sub, room, 3));
     let block = title.line_h + sub.as_ref().map_or(0, |m| m.line_h);
+    // The buttons stand under the text, one to a line.
+    let labels: Vec<Mask> = n.actions.iter().map(|a| text(Face::Semibold, s(15.0), a, room - s(16.0), 1)).collect();
+    let line = s(BUTTON - 4.0) + s(8.0);
+    let foot = s(16.0) + if labels.is_empty() { 0 } else { s(8.0) + line * labels.len() as i32 - s(8.0) };
     // A square for short text; it grows down for a long one.
     let text_top = s(138.0);
-    let h = (text_top + block + s(16.0)).max(w);
+    let h = (text_top + block + foot).max(w);
     let (cx, cy, r) = (w as f32 / 2.0, 72.0 * scale, 48.0 * scale);
     let mut p = Vec::new();
     let thick = 6.5 * scale;
@@ -269,13 +341,25 @@ fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
     if let Some(v) = value {
         p.push(Piece::Text { x: (w - v.w) / 2, y: cy as i32 - s(8.0), mask: v, color: WHITE, alpha: 1.0 });
     }
-    let top = text_top + (h - s(16.0) - text_top - block) / 2;
+    let top = text_top + (h - foot - text_top - block) / 2;
     let sub_y = top + title.line_h;
     p.push(Piece::Text { x: (w - title.w) / 2, y: top, mask: title, color: WHITE, alpha: 1.0 });
     if let Some(m) = sub {
         p.push(Piece::Text { x: (w - m.w) / 2, y: sub_y, mask: m, color: WHITE, alpha: DIM });
     }
-    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p }
+    if !labels.is_empty() {
+        let first = h - s(16.0) + s(8.0) - line * labels.len() as i32;
+        for (i, m) in labels.into_iter().enumerate() {
+            let r = Rect { x: s(14.0), y: first + line * i as i32, w: room, h: line - s(8.0) };
+            p.push(Piece::Button { r, kind: if i == 0 { Kind::Main } else { Kind::Other } });
+            p.push(Piece::Text { x: (w - m.w) / 2, y: r.y + (r.h - m.line_h) / 2, mask: m, color: if i == 0 { PAPER } else { WHITE }, alpha: 1.0 });
+        }
+        let cross = text(Face::Icon, s(13.0), &glyph::CLOSE.to_string(), s(CROSS), 1);
+        let r = Rect { x: w - s(CROSS) - s(14.0), y: s(14.0), w: s(CROSS), h: s(CROSS) };
+        p.push(Piece::Button { r, kind: Kind::Close });
+        p.push(Piece::Text { x: r.x + (r.w - cross.w) / 2, y: r.y + (r.h - cross.line_h) / 2, mask: cross, color: WHITE, alpha: 0.75 });
+    }
+    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p, hover: None }
 }
 
 /// The finished picture: premultiplied 0xAARRGGBB, the panel plus `margin` on every side.
@@ -303,12 +387,28 @@ pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
     let ink = if light { rgb(0x0B0D12) } else { [1.0; 3] };
     let paint_of = |c: u32| match c {
         WHITE => ink,
+        PAPER => if light { [1.0; 3] } else { rgb(0x0B0D12) },
         c if light && l.glass => deep(rgb(c), 0.62),
         c => rgb(c),
     };
     let tint = rgb(l.tint);
     // On light glass a colour lies thin under the dark text, on dark glass deep under the white.
     let dye = if light { mix(tint, [1.0; 3], 0.18) } else { deep(tint, 0.50) };
+    // Each button with how strongly the text's colour fills it now.
+    let buttons: Vec<(Rect, f32)> = l
+        .pieces
+        .iter()
+        .filter_map(|p| if let Piece::Button { r, kind } = p { Some((*r, *kind)) } else { None })
+        .enumerate()
+        .map(|(i, (r, kind))| {
+            let over = l.hover == Some(i);
+            (r, match kind {
+                Kind::Main => if over { 1.0 } else { 0.90 },
+                Kind::Other => if over { 0.30 } else { 0.18 },
+                Kind::Close => if over { 0.20 } else { 0.0 },
+            })
+        })
+        .collect();
     let mut out = vec![0u32; (w * h) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -364,7 +464,13 @@ pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
                     Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
                         c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
                     }
-                    Piece::Text { .. } => {}
+                    Piece::Text { .. } | Piece::Button { .. } => {}
+                }
+            }
+            for (r, alpha) in &buttons {
+                let a = (0.5 - distance(px - r.x as f32, py - r.y as f32, r.w as f32, r.h as f32, r.h as f32 / 2.0)).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    c = mix(c, ink, a * alpha);
                 }
             }
             c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
@@ -441,6 +547,41 @@ mod tests {
         Notice::new(glyph::BRIGHTNESS, AMBER, "Brightness 60%").value("60%", Some(60))
     }
 
+    fn asks() -> Notice {
+        Notice::new(glyph::BREAK, GREEN, "اكتملت جولة التركيز: بدأت استراحة 5 دقائق").actions(&["5 دقائق زيادة", "تخطي الاستراحة"])
+    }
+
+    #[test]
+    fn buttons_are_where_they_look_and_the_cross_is_last() {
+        for style in 1..STYLES.len() as u32 {
+            for n in [asks(), Notice::new(glyph::FOCUS, RED, "Break is over").actions(&["Start focus"])] {
+                let l = layout(style, &n, 1.5, 2160, &mut blocks);
+                let r: Vec<Rect> = l.buttons().collect();
+                assert_eq!(r.len(), n.actions.len() + 1);
+                for (i, r) in r.iter().enumerate() {
+                    assert_eq!(l.button_at(r.x + r.w / 2, r.y + r.h / 2), Some(i), "style {style}");
+                }
+                for (a, b) in r.iter().zip(&r[1..]) {
+                    assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "style {style}: apart");
+                }
+                assert_eq!(l.button_at(l.w / 2, 2), None);
+            }
+        }
+        let l = layout(1, &sample(), 1.0, 1440, &mut blocks);
+        assert_eq!(l.buttons().count(), 0);
+    }
+
+    #[test]
+    fn a_button_answers_the_mouse() {
+        let b = Scene::plain(0x202126);
+        let mut l = layout(4, &asks(), 1.0, 1440, &mut |f, px, t, m, n| if f == Face::Icon { blocks(f, px, t, m, n) } else { Mask { a: vec![0; blocks(f, px, t, m, n).a.len()], ..blocks(f, px, t, m, n) } });
+        let r = l.buttons().nth(1).unwrap();
+        let at = ((r.y + r.h / 2 + 40) * (l.w + 80) + r.x + r.w / 2 + 40) as usize;
+        let before = paint(&l, &b, 0, 0, 1.0).px[at] & 255;
+        l.hover = Some(1);
+        assert!(paint(&l, &b, 0, 0, 1.0).px[at] & 255 > before);
+    }
+
     #[test]
     fn text_splits_into_title_and_line() {
         let t = |s: &str| {
@@ -480,7 +621,7 @@ mod tests {
         let long = Notice::new(glyph::KEYBOARD, AMBER, &format!("{} is used by another app. Close it and LiteTray's layout fix takes over.", "Ctrl+Alt+A, ".repeat(8)));
         let low = Notice::new('m', RED, "Charge your mouse: Viper V3 Pro").value("8%", Some(8));
         for style in 1..STYLES.len() as u32 {
-            for n in [&long, &low, &sample()] {
+            for n in [&long, &low, &sample(), &asks()] {
                 for scale in [1.0, 1.5, 2.0] {
                     let max = (1440.0 * scale) as i32;
                     let l = layout(style, n, scale, max, &mut blocks);
@@ -488,7 +629,7 @@ mod tests {
                     for p in &l.pieces {
                         let (x, y, w, h) = match p {
                             Piece::Liquid { .. } => (0, 0, 1, 1),
-                            Piece::Fill { r, .. } => (r.x, r.y, r.w, r.h),
+                            Piece::Fill { r, .. } | Piece::Button { r, .. } => (r.x, r.y, r.w, r.h),
                             Piece::Text { x, y, mask, .. } => (*x, *y, mask.w, mask.line_h),
                             Piece::Ring { .. } => continue,
                         };

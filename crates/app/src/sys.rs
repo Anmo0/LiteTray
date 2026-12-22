@@ -454,3 +454,11 @@ pub fn utc_offset_hours() -> f64 {
     let bias = tz.Bias + if id == 2 { tz.DaylightBias } else { tz.StandardBias };
     -(bias as f64) / 60.0
 }
+
+/// Windows' own reminder sound, from the user's sound scheme (silent if they have none there).
+pub fn reminder_sound() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+    unsafe {
+        let _ = PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+    }
+}

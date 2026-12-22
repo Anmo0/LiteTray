@@ -23,9 +23,62 @@ pub fn popup_bottom(work_bottom: i32, monitor: Rect, taskbar: Option<Rect>) -> i
     work_bottom.min(monitor.3 - h)
 }
 
+/// Where a popup of `size` opens for something on the taskbar whose middle is at `at`: beside the
+/// taskbar, whichever edge it is on, as near to that point as the monitor allows. An auto-hide
+/// taskbar counts with its full height (or width) here too. `gap` is kept to every side.
+pub fn beside_taskbar(size: (i32, i32), at: (i32, i32), monitor: Rect, work: Rect, taskbar: Option<Rect>, gap: i32) -> (i32, i32) {
+    let (w, h) = size;
+    let (mut l, mut t, mut r, mut b) = work;
+    let along = |v: i32, len: i32, from: i32, to: i32| (v - len / 2).min(to - gap - len).max(from + gap);
+    let bar = taskbar.unwrap_or((monitor.0, monitor.3, monitor.2, monitor.3));
+    let (bw, bh) = (bar.2 - bar.0, bar.3 - bar.1);
+    if bw >= bh {
+        // Along the bottom or the top.
+        if (bar.1 + bar.3) / 2 >= (monitor.1 + monitor.3) / 2 {
+            b = b.min(monitor.3 - bh);
+            (along(at.0, w, l, r), (b - gap - h).max(t))
+        } else {
+            t = t.max(monitor.1 + bh);
+            (along(at.0, w, l, r), t + gap)
+        }
+    } else if (bar.0 + bar.2) / 2 >= (monitor.0 + monitor.2) / 2 {
+        r = r.min(monitor.2 - bw);
+        ((r - gap - w).max(l), along(at.1, h, t, b))
+    } else {
+        l = l.max(monitor.0 + bw);
+        (l + gap, along(at.1, h, t, b))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_popup_opens_beside_the_taskbar_on_any_edge() {
+        let size = (340, 400);
+        let place = |at, work, bar| beside_taskbar(size, at, MON, work, bar, 12);
+        // Bottom: over the counter, and never off the left edge.
+        let work = (0, 0, 2560, 1392);
+        assert_eq!(place((900, 1416), work, Some((0, 1392, 2560, 1440))), (730, 980));
+        assert_eq!(place((60, 1416), work, Some((0, 1392, 2560, 1440))), (12, 980));
+        assert_eq!(place((2550, 1416), work, Some((0, 1392, 2560, 1440))).0, 2560 - 12 - 340);
+        // Bottom, auto-hide: hidden or shown, the same place.
+        assert_eq!(place((900, 1416), MON, Some((0, 1438, 2560, 1486))), (730, 980));
+        assert_eq!(place((900, 1416), MON, Some((0, 1392, 2560, 1440))), (730, 980));
+        // Top, shown and auto-hide.
+        assert_eq!(place((900, 24), (0, 48, 2560, 1440), Some((0, 0, 2560, 48))), (730, 60));
+        assert_eq!(place((900, 24), MON, Some((0, -46, 2560, 2))), (730, 60));
+        // Left and right.
+        assert_eq!(place((30, 700), (60, 0, 2560, 1440), Some((0, 0, 60, 1440))), (72, 500));
+        assert_eq!(place((30, 700), MON, Some((-58, 0, 2, 1440))), (72, 500));
+        assert_eq!(place((2530, 20), (0, 0, 2500, 1440), Some((2500, 0, 2560, 1440))), (2500 - 12 - 340, 12));
+        // No taskbar found: above the bottom of the work area.
+        assert_eq!(place((900, 1416), work, None), (730, 980));
+        // A monitor to the left, with a popup taller than there is room for.
+        let mon = (-1280, 200, 0, 500);
+        assert_eq!(beside_taskbar(size, (-1200, 490), mon, (-1280, 200, 0, 460), Some((-1280, 460, 0, 500)), 12), (-1268, 200));
+    }
 
     const MON: Rect = (0, 0, 2560, 1440);
 

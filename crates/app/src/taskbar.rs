@@ -3,7 +3,7 @@
 //! percentage, like Windows' own battery readout; then the next prayer and the time left to
 //! it; then, when it's on, the Pomodoro timer. Each group is a button with its own hover
 //! highlight: a click opens the battery card or the prayer card above the strip that was
-//! clicked, or starts/pauses the Pomodoro, and a right-click on the Pomodoro stops it. Each item
+//! clicked, or starts/pauses the Pomodoro, and a right-click on the Pomodoro opens its controls. Each item
 //! carries its own text size, so the countdowns can be drawn larger than the battery levels.
 //!
 //! Each strip is a layered child of its taskbar window, so it hides with the taskbar (a
@@ -48,7 +48,8 @@ pub struct Item {
 pub const GROUP_BATTERIES: u8 = 0;
 pub const GROUP_PRAYER: u8 = 1;
 pub const GROUP_POMODORO: u8 = 2;
-/// Added to the group in a click's lParam when it was the right button.
+/// Added to the group in a click's lParam when it was the right button; the middle of the group,
+/// in pixels from the strip's left edge, is in the bits from 16 up.
 pub const RIGHT_CLICK: isize = 0x100;
 /// The battery percentages' text size (like Windows' own clock).
 pub const TEXT_PX: u8 = 12;
@@ -172,6 +173,17 @@ struct State {
 /// letters that stay clear at 12 to 18 px, and digits that are all equally wide, so the text
 /// stands still while it counts down.
 static ARABIC_FONT: &[u8] = include_bytes!("../fonts/litetray_arabic.ttf");
+
+/// The name of that face for GDI, loaded on first use. Private to this process, and gone with it.
+pub fn arabic_face() -> PCWSTR {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| unsafe {
+        let count = 0u32;
+        let _ = AddFontMemResourceEx(ARABIC_FONT.as_ptr() as _, ARABIC_FONT.len() as u32, None, &count);
+    });
+    w!("LiteTray Arabic")
+}
+
 /// Height of its digits, as a share of the text size.
 const ARABIC_DIGITS: f32 = 0.698;
 /// Arabic text is drawn this many times larger and averaged down: every edge comes out smooth,
@@ -191,12 +203,7 @@ unsafe fn arabic_font(st: &mut State, dpi: i32, px: u8) -> HFONT {
     if let Some(&(_, _, f)) = st.arabic_fonts.iter().find(|f| f.0 == dpi && f.1 == px) {
         return f;
     }
-    if st.arabic_fonts.is_empty() {
-        // Private to this process, and gone with it.
-        let count = 0u32;
-        let _ = AddFontMemResourceEx(ARABIC_FONT.as_ptr() as _, ARABIC_FONT.len() as u32, None, &count);
-    }
-    let f = CreateFontW(-(px as i32 * dpi * OVER / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("LiteTray Arabic"));
+    let f = CreateFontW(-(px as i32 * dpi * OVER / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, arabic_face());
     st.arabic_fonts.push((dpi, px, f));
     f
 }
@@ -674,14 +681,14 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             }
             LRESULT(0)
         }
-        // Right-click on the Pomodoro stops it; anywhere else the taskbar's own menu shows.
+        // Right-click on the Pomodoro opens its controls; anywhere else the taskbar's own menu shows.
         WM_RBUTTONUP => {
             #[allow(static_mut_refs)]
             if let Some(st) = STATE.as_ref() {
                 let x = (lp.0 & 0xFFFF) as i16 as i32;
-                let g = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.group_at(x));
-                if g == Some(GROUP_POMODORO) {
-                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(GROUP_POMODORO as isize | RIGHT_CLICK));
+                let g = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.ranges.iter().find(|(_, l, r)| x >= *l && x < *r));
+                if let Some((GROUP_POMODORO, l, r)) = g {
+                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(GROUP_POMODORO as isize | RIGHT_CLICK | ((l + r) as isize / 2) << 16));
                     return LRESULT(0);
                 }
             }

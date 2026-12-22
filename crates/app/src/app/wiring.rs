@@ -177,8 +177,8 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     w.on_monitors_link_toggled(|on| with_app(move |a| a.link_monitors(on)));
     w.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
-    w.on_pomodoro_click(|| with_app(|a| a.pomodoro_click()));
-    w.on_pomodoro_stop(|| with_app(|a| a.pomodoro_stop()));
+    w.on_pomodoro_click(|| with_app(|a| a.pomodoro_do(Do::Click)));
+    w.on_pomodoro_stop(|| with_app(|a| a.pomodoro_do(Do::Stop)));
     win.on_glass_changed(|| with_app(|a| a.ask_glass(false, false)));
     win.global::<Panes>().on_placed(|n, x, y, w, h| with_app(move |a| a.tile_placed(n.max(0) as usize, (x, y, w, h))));
     w.on_settings_style_changed(|i| with_app(move |a| {
@@ -275,13 +275,13 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         save_settings(&a.settings);
         a.tick_pomodoro();
     }));
-    w.on_pomodoro_minutes_changed(|focus, brk| with_app(move |a| {
-        use litetray_core::pomodoro::{MAX_BREAK_MIN, MAX_FOCUS_MIN};
-        a.settings.pomodoro_focus = focus.clamp(1, MAX_FOCUS_MIN as i32) as u32;
-        a.settings.pomodoro_break = brk.clamp(1, MAX_BREAK_MIN as i32) as u32;
+    w.on_pomodoro_minutes_changed(|focus, brk| with_app(move |a| a.pomodoro_lengths(focus, brk)));
+    w.on_pomodoro_sound_toggled(|on| with_app(move |a| {
+        a.settings.pomodoro_sound = on;
         save_settings(&a.settings);
-        // A running focus or break keeps its end; the new lengths apply from the next one.
-        a.tick_pomodoro();
+        if on {
+            sys::reminder_sound();
+        }
     }));
     w.on_counter_size_changed(|i| with_app(move |a| {
         let sizes = litetray_core::settings::COUNTER_SIZES;
