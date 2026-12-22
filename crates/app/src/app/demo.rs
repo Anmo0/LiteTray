@@ -1,5 +1,15 @@
 //! TEMPORARY BRANCH ONLY: sample data and a remote control for screenshots on CI.
 use crate::*;
+/// Sample clock: the prayer times see 14:49 in Makkah when the app starts.
+pub(crate) fn now() -> std::time::SystemTime {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    static START: std::sync::OnceLock<SystemTime> = std::sync::OnceLock::new();
+    let t = SystemTime::now();
+    if !on() { return t }
+    let s = *START.get_or_init(|| t);
+    let day = s.duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400;
+    UNIX_EPOCH + Duration::from_secs(day * 86_400 + 11 * 3600 + 49 * 60) + t.duration_since(s).unwrap_or_default()
+}
 pub(crate) fn on() -> bool { std::env::var_os("LITETRAY_DEMO").is_some() }
 fn dir() -> std::path::PathBuf { std::env::var_os("LITETRAY_DEMO").unwrap().into() }
 impl App {
@@ -25,7 +35,7 @@ impl App {
         use litetray_core::battery::Reading;
         let b = |k: &str, n: &str, kind, level| Status { key: k.into(), name: n.into(), kind, level };
         let l = |p, c| Level::Battery(Reading { percent: p, charging: c });
-        let v = vec![b("1", "Wireless mouse", Kind::Mouse, l(82, false)), b("2", "Wireless headset", Kind::Headset, l(64, true)), b("3", "Keyboard", Kind::Keyboard, l(8, false)), b("4", "USB headset", Kind::Headset, Level::Connected)];
+        let v = vec![b("1", "Mouse", Kind::Mouse, l(82, false)), b("2", "Headset", Kind::Headset, l(64, true)), b("3", "Keyboard", Kind::Keyboard, l(8, false)), b("4", "USB headset", Kind::Headset, Level::Connected)];
         self.low_armed = vec![("3".into(), false)];
         self.battery_last.clear();
         self.batteries = v;
@@ -33,13 +43,16 @@ impl App {
         let s = &mut self.settings;
         (s.prayer, s.pomodoro, s.layout_fix, s.mic_mute, s.brightness_link) = (true, true, true, true, true);
         (s.sonar, s.voicemeeter, s.obs_sync, s.keep_translucenttb) = (false, true, true, true);
-        (s.prayer_city, s.headset_switch, s.headset_key, s.headset_name) = ("Makkah".into(), true, "2".into(), "Wireless headset".into());
+        (s.prayer_city, s.headset_switch, s.headset_key, s.headset_name) = ("Makkah".into(), true, "2".into(), "Headset".into());
         s.cycle_hotkey = "Ctrl+Alt+S".into();
+        (self.settings.headset_on, self.settings.headset_off) = ("Headset".into(), "Speakers".into());
+        (self.settings.check_updates, self.settings.last_update_check) = (true, 4_000_000_000);
         self.update_status = "You have the latest version.".into();
         self.tick_prayer();
         if self.pomodoro.state == litetray_core::pomodoro::State::Ready && std::env::var_os("LITETRAY_IDLE").is_none() {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-            self.pomodoro.state = litetray_core::pomodoro::State::Running { phase: litetray_core::pomodoro::Phase::Focus, ends_ms: now + 13 * 60_000 - 5000 };
+            self.pomodoro.click(now, 25);
+            if let litetray_core::pomodoro::State::Running { ends_ms, .. } = &mut self.pomodoro.state { *ends_ms = now + 13 * 60_000 - 5000 }
         }
         self.tick_pomodoro();
         self.refresh_battery_icons();

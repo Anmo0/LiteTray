@@ -224,7 +224,7 @@ impl App {
         if s.prayer {
             if let Some(day) = &self.prayer_day {
                 let city = p::city_from_setting(&s.prayer_city, sys::utc_offset_hours());
-                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let unix = demo::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let (_, _, _, now) = p::local(unix, city.tz);
                 let n = p::next(now, &day.today, day.fajr_tomorrow, &s.iqama);
                 let next = format!("{} {}", p::Lang::En.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, p::Lang::En));

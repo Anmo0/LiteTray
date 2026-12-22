@@ -1,0 +1,26 @@
+# TEMPORARY BRANCH ONLY: the drawn pictures of the README, rendered with Windows' own fonts.
+name: Promo
+on:
+  push:
+    branches: [tmp/readme-shots]
+    paths: ['promo/**']
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - shell: powershell
+        run: |
+          $e="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $r="$PWD".Replace('\','/')
+          foreach($x in @('banner',1280,640),@('replaces',1280,720),@('comparison',1200,675)){
+            $a="--headless=new","--disable-gpu","--no-first-run","--hide-scrollbars","--allow-file-access-from-files","--force-device-scale-factor=2","--user-data-dir=$env:TEMP\edge","--window-size=$($x[1]),$($x[2])","--virtual-time-budget=3000","--screenshot=$PWD\promo\docs\promo\$($x[0]).png","file:///$r/promo/docs/promo/$($x[0]).html"
+            Start-Process $e -ArgumentList $a -Wait
+          }
+          Get-ChildItem promo/docs/promo/*.png | Select-Object Name,Length
+      - shell: bash
+        run: |
+          git add -f promo
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "promo pictures [skip ci]"
+          git pull -q --rebase origin tmp/readme-shots; git push -q origin HEAD:tmp/readme-shots

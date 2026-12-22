@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [tmp/readme-shots]
+    paths-ignore: ['promo/**', '.github/workflows/promo.yml']
 permissions:
   contents: write
 jobs:

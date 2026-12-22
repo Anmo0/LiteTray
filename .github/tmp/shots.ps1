@@ -62,7 +62,7 @@ function Put($h,$w,$hh){ [W]::ShowWindow($h,9)|Out-Null; [W]::SetWindowPos($h,[I
 function Park { [W]::SetCursorPos(1910,500)|Out-Null }
 Theme 0; Back 'wall'; Park
 # ---- Settings, at 125 % ----
-$log+="dpi125: $([W]::Dpi(1))"; Start-Sleep 3
+$log+="dpi125: $([W]::Dpi(1))"; Start-Sleep 3; Back 'wall'; Park
 $p=Go 'en'; $s=Win 'LiteTray Settings'
 Put $s 1196 874
 Cmd 'look=1 page=-1'; Start-Sleep 1; Around 'board' $s 34
@@ -70,22 +70,23 @@ Cmd 'look=0 page=1'; Around 'sidebar-sound' $s 34
 Cmd 'page=0'; Around 'sidebar-general' $s 34
 Cmd 'page=3'; Around 'sidebar-batteries' $s 34
 Cmd 'page=5'; Around 'sidebar-pomodoro' $s 34
-Cmd 'look=1 page=-1'; $log+="dpi100: $([W]::Dpi(0))"; Start-Sleep 3; [W]::ShowWindow($s,3)|Out-Null; Start-Sleep 2; Shot 'board-max'
+Cmd 'look=1 page=-1'; $log+="dpi100: $([W]::Dpi(0))"; Start-Sleep 3; Back 'wall'; [W]::SetForegroundWindow($s)|Out-Null; [W]::ShowWindow($s,3)|Out-Null; Start-Sleep 2; Shot 'board-max'
 Cmd 'look=0 page=1'; Start-Sleep 1; Shot 'sidebar-max'
 Stop-Process $p -Force; Start-Sleep 1
 # ---- Cards, notices and the taskbar, at 150 % ----
-$log+="dpi150: $([W]::Dpi(2))"; Start-Sleep 3
+$log+="dpi150: $([W]::Dpi(2))"; Start-Sleep 3; Back 'wall'; Park
 foreach($lang in 'en','ar'){
   $p=Go $lang; Cmd 'close=1'; Park; Start-Sleep -Milliseconds 500; $h=(StripH).ToInt32()
   StripShot "strip-$lang"; Cmd 'left=1112'; StripShot "strip-running-$lang"
-  Cmd 'left=2'; Start-Sleep 3; $r=Rect ([W]::FindWindow('LiteTrayNotice',[NullString]::Value)); $log+="pomodoro notice $($r.l),$($r.t),$($r.r),$($r.b)"; Shot "pomodoro-notice-$lang" ([math]::Max(0,$SW/2-620)) ($SH-420) 1240 350
-  Cmd 'do=stop'; Cmd 'do=click'; Cmd 'left=1112'
+  foreach($c in 'do=click','do=click','do=skip'){ Cmd $c; StripShot "strip-$lang-$($c.Substring(3))-$([Environment]::TickCount)" }; Cmd 'do=stop'; StripShot "strip-stopped-$lang"; Cmd 'do=click'
+  Cmd 'left=2'; Start-Sleep 3; StripShot "strip-break-$lang"; $r=Rect ([W]::FindWindow('LiteTrayNotice',[NullString]::Value)); $log+="pomodoro notice $($r.l),$($r.t),$($r.r),$($r.b)"; Shot "pomodoro-notice-$lang" ([math]::Max(0,$SW/2-620)) ($SH-420) 1240 350
+  Cmd 'do=stop'; StripShot "strip-finished-$lang"; Cmd 'do=click'; Cmd 'left=1112'
   Cmd "panel=$h"; Start-Sleep 1; Around "panel-$lang" (Win 'LiteTray Pomodoro') 30; Cmd "panel=$h"
   foreach($k in 0..2){ Cmd "pstyle=$k"; Cmd "pcard=$h"; Start-Sleep 1; Around "prayer-$lang-$k" (Win 'LiteTray Prayer Times') 30; if($k -eq 0){ $r=Rect (Win 'LiteTray Prayer Times'); Shot "corner-prayer-$lang" 0 ([math]::Max(0,$r.t-30)) 1000 ($SH-[math]::Max(0,$r.t-30)) }; Cmd "pcard=$h" }
   if($lang -eq 'en'){
     foreach($k in 0..4){ Cmd "bstyle=$k"; Cmd "card=$h"; Start-Sleep 1; Around "battery-$k" (Win 'LiteTray Batteries') 30; if($k -eq 0){ $r=Rect (Win 'LiteTray Batteries'); Shot 'corner-battery' 0 ([math]::Max(0,$r.t-30)) 1000 ($SH-[math]::Max(0,$r.t-30)) }; Cmd "card=$h" }
     foreach($k in 0..4){ foreach($w in 'bright','sound','mic'){ Cmd "style=$k"; Cmd "$w=1"; Shot "notice-$k-$w" ($SW/2-420) ($SH-560) 840 480 } }
-    Cmd 'flyout=1'; Start-Sleep 1; Shot 'corner-flyout' ($SW-760) 0 760 $SH
+    Cmd 'flyout=1'; Start-Sleep 1; Around 'flyout' (Win 'LiteTray') 30
   }
   Stop-Process $p -Force; Start-Sleep 1
 }
