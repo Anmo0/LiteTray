@@ -147,25 +147,31 @@ impl Desk {
         (x0, y0, f(r.right - self.at.left + more + CELL - 1, self.w), f(r.bottom - self.at.top + more + CELL - 1, self.h))
     }
 
-    /// Photographs a part again; true when it has changed. Settings itself is left out of the
-    /// picture where the lens can do that; otherwise what it covers stays as it was last seen.
-    /// It is never hidden from anyone else's screenshots or recordings.
-    fn look(&mut self, r: RECT, lens: Option<&Lens>, hwnd: HWND) -> bool {
-        let (x0, y0, x1, y1) = self.cells(r, 80);
-        if x1 <= x0 || y1 <= y0 {
-            return false;
-        }
-        let part = RECT { left: self.at.left + x0 * CELL, top: self.at.top + y0 * CELL, right: self.at.left + x1 * CELL, bottom: self.at.top + y1 * CELL };
-        let clean = lens.and_then(|l| l.look(part, CELL, hwnd));
-        let covered = if clean.is_some() { (0, 0, 0, 0) } else { self.cells(whole(hwnd), 24) };
-        let Some(px) = clean.or_else(|| osd::grab(part, CELL)) else { return false };
+    /// Photographs the desktop again; true when it has changed. What the window covers comes
+    /// through the lens, or stays as it was last seen without one. Settings is never hidden from
+    /// anyone else's screenshots or recordings.
+    fn look(&mut self, hwnd: HWND, lens: Option<&Lens>) -> bool {
+        let under = self.cells(whole(hwnd), 24);
         let mut changed = 0;
-        for (row, new) in px.chunks((x1 - x0) as usize).enumerate() {
-            let from = (y0 as usize + row) * self.w as usize + x0 as usize;
-            let y = y0 + row as i32;
-            for (i, (o, n)) in self.px[from..from + new.len()].iter_mut().zip(new).enumerate() {
-                let x = x0 + i as i32;
-                if x >= covered.0 && x < covered.2 && y >= covered.1 && y < covered.3 {
+        if let Some(px) = osd::grab(self.at, CELL) {
+            changed += self.renew((0, 0, self.w, self.h), &px, under);
+        }
+        let (x0, y0, x1, y1) = under;
+        let part = RECT { left: self.at.left + x0 * CELL, top: self.at.top + y0 * CELL, right: self.at.left + x1 * CELL, bottom: self.at.top + y1 * CELL };
+        if let Some(px) = lens.and_then(|l| l.look(part, CELL, hwnd)) {
+            changed += self.renew(under, &px, (0, 0, 0, 0));
+        }
+        // A blinking cursor isn't worth painting for.
+        changed * 2000 > ((x1 - x0) * (y1 - y0)) as usize
+    }
+
+    /// Takes over a new picture of the cells `area`, but for those in `skip`. How many differ.
+    fn renew(&mut self, area: (i32, i32, i32, i32), px: &[u32], skip: (i32, i32, i32, i32)) -> usize {
+        let mut changed = 0;
+        for (y, new) in (area.1..area.3).zip(px.chunks((area.2 - area.0).max(1) as usize)) {
+            let from = (y * self.w + area.0) as usize;
+            for (x, (o, n)) in (area.0..).zip(self.px[from..from + new.len()].iter_mut().zip(new)) {
+                if x >= skip.0 && x < skip.2 && y >= skip.1 && y < skip.3 {
                     continue;
                 }
                 let far = |s: u32| (*o >> s & 255).abs_diff(*n >> s & 255) > 6;
@@ -173,8 +179,7 @@ impl Desk {
                 *o = *n;
             }
         }
-        // A blinking cursor isn't worth painting for.
-        changed * 2000 > px.len()
+        changed
     }
 
     /// The part behind `r`, for painting; past the desktop's edge the nearest pixel.
@@ -273,12 +278,12 @@ fn work(rx: Receiver<Ask>) {
             if now != stage || ask.look && seen.elapsed() > Duration::from_millis(1500) {
                 // The lens brings Direct3D into memory, so it lives for this one picture.
                 let lens = Lens::new();
-                changed = d.look(r, lens.as_ref(), hwnd);
+                changed = d.look(hwnd, lens.as_ref());
                 paths::log(&format!("settings glass: looked, lens {}", lens.is_some()));
                 (stage, seen) = (now, Instant::now());
             } else if settled {
                 // What the window has just uncovered can be read off the screen.
-                changed = d.look(r, None, hwnd);
+                changed = d.look(hwnd, None);
             }
         }
         let same = ask.dark == last.dark && ask.panes == last.panes && ask.scale == last.scale && !ask.moved;
