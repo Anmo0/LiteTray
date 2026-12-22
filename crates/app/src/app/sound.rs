@@ -133,6 +133,41 @@ impl App {
     }
 
 
+    /// The master slider moved, in the panel or in Settings. 0 to 1.
+    pub(crate) fn master_moved(&mut self, v: f32) {
+        if self.master_is_sonar() {
+            // Sonar ignores its devices' Windows volume: set Sonar's own master instead.
+            if let Some(s) = self.sonar.as_mut() {
+                s.master = Some(v);
+            }
+            self.master_dragged_until = Instant::now() + Duration::from_millis(800);
+            let _ = self.sonar_tx.send(sonar::Cmd::SetMaster(v));
+        } else {
+            self.snap.master = v;
+            let _ = self.audio.send(audio_thread::Cmd::SetMaster(v));
+        }
+        self.update_sliders();
+    }
+
+    pub(crate) fn app_moved(&mut self, pid: i32, v: f32) {
+        if let Some(s) = self.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
+            s.volume = v;
+        }
+        let _ = self.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
+        self.update_sliders();
+    }
+
+    /// One slider for all monitors, or each its own.
+    pub(crate) fn link_monitors(&mut self, on: bool) {
+        self.settings.brightness_link = on;
+        save_settings(&self.settings);
+        if on && !self.monitors.is_empty() {
+            let base = self.monitors.iter().map(|m| m.level).find(|&l| l >= 0).unwrap_or(50);
+            self.set_level(0, base);
+        }
+        self.update_flyout();
+    }
+
     pub(crate) fn set_level(&mut self, i: usize, level: i32) {
         let level = level.clamp(0, 100);
         let targets: Vec<usize> = if self.settings.brightness_link { (0..self.monitors.len()).collect() } else { vec![i] };

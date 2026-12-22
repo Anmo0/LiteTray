@@ -114,6 +114,11 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             with_app(|a| a.strip.recheck());
             DefWindowProcW(hwnd, msg, wp, lp)
         }
+        // Windows turned light or dark: the strips change their ink.
+        WM_SETTINGCHANGE if lp.0 != 0 && PCWSTR(lp.0 as _).as_wide() == w!("ImmersiveColorSet").as_wide() => {
+            with_app(|a| a.strip.recheck());
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         WM_POWERBROADCAST => {
             if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                 // Monitors ignore DDC/CI for a few seconds after wake (R14).

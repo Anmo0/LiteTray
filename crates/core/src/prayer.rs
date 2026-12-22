@@ -513,6 +513,17 @@ pub struct Next {
     pub iqama: u32,
 }
 
+/// How far the day has come along the five prayers set evenly on a line, 0 (Fajr) to 1 (Isha).
+/// `now` is seconds after midnight, `today` minutes.
+pub fn along(now: u32, today: &[u32; 6]) -> f32 {
+    let stops = [0, 2, 3, 4, 5].map(|i: usize| today[i] * 60);
+    match stops.iter().rposition(|t| *t <= now) {
+        None => 0.0,
+        Some(4) => 1.0,
+        Some(k) => (k as f32 + (now - stops[k]) as f32 / (stops[k + 1] - stops[k]).max(1) as f32) / 4.0,
+    }
+}
+
 /// The next prayer whose iqama hasn't come yet. `now` is seconds after midnight.
 pub fn next(now: u32, today: &[u32; 6], tomorrow_fajr: u32, iqama: &[u32; 5]) -> Next {
     for (k, p) in [0usize, 2, 3, 4, 5].into_iter().enumerate() {
@@ -752,6 +763,18 @@ mod tests {
         // After Isha's iqama: tomorrow's Fajr.
         let n = next(1030 * 60, &today, 301, &iq);
         assert_eq!((n.prayer, n.adhan), (0, 86_400 + 301 * 60));
+    }
+
+    #[test]
+    fn the_day_moves_along_its_five_prayers() {
+        let today = [300, 380, 708, 889, 915, 1005];
+        assert_eq!(along(0, &today), 0.0);
+        assert_eq!(along(300 * 60, &today), 0.0);
+        assert_eq!(along(708 * 60, &today), 0.25);
+        // Halfway from Dhuhr to Asr.
+        assert!((along((708 + 889) * 30, &today) - 0.375).abs() < 0.001);
+        assert_eq!(along(1005 * 60, &today), 1.0);
+        assert_eq!(along(86_399, &today), 1.0);
     }
 
     #[test]
