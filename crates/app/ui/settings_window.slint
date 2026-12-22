@@ -98,7 +98,9 @@ export component SettingsWindow inherits Window {
         }
     }
     property <length> room: root.wide;
+    property <length> tall: root.height;
     changed room => { Room.width = root.room; }
-    init => { Room.width = root.room; }
+    changed tall => { Room.height = root.tall; }
+    init => { Room.width = root.room; Room.height = root.tall; }
 }
 
