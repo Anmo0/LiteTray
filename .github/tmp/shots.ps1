@@ -32,9 +32,12 @@ App 'old\litetray.exe' { param($p,$h) $script:log+="before the fix: front=$([W]:
 App 'target\release\litetray.exe' { param($p,$h) $p.Refresh(); $c=$p.TotalProcessorTime.TotalMilliseconds
  $script:log+="after the fix: front=$([W]::GetForegroundWindow() -eq $h) $([W]::Watch($h,12000))"
  $p.Refresh(); $script:log+="cpu=$([math]::Round($p.TotalProcessorTime.TotalMilliseconds-$c))ms in 12s private=$([math]::Round($p.PrivateMemorySize64/1MB,1))MB ws=$([math]::Round($p.WorkingSet64/1MB,1))MB"
+ Start-Sleep 15; $p.Refresh(); $script:log+="later: private=$([math]::Round($p.PrivateMemorySize64/1MB,1))MB ws=$([math]::Round($p.WorkingSet64/1MB,1))MB"
  Shot 'a-code'; Stop-Process $script:back -Force; $script:back=$null; Start-Sleep 5; Shot 'b-behind-changed'; $script:log+="front=$([W]::GetForegroundWindow() -eq $h)"
  [W]::SetWindowPos($h,[IntPtr]::Zero,700,260,0,0,0x15)|Out-Null; Start-Sleep 1; Shot 'c-moved'
- [W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; $p.Refresh(); $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 10; $p.Refresh(); $script:log+="maximized: cpu=$([math]::Round($p.TotalProcessorTime.TotalMilliseconds-$c))ms in 10s private=$([math]::Round($p.PrivateMemorySize64/1MB,1))MB"; Shot 'd-max' }
+ [W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; $p.Refresh(); $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 10; $p.Refresh(); $script:log+="maximized: cpu=$([math]::Round($p.TotalProcessorTime.TotalMilliseconds-$c))ms in 10s private=$([math]::Round($p.PrivateMemorySize64/1MB,1))MB"; Shot 'd-max'
+ [W]::ShowWindow($h,9)|Out-Null; Start-Sleep 12; $p.Refresh(); $script:log+="normal again: private=$([math]::Round($p.PrivateMemorySize64/1MB,1))MB ws=$([math]::Round($p.WorkingSet64/1MB,1))MB"
+ Back 'busy'; [W]::SetWindowPos($h,[IntPtr]::Zero,400,200,0,0,0x11)|Out-Null; $script:log+="busy: $([W]::Watch($h,6000))"; Shot 'e-busy' }
 $log+=(Get-Content "$d\log.txt" -EA SilentlyContinue | Select-String 'glass')
 if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 20) }
 $log | Set-Content "$out\log.txt"
