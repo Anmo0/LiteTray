@@ -13,7 +13,7 @@ export struct BoardSetup { name: string, active: bool }
 export global Tone {
     out property <string> icons: "Segoe Fluent Icons";
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <brush> dim: Palette.foreground.with-alpha(0.66);
+    out property <brush> dim: Palette.foreground.with-alpha(0.74);
     // A pane on the glass: a shade under it so the text reads, lit from above, with a fine edge.
     out property <brush> card: self.dark ? @linear-gradient(180deg, #20222a80 0%, #0c0d1294 100%) : @linear-gradient(180deg, #ffffffc4 0%, #ffffff94 100%);
     out property <brush> line: self.dark ? #ffffff2b : #ffffffe0;
