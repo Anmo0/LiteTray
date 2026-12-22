@@ -1,0 +1,27 @@
+modes: 640x480 800x600 1024x768 1152x864 1280x720 1280x800 1280x1024 1366x768 1440x900 1600x900 1600x1200 1680x1050 1920x1080 
+2560x1440: -99
+1920x1080: 0
+screen 1920 x 1080
+new window: 66132 front
+restored to 1400 x 900 (was 1400 x 900)
+snap dark-2560-board: 2560 x 1361
+snap dark-2560-live-1: 2560 x 1361
+snap dark-2560-live-2: 2560 x 1361
+snap dark-2560-live-3: 2560 x 1361
+snap dark-2560-live-4: 2560 x 1361
+snap dark-2560-live-5: 2560 x 1361
+snap dark-2560-live-6: 2560 x 1361
+snap dark-2560-live-7: 2560 x 1361
+snap dark-2560-live-0: 2560 x 1361
+snap dark-2560-pic-0: 2560 x 1361
+dpi step 1: 0
+dpi step 2: 0
+dpi back: 0
+old live: open 18.9 MB, 0 ms/6s; maximized 27.2 MB, 0 ms/6s; closed 40.8 MB
+old board: open 21.2 MB, 0 ms/6s; maximized 29.9 MB, 0 ms/6s; closed 43.2 MB
+new live: open 20.8 MB, 0 ms/6s; maximized 29.6 MB, 0 ms/6s; closed 43 MB
+new board: open 21.4 MB, 0 ms/6s; maximized 30.6 MB, 0 ms/6s; closed 43.9 MB
+old in the tray: 4.9 MB, 0 ms/10s
+new in the tray: 4.6 MB, 0 ms/10s
+litetray.exe 12548096
+litetray.exe 13249024
