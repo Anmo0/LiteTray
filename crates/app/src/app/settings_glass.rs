@@ -16,9 +16,9 @@ use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DwmSetWindo
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
 /// One pixel of the kept picture stands for this many screen pixels each way.
-const CELL: i32 = 4;
-/// How soft the window's glass is, in screen pixels at 100% scaling.
-const BLUR: f32 = 9.0;
+pub(super) const CELL: i32 = 4;
+/// How soft a window's glass is, in screen pixels at 100% scaling.
+pub(super) const BLUR: f32 = 9.0;
 
 /// What the glass has to look like now.
 #[derive(Clone, Default)]
@@ -151,14 +151,14 @@ pub(crate) fn follow(w: &SettingsWindow) {
     });
 }
 
-fn attribute(hwnd: isize, what: DWMWINDOWATTRIBUTE, value: u32) {
+pub(super) fn attribute(hwnd: isize, what: DWMWINDOWATTRIBUTE, value: u32) {
     unsafe {
         let _ = DwmSetWindowAttribute(HWND(hwnd as _), what, &value as *const u32 as _, 4);
     }
 }
 
-/// The whole desktop, shrunk.
-struct Desk {
+/// The desktop, or a part of it, shrunk.
+pub(super) struct Desk {
     at: RECT,
     w: i32,
     h: i32,
@@ -170,7 +170,13 @@ impl Desk {
         let m = |i| unsafe { GetSystemMetrics(i) };
         let (x, y) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN));
         let (w, h) = (m(SM_CXVIRTUALSCREEN) / CELL, m(SM_CYVIRTUALSCREEN) / CELL);
-        let at = RECT { left: x, top: y, right: x + w * CELL, bottom: y + h * CELL };
+        Desk::part(RECT { left: x, top: y, right: x + w * CELL, bottom: y + h * CELL })
+    }
+
+    /// As much of `at` as whole cells cover, as it is on the screen now.
+    pub(super) fn part(at: RECT) -> Option<Desk> {
+        let (w, h) = ((at.right - at.left) / CELL, (at.bottom - at.top) / CELL);
+        let at = RECT { right: at.left + w * CELL, bottom: at.top + h * CELL, ..at };
         Some(Desk { at, w, h, px: osd::grab(at, CELL)? })
     }
 
@@ -217,7 +223,7 @@ impl Desk {
     }
 
     /// The part behind `r`, for painting; past the desktop's edge the nearest pixel.
-    fn scene(&self, r: RECT, blur: f32) -> Option<Scene> {
+    pub(super) fn scene(&self, r: RECT, blur: f32) -> Option<Scene> {
         let (w, h) = ((r.right - r.left + CELL - 1) / CELL, (r.bottom - r.top + CELL - 1) / CELL);
         let (x0, y0) = ((r.left - self.at.left).div_euclid(CELL), (r.top - self.at.top).div_euclid(CELL));
         let px: Vec<u32> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| self.px[((y0 + y).clamp(0, self.h - 1) * self.w + (x0 + x).clamp(0, self.w - 1)) as usize]).collect();
