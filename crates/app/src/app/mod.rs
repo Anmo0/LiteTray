@@ -4,6 +4,7 @@ mod tray;
 mod sound;
 mod display;
 mod flyout;
+mod settings_glass;
 mod settings_window;
 mod battery;
 mod prayer;
@@ -13,5 +14,6 @@ mod wiring;
 mod helpers;
 
 pub(crate) use helpers::*;
+pub(crate) use settings_glass::{follow, SettingsGlass};
 pub(crate) use window::*;
 pub(crate) use wiring::*;

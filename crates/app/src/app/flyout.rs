@@ -43,6 +43,7 @@ impl App {
         sync(f.get_batteries(), bats.clone(), |m| f.set_batteries(m));
         self.card.set_style(self.settings.battery_style as i32);
         sync(self.card.get_batteries(), bats, |m| self.card.set_batteries(m));
+        self.update_live();
     }
 
     pub(crate) fn toggle_flyout(&mut self) {

@@ -1,6 +1,6 @@
 //! Renders the Settings window with sample data and saves a screenshot of every page, to check
 //! the layout. Opens on the side screen and never takes focus.
-//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y]
+//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y [look 0-2]]
 slint::include_modules!();
 
 use litetray::capture;
@@ -13,6 +13,11 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
+fn pick(name: &str, in_tray: bool) -> BatteryPick {
+    let gauge = BoardBattery { device: "\u{E962}".into(), name: name.into(), level: 82, charging: false, low: false };
+    BatteryPick { name: name.into(), in_tray, gauge, status: "82%, on battery".into() }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = PathBuf::from(args.get(1).expect("out dir"));
@@ -23,6 +28,7 @@ fn main() {
     let _ = slint::BackendSelector::new().with_winit_window_attributes_hook(|a| a.with_active(false)).select();
 
     let s = SettingsWindow::new().unwrap();
+    s.set_style(args.get(4).and_then(|v| v.parse().ok()).unwrap_or(0));
     s.set_devices(model(vec!["Headset (Arctis Nova 7)".into(), "Speakers (Realtek)".into(), "Monitor (NVIDIA HD Audio)".into()]));
     s.set_setups(model(vec![
         SetupEdit { name: "Headset".into(), default_index: 0, comms_index: 0, release: false },
@@ -37,9 +43,9 @@ fn main() {
     s.set_notice_monitor(1);
     s.set_start_with_windows(true);
     s.set_batteries(model(vec![
-        BatteryPick { name: "Viper V3 Pro".into(), in_tray: true },
-        BatteryPick { name: "Arctis Nova 7".into(), in_tray: true },
-        BatteryPick { name: "MX Keys Mini".into(), in_tray: false },
+        pick("Viper V3 Pro", true),
+        pick("Arctis Nova 7", true),
+        pick("MX Keys Mini", false),
     ]));
     s.set_layout_fix(true);
     s.set_fix_status("Smart Ctrl+Alt+Space · Arabic Ctrl+Alt+A · English Ctrl+Alt+E · Undo Ctrl+Alt+Z".into());

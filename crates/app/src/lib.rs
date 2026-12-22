@@ -18,6 +18,7 @@ pub mod logitech;
 pub mod hid;
 pub mod layout_fix;
 pub mod capture;
+pub mod behind;
 pub mod keeper;
 pub mod wallpaper;
 pub mod appicon;

@@ -6,7 +6,7 @@ impl App {
     pub(crate) fn bright_step(&mut self, delta: i32) {
         paths::log(&format!("bright step {delta}"));
         if self.monitors.is_empty() {
-            self.notice("No DDC/CI monitors");
+            self.warn("No DDC/CI monitors");
             return;
         }
         if self.settings.brightness_link {
@@ -19,7 +19,10 @@ impl App {
             }
         }
         let lv: Vec<String> = self.monitors.iter().map(|m| format!("{}%", m.level)).collect();
-        self.notice(&format!("Brightness {}", if self.settings.brightness_link { lv[0].clone() } else { lv.join(" · ") }));
+        let one = self.settings.brightness_link || lv.len() == 1;
+        let shown = if one { lv[0].clone() } else { lv.join(" · ") };
+        let level = one.then(|| self.monitors[0].level.clamp(0, 100) as u8);
+        self.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &format!("Brightness {shown}")).value(&shown, level), osd::SHORT_MS);
         self.update_flyout();
     }
 
