@@ -1,34 +1,42 @@
-# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
+# TEMPORARY BRANCH ONLY, never merged: real pictures and measurements, put on a branch of their own.
 name: CI
-
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
 permissions:
-  contents: read
-
+  contents: write
+  actions: read
 jobs:
   build:
+    strategy:
+      matrix:
+        include:
+          - { name: new, ref: tmp/menu-check }
+          - { name: old, ref: tmp/menu-before }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
+        with: { ref: "${{ matrix.ref }}" }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      - name: Build
-        run: cargo build --release --locked -p litetray
-
+      - run: cargo build --release --locked -p litetray
       - uses: actions/upload-artifact@v7
-        with:
-          name: litetray-exe
-          path: target/release/litetray.exe
-          if-no-files-found: error
+        with: { name: "${{ matrix.name }}", path: target/release/litetray.exe }
+  shots:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { path: exe }
+      - name: Pictures
+        timeout-minutes: 14
+        run: .github/tmp/shots.ps1
+        shell: powershell
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        run: |
+          mkdir ../keep && cp shots/* ../keep/ && cd ../keep
+          git init -q && git checkout -q -b tmp/menu-shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/menu-shots

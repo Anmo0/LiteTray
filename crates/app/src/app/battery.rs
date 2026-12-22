@@ -4,6 +4,7 @@ use crate::*;
 
 impl App {
     pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
+        if demo::on() { return; }
         paths::log(&format!("on_batteries {v:?}"));
         // The odd read fails: hold the last good level for 3 minutes (a failed read makes the
         // battery thread read again in 15 s, so a good one comes well within that).

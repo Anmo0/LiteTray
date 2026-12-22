@@ -28,11 +28,13 @@ impl IconCache {
 
     /// What the app is called on screen (`mixer::label`).
     pub(crate) fn label(&self, pid: u32, name: &str) -> String {
+        if demo::on() { return litetray_core::mixer::label(name, ""); }
         let described = self.path(pid, name).map(|p| self.names.borrow_mut().entry(p).or_insert_with_key(|p| litetray::appicon::exe_description(p).unwrap_or_default()).clone());
         litetray_core::mixer::label(name, &described.unwrap_or_default())
     }
 
     pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
+        if demo::on() { return self.images.borrow_mut().entry(name.into()).or_insert_with(|| demo::icon(name)).clone(); }
         let Some(path) = self.path(pid, name) else { return slint::Image::default() };
         self.images
             .borrow_mut()
