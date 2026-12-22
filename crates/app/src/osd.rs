@@ -164,7 +164,6 @@ impl Osd {
         // The classic pill has no buttons; the solid capsule is the look nearest to it.
         let style = if style == 0 { CAPSULE } else { style };
         ASKED.with(|a| *a.borrow_mut() = Some(Asked { n: n.clone(), style, monitor, dpi, on, since: now_ticks(), seen: None }));
-        close_painted();
         show_asked()
     }
 
@@ -222,7 +221,7 @@ impl Osd {
 const CAPSULE: u32 = 4;
 /// How long a question stays once someone is at the PC, and how often that is looked at.
 const SEEN_MS: u32 = 20_000;
-const LOOK_MS: u32 = 1000;
+const LOOK_MS: u32 = 2000;
 
 /// The question on screen, or waiting for another notice to leave.
 struct Asked {
@@ -247,6 +246,14 @@ fn now_ticks() -> u32 {
 /// (Re)shows the question, if there is one. False when there is none or it can't be painted.
 fn show_asked() -> bool {
     let Some((n, style, monitor, dpi)) = ASKED.with(|a| a.borrow().as_ref().map(|a| (a.n.clone(), a.style, a.monitor, a.dpi))) else { return false };
+    if PAINTED.with(|p| p.borrow().is_none()) {
+        // A notice that has just closed is still on screen until the next frame, and would end up
+        // in the picture behind this one.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+    }
     let shown = show_painted(&n, style, monitor, dpi, LOOK_MS, true).is_ok();
     if !shown {
         ASKED.with(|a| a.borrow_mut().take());
@@ -393,12 +400,10 @@ fn button_under(lp: LPARAM) -> Option<usize> {
 }
 
 fn set_hover(to: Option<usize>) {
-    PAINTED.with(|p| {
-        if let Some(p) = p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to) {
-            p.laid.hover = to;
-            let _ = p.frame();
-        }
-    });
+    let changed = PAINTED.with(|p| p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to).map(|p| p.laid.hover = to)).is_some();
+    if changed {
+        PAINTED.with(|p| p.borrow().as_ref().map(|p| p.frame()));
+    }
 }
 
 /// Closes the painted notice and frees its picture.

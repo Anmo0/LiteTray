@@ -87,8 +87,8 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             if lp.0 as u8 == taskbar::GROUP_PRAYER {
                 with_app(move |a| a.toggle_prayer(strip));
             } else if lp.0 as u8 == taskbar::GROUP_POMODORO {
-                let x = (lp.0 >> 16) as i32;
-                with_app(move |a| if right { a.toggle_pomodoro_panel(Some((strip, x))) } else { a.pomodoro_do(Do::Click) });
+                let (held, x) = (lp.0 & taskbar::LONG_PRESS != 0, (lp.0 >> 16) as i32);
+                with_app(move |a| if held { a.toggle_pomodoro_panel(Some((strip, x))) } else { a.pomodoro_do(if right { Do::Stop } else { Do::Click }) });
             } else {
                 with_app(move |a| a.toggle_card(strip));
             }
