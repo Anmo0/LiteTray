@@ -64,6 +64,13 @@ impl App {
                 // Lets the window be larger than the CI screen, for the 2560x1440 pictures.
                 "huge" => if let Some(w) = &self.settings_win { use slint::winit_030::WinitWindowAccessor; w.window().with_winit_window(|x| x.set_max_inner_size(Some(slint::winit_030::winit::dpi::PhysicalSize::new(4000u32, 3000u32)))); },
                 "close" => if let Some(w) = &self.settings_win { let _ = w.hide(); },
+                "snap" => if let Some(w) = &self.settings_win {
+                    if let Ok(b) = w.window().take_snapshot() {
+                        let mut out = format!("P6 {} {} 255\n", b.width(), b.height()).into_bytes();
+                        for p in b.as_slice() { out.extend_from_slice(&[p.r, p.g, p.b]); }
+                        let _ = std::fs::write(dir().join(format!("{v}.ppm")), out);
+                    }
+                },
                 "size" => { self.settings.counter_size = n as u32; self.prayer_item = None; self.pomodoro_item = None; self.tick_prayer(); self.tick_pomodoro(); self.refresh_battery_icons(); }
                 "lang" => { self.settings.prayer_lang = v.into(); self.prayer_item = None; self.pomodoro_item = None; self.tick_prayer(); self.tick_pomodoro(); }
                 _ => {}

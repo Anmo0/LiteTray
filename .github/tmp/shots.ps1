@@ -52,7 +52,10 @@ function Hwnd { [W]::FindWindow([NullString]::Value,'LiteTray Settings') }
 function Put($h,$w,$hh){ [W]::ShowWindow($h,9)|Out-Null; $x=[math]::Max(20,($SW-$w)/2); $y=[math]::Max(10,($SH-60-$hh)/2); [W]::SetWindowPos($h,[IntPtr]::Zero,$x,$y,$w,$hh,4)|Out-Null; Start-Sleep -Milliseconds 700 }
 function Win($n,$h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $l=[math]::Max(0,$r.l+7); $tt=[math]::Max(0,$r.t); Shot $n $l $tt ([math]::Min($SW,$r.r-7)-$l) ([math]::Min($SH,$r.b-7)-$tt) }
 function Strip($n){ $b=[W]::FindWindow('Shell_TrayWnd',[NullString]::Value); $r=New-Object R; [W]::GetWindowRect($b,[ref]$r)|Out-Null; Shot $n 0 $r.t ([math]::Min(700,$SW)) ($r.b-$r.t) }
-function Print($n,$h){ $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $w=$r.r-$r.l; $hh=$r.b-$r.t; $s=New-Object Drawing.Bitmap $w,$hh; $g=[Drawing.Graphics]::FromImage($s); $dc=$g.GetHdc(); $ok=[W]::PrintWindow($h,$dc,2); $g.ReleaseHdc($dc); $s.Save("$out\$n.png",'Png'); $g.Dispose(); $s.Dispose(); $script:log+="print ${n}: $w x $hh $ok" }
+function Print($n,$h){ Cmd "snap=$n"; Start-Sleep -Milliseconds 600; $b=[IO.File]::ReadAllBytes("$demo\$n.ppm"); $e=[Array]::IndexOf($b,[byte]10); $d=[Text.Encoding]::ASCII.GetString($b,0,$e).Split(' '); $w=[int]$d[1]; $hh=[int]$d[2]; [Pic]::Save($b,$e+1,$w,$hh,"$out\$n.png"); $script:log+="snap ${n}: $w x $hh" }
+Add-Type -ReferencedAssemblies System.Drawing @"
+public class Pic{public static void Save(byte[] b,int o,int w,int h,string f){var s=new System.Drawing.Bitmap(w,h,System.Drawing.Imaging.PixelFormat.Format24bppRgb);var d=s.LockBits(new System.Drawing.Rectangle(0,0,w,h),System.Drawing.Imaging.ImageLockMode.WriteOnly,s.PixelFormat);var r=new byte[d.Stride];for(int y=0;y<h;y++){for(int x=0;x<w;x++){int i=o+3*(y*w+x);r[3*x]=b[i+2];r[3*x+1]=b[i+1];r[3*x+2]=b[i];}System.Runtime.InteropServices.Marshal.Copy(r,0,(System.IntPtr)(d.Scan0.ToInt64()+(long)y*d.Stride),d.Stride);}s.UnlockBits(d);s.Save(f);}}
+"@
 $new='target\release\litetray.exe'
 function Start-New { $env:LITETRAY_DEMO=$demo; $p=Start-Process $new -PassThru; Start-Sleep 4; for($i=0;$i -lt 30 -and (Hwnd) -eq [IntPtr]::Zero;$i++){ Start-Sleep -Milliseconds 200 }; Start-Sleep 1; [W]::SetForegroundWindow((Hwnd))|Out-Null; return $p }
 
