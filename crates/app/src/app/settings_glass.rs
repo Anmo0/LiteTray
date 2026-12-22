@@ -8,6 +8,7 @@
 //! transparency effects are off, and can't bend anything. Closing Settings ends all of it.
 
 use crate::*;
+use litetray::behind::Lens;
 use litetray_core::glass::{self, Scene};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use windows::Win32::Foundation::{COLORREF, POINT, RECT};
@@ -145,18 +146,27 @@ impl Desk {
         (x0, y0, f(r.right - self.at.left + more + CELL - 1, self.w), f(r.bottom - self.at.top + more + CELL - 1, self.h))
     }
 
-    /// Photographs a part again; true when it has changed.
-    fn look(&mut self, r: RECT) -> bool {
+    /// Photographs a part again; true when it has changed. Settings itself is left out of the
+    /// picture where the lens can do that; otherwise what it covers stays as it was last seen.
+    /// It is never hidden from anyone else's screenshots or recordings.
+    fn look(&mut self, r: RECT, lens: Option<&Lens>, hwnd: HWND) -> bool {
         let (x0, y0, x1, y1) = self.cells(r, 80);
         if x1 <= x0 || y1 <= y0 {
             return false;
         }
         let part = RECT { left: self.at.left + x0 * CELL, top: self.at.top + y0 * CELL, right: self.at.left + x1 * CELL, bottom: self.at.top + y1 * CELL };
-        let Some(px) = osd::grab(part, CELL) else { return false };
+        let clean = lens.and_then(|l| l.look(part, CELL, hwnd));
+        let covered = if clean.is_some() { (0, 0, 0, 0) } else { self.cells(whole(hwnd), 24) };
+        let Some(px) = clean.or_else(|| osd::grab(part, CELL)) else { return false };
         let mut changed = 0;
         for (row, new) in px.chunks((x1 - x0) as usize).enumerate() {
             let from = (y0 as usize + row) * self.w as usize + x0 as usize;
-            for (o, n) in self.px[from..from + new.len()].iter_mut().zip(new) {
+            let y = y0 + row as i32;
+            for (i, (o, n)) in self.px[from..from + new.len()].iter_mut().zip(new).enumerate() {
+                let x = x0 + i as i32;
+                if x >= covered.0 && x < covered.2 && y >= covered.1 && y < covered.3 {
+                    continue;
+                }
                 let far = |s: u32| (*o >> s & 255).abs_diff(*n >> s & 255) > 6;
                 changed += (far(16) || far(8) || far(0)) as usize;
                 *o = *n;
@@ -175,17 +185,13 @@ impl Desk {
     }
 }
 
-/// Runs `f` while the window is left out of screen pictures, which it is for a frame or two.
-/// It stays on screen all the time. None when Windows can't do that (before Windows 10 2004).
-fn unseen<T>(hwnd: HWND, f: impl FnOnce() -> T) -> Option<T> {
+/// The window with its frame, in screen pixels.
+fn whole(hwnd: HWND) -> RECT {
+    let mut r = RECT::default();
     unsafe {
-        SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).ok()?;
-        let _ = DwmFlush();
-        let _ = DwmFlush();
-        let out = f();
-        let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
-        Some(out)
+        let _ = GetWindowRect(hwnd, &mut r);
     }
+    r
 }
 
 /// The window's inside, in screen pixels. None while it is minimized or gone.
@@ -202,6 +208,7 @@ fn inside(hwnd: HWND) -> Option<RECT> {
 
 fn work(rx: Receiver<Ask>) {
     let mut desk: Option<Desk> = None;
+    let mut lens: Option<Lens> = None;
     let mut last = Ask::default();
     // Set while the window moves: when that ends, look again at what is behind it now.
     let mut settling = false;
@@ -225,10 +232,17 @@ fn work(rx: Receiver<Ask>) {
         let Some(r) = inside(hwnd) else { continue };
         let mut changed = false;
         if desk.is_none() {
-            desk = unseen(hwnd, Desk::new).flatten();
+            // The window is still cloaked, so the screen can be read as it is.
+            unsafe {
+                let _ = DwmFlush();
+                let _ = DwmFlush();
+            }
+            desk = Desk::new();
             changed = true;
+            lens = Lens::new();
+            paths::log(&format!("settings glass: lens {}", lens.is_some()));
         } else if let (true, Some(d)) = (ask.look, &mut desk) {
-            changed = unseen(hwnd, || d.look(r)).unwrap_or(false);
+            changed = d.look(r, lens.as_ref(), hwnd);
         }
         let same = ask.dark == last.dark && ask.panes == last.panes && ask.scale == last.scale && !ask.moved;
         last = ask.clone();
