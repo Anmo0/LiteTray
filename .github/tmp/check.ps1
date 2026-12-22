@@ -58,7 +58,7 @@ function StripRect { $bar=[W]::FindWindow('Shell_TrayWnd',[NullString]::Value); 
 function Move($x,$y){ [W]::SetCursorPos([int]$x,[int]$y)|Out-Null; [W]::mouse_event(1,1,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
 function Click($x,$y,$right=$false){ Move $x $y; if($right){ [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero) } else { [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); [W]::mouse_event(4,0,0,0,[IntPtr]::Zero) }; Start-Sleep -Milliseconds 500 }
 function Key($v,$shift=$false){ if($shift){[W]::keybd_event(16,0,0,[IntPtr]::Zero)}; [W]::keybd_event($v,0,0,[IntPtr]::Zero); [W]::keybd_event($v,0,2,[IntPtr]::Zero); if($shift){[W]::keybd_event(16,0,2,[IntPtr]::Zero)}; Start-Sleep -Milliseconds 250 }
-function Counter($right=$false){ $s=StripRect; Click ($s.r-28*$script:Z) (($s.t+$s.b)/2) $right }
+function Counter($hold=$false){ $s=StripRect; $x=$s.r-28*$script:Z; $y=($s.t+$s.b)/2; if(!$hold){ Click $x $y; return }; Move $x $y; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
 function Strip($n){ $s=StripRect; Shot $n 0 $s.t ([math]::Min(460*$script:Z,$SW)) ($s.b-$s.t) }
 function Corner($n){ Shot $n 0 ($SH-[math]::Min($SH,520*$script:Z)) (520*$script:Z) ([math]::Min($SH,520*$script:Z)) }
 # A point of the panel in its own units (Arabic: counted from the right).
@@ -89,6 +89,8 @@ OnNotice 0.27 $false; Notice 'n4-hover'; OnNotice 0.27; Cmd 'x=1'; Say "notice g
 Cmd 'ends=1'; Start-Sleep 2; OnNotice 0.52; Cmd 'x=1'; Cmd 'ends=1'; Start-Sleep 2; Notice 'n5-break-over'; Strip 'c5-finished'; Counter $true; Corner 'p5-finished'; Key 27
 OnNotice 0.3; Cmd 'x=1'; Strip 'c6-started-from-notice'
 Counter $true; In 60 219; Cmd 'x=1'; Corner 'p6-stopped'; Strip 'c7-stopped'; Key 27
+$s=StripRect; Counter; Cmd 'after-click=1'; Click ($s.r-28) (($s.t+$s.b)/2) $true; Cmd 'after-right-click=1'; Say "right-click opened controls: $(Open)"
+Counter; Cmd 'x=1'; Counter $true; Say "held: $(Open)"; Counter $true; Say "held again (closes): $(Open)"; Cmd 'still-running=1'
 # ---- Asleep past everything ----
 Cmd 'do=click slept=-36000'; [W]::PostMessage([W]::FindWindow('LiteTrayMsg',[NullString]::Value),0x218,[IntPtr]0x12,[IntPtr]::Zero)|Out-Null; Start-Sleep 5; Notice 'n6-slept'; Cmd 'x=1'
 # ---- Every look, two backgrounds ----
