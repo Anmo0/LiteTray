@@ -112,6 +112,7 @@ impl App {
             }
             // Off: no ticks at all until it is turned on again (which ticks from Settings).
             self.prayer_timer.stop();
+            self.update_live();
             return;
         }
         let city = p::city_from_setting(&self.settings.prayer_city, sys::utc_offset_hours());

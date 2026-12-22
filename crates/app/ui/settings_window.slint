@@ -1,0 +1,105 @@
+// The Settings window: its look (sidebar or board) around the pages.
+import { Slider, Switch, ScrollView, Palette } from "std-widgets.slint";
+import { Prefs } from "settings_state.slint";
+import { Tone, Toggle, IconButton } from "settings_parts.slint";
+import { Board, Panes } from "settings_board.slint";
+import { Pages, LiveNav } from "settings_nav.slint";
+import { Room, GeneralPage, SoundPage, DisplayPage, BatteriesPage, PrayerPage, PomodoroPage, KeyboardPage, IntegrationsPage } from "settings_pages.slint";
+export { Prefs, Panes }
+
+component Named inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 12px;
+    Text { text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    @children
+}
+
+export component SettingsWindow inherits Window {
+    title: "LiteTray Settings";
+    icon: @image-url("../../../assets/litetray_64.png");
+    preferred-width: 940px;
+    preferred-height: 660px;
+    min-width: 780px / Prefs.zoom;
+    min-height: 520px / Prefs.zoom;
+    background: Palette.background;
+    default-font-family: "Segoe UI Variable Text";
+    out property <bool> dark: Tone.dark;
+    // The board is the first thing its look shows; a tile opens a page and Back returns.
+    property <bool> home: Prefs.style == 1 && Prefs.page < 0;
+    property <int> page: max(0, Prefs.page);
+    // Told when the glass has to be painted again.
+    property <int> shape: Prefs.style * 2 + (root.home ? 1 : 0);
+    changed shape => { root.glass-changed(); }
+    changed dark => { root.glass-changed(); }
+    callback glass-changed();
+
+    // The pages keep to a width that reads well, in the middle of what's left of a very wide window.
+    property <length> nav: Prefs.style == 0 ? 272px : 0px;
+    property <length> free: root.width - root.nav;
+    property <length> edge: Prefs.style == 1 ? 32px : 20px;
+    property <length> left: root.edge + max(0px, (root.free - root.edge - 32px - root.wide) / 2);
+    property <length> wide: min(1640px, root.free - root.edge - 32px);
+
+    if Prefs.glass.width > 0 && Prefs.glass-dark == root.dark: Image {
+        width: 100%;
+        height: 100%;
+        source: Prefs.glass;
+        image-fit: fill;
+    }
+
+    if root.home: Board { width: 100%; height: 100%; }
+
+    if !root.home && Prefs.style == 0: LiveNav { x: 0; y: 0; height: 100%; }
+    if !root.home: Rectangle {
+        x: root.nav;
+        width: root.free;
+        height: 100%;
+        HorizontalLayout {
+            x: root.left;
+            y: 14px;
+            width: root.wide;
+            height: 44px;
+            spacing: 8px;
+            if Prefs.style == 1: VerticalLayout {
+                alignment: center;
+                IconButton { label: "Back"; icon: "\u{E72B}"; clicked => { Prefs.page = -1; } }
+            }
+            Text { text: Pages.all[root.page].text; font-size: 28px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; accessible-role: AccessibleRole.text; }
+            // The tool's own switch, in the same place on every page that has one.
+            if root.page == 4: Named { text: "On the taskbar"; Toggle { label: "Show the next prayer on the taskbar"; checked <=> Prefs.prayer; toggled => { Prefs.prayer-toggled(self.checked); } } }
+            if root.page == 5: Named { text: "On the taskbar"; Toggle { label: "Show the timer on the taskbar"; checked <=> Prefs.pomodoro; toggled => { Prefs.pomodoro-toggled(self.checked); } } }
+            if root.page == 6: Named { text: "Shortcuts"; Toggle { label: "Fix text typed in the wrong layout"; checked <=> Prefs.layout-fix; toggled => { Prefs.layout-fix-toggled(self.checked); } } }
+        }
+        ScrollView {
+            y: 66px;
+            width: 100%;
+            height: parent.height - 66px;
+            VerticalLayout {
+                padding-left: root.left;
+                padding-top: 6px;
+                padding-bottom: 28px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: start;
+                    VerticalLayout {
+                        width: root.wide;
+                        if root.page == 0: GeneralPage { }
+                        if root.page == 1: SoundPage { }
+                        if root.page == 2: DisplayPage { }
+                        if root.page == 3: BatteriesPage { }
+                        if root.page == 4: PrayerPage { }
+                        if root.page == 5: PomodoroPage { }
+                        if root.page == 6: KeyboardPage { }
+                        if root.page == 7: IntegrationsPage { }
+                    }
+                }
+            }
+        }
+    }
+    property <length> room: root.wide;
+    property <length> tall: root.height;
+    changed room => { Room.width = root.room; }
+    changed tall => { Room.height = root.tall; }
+    init => { Room.width = root.room; Room.height = root.tall; }
+}
+

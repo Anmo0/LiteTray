@@ -29,3 +29,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+# Third-party fonts
+
+## IBM Plex Sans Arabic
+
+https://github.com/IBM/plex
+
+`crates/app/fonts/litetray_arabic.ttf` (the Arabic countdowns on the taskbar) is the Medium weight
+cut down to the Arabic letters and digits, and renamed "LiteTray Arabic" because its licence keeps
+the name "Plex" for the original. SIL Open Font License 1.1, in `crates/app/fonts/OFL.txt`.

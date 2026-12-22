@@ -1,0 +1,368 @@
+// The small parts the Settings window is made of, shared by the board, the sidebar and the pages.
+//
+// One rule for colour: ink for content, the accent for what can be pressed or is chosen, and
+// green or red only for a state (charging, low, focus). One size for each kind of text.
+import { Slider, Switch, Button, SpinBox, Palette } from "std-widgets.slint";
+import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
+
+export global Tone {
+    out property <string> icons: "Segoe Fluent Icons";
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> ink: Palette.foreground;
+    out property <brush> dim: Palette.foreground.with-alpha(self.dark ? 0.74 : 0.70);
+    out property <brush> faint: Palette.foreground.with-alpha(self.dark ? 0.50 : 0.52);
+    out property <brush> accent: Palette.accent-background;
+    // A pane on the glass: a shade under it so the text reads, lit from above, with a fine edge.
+    out property <brush> card: self.dark ? @linear-gradient(180deg, #20222a80 0%, #0c0d1294 100%) : @linear-gradient(180deg, #ffffffc4 0%, #ffffff94 100%);
+    out property <brush> line: self.dark ? #ffffff22 : #ffffffe0;
+    // Between two rows of a card.
+    out property <brush> rule: self.dark ? #ffffff17 : #00000014;
+    out property <brush> track: Palette.foreground.with-alpha(0.16);
+    out property <brush> hover: Palette.foreground.with-alpha(0.06);
+    out property <brush> chosen: Palette.foreground.with-alpha(self.dark ? 0.12 : 0.09);
+    // Each state in a shade that reads on that theme's glass.
+    out property <color> green: self.dark ? #6ccb5f : #0f7b0f;
+    out property <color> red: self.dark ? #ff7b7b : #c42b1c;
+    public pure function of(tone: int) -> brush {
+        return tone == 1 ? self.green : (tone == 2 ? self.red : (tone == 3 ? self.accent : self.dim));
+    }
+    public pure function battery(b: BoardBattery) -> brush {
+        return b.charging ? self.green : (b.low ? self.red : self.ink);
+    }
+}
+
+export component Glyph inherits Text {
+    font-family: Tone.icons;
+    vertical-alignment: center;
+    horizontal-alignment: center;
+}
+
+// The size of each kind of text.
+export component Value inherits Text { font-size: 26px; font-weight: 600; overflow: elide; vertical-alignment: center; height: 32px; }
+export component Small inherits Text { font-size: 12px; color: Tone.dim; overflow: elide; vertical-alignment: center; }
+export component Body inherits Text { font-size: 14px; overflow: elide; vertical-alignment: center; }
+
+// Something to press: the pointer, the keyboard and a screen reader all reach it.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> ring: 8px;
+    out property <bool> has-hover: ta.has-hover && root.enabled;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    fs := FocusScope {
+        x: 0; width: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if fs.has-focus: Rectangle { border-radius: root.ring; border-width: 2px; border-color: Tone.ink; }
+    @children
+}
+
+// A switch that carries its name for screen readers only.
+export component Toggle inherits Switch {
+    in property <string> label;
+    text: "";
+    accessible-label: root.label;
+}
+
+export component Rule inherits Rectangle { height: 1px; background: Tone.rule; }
+
+// The light a pane catches: a line along its top edge, bright towards the left, and a weaker one
+// along the bottom.
+export component Shine inherits Rectangle {
+    in property <length> inset: 18px;
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: root.inset; y: 0; height: 1px; width: max(0px, root.width - 2 * root.inset);
+        background: Tone.dark ? @linear-gradient(90deg, #ffffff00 0%, #ffffff80 16%, #ffffff30 58%, #ffffff00 100%) : @linear-gradient(90deg, #ffffff00 0%, #ffffff 20%, #ffffff 70%, #ffffff00 100%);
+    }
+}
+
+// A thin level: volume, brightness, how far a focus has come.
+export component Level inherits Rectangle {
+    in property <float> value;
+    in property <brush> fill: Tone.ink;
+    height: 3px;
+    border-radius: 1.5px;
+    background: Tone.track;
+    Rectangle { x: 0; width: parent.width * clamp(root.value, 0, 1); border-radius: 1.5px; background: root.fill; }
+}
+
+// A slider that keeps following its value from outside (a hotkey, another monitor) after a drag,
+// which would otherwise drop the binding.
+export component Follow inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    // The line starts and ends with the text around it; its handle may stand out a little.
+    in property <length> out-by: 9px;
+    callback moved(float);
+    min-height: 20px;
+    s := Slider { x: -root.out-by; width: parent.width + 2 * root.out-by; minimum: 0; maximum: 100; value: root.value; accessible-label: root.label; changed(v) => { root.moved(v); } }
+    changed value => { s.value = root.value; }
+}
+
+// Name, slider, number: every slider of the window lines up with the others.
+export component SliderLine inherits HorizontalLayout {
+    in property <string> icon;
+    in property <image> picture;
+    in property <string> name;
+    in property <float> value;
+    in property <length> name-width: 104px;
+    callback moved(float);
+    height: 32px;
+    spacing: 10px;
+    if root.icon != "": Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
+    if root.icon == "" && root.name-width > 0px: VerticalLayout { alignment: center; Image { source: root.picture; width: 18px; height: 18px; image-rendering: smooth; } }
+    if root.name != "": Text { text: root.name; width: root.name-width; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    Follow { value: root.value; label: root.name == "" ? "Volume" : root.name; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
+    Text { text: round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: right; vertical-alignment: center; color: Tone.dim; }
+}
+
+// A shortcut as the keys you press.
+export component Keys inherits HorizontalLayout {
+    in property <[string]> keys;
+    spacing: 4px;
+    alignment: start;
+    for k in root.keys: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 24px;
+            min-width: 26px;
+            border-radius: 5px;
+            background: Palette.foreground.with-alpha(Tone.dark ? 0.09 : 0.05);
+            border-width: 1px;
+            border-color: Palette.foreground.with-alpha(0.16);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                Text { text: k; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+    }
+}
+
+// A name with its switch: the board's settings.
+export component ToggleLine inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    height: 40px;
+    spacing: 12px;
+    Text { text: root.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    Toggle { label: root.text; enabled: root.enabled; checked <=> root.checked; toggled => { root.toggled(self.checked); } }
+}
+
+export component Ring inherits Rectangle {
+    in property <length> size;
+    in property <float> value;
+    in property <brush> fill: Tone.ink;
+    property <length> thick: clamp(root.size * 0.06, 2.5px, 8px);
+    property <angle> a: clamp(root.value, 0, 0.9999) * 360deg;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100;
+        stroke: Tone.track; stroke-width: root.thick;
+        commands: "M 50 6 A 44 44 0 1 1 49.99 6";
+    }
+    if root.value > 0.001: Path {
+        width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100;
+        stroke: root.fill; stroke-width: root.thick; stroke-line-cap: round;
+        commands: "M 50 6 A 44 44 0 " + (root.value > 0.5 ? "1" : "0") + " 1 " + (50 + 44 * sin(root.a)) + " " + (50 - 44 * cos(root.a));
+    }
+}
+
+// A device's level as a ring, drawn clockwise from the top, around its icon.
+export component Gauge inherits Rectangle {
+    in property <BoardBattery> b;
+    in property <length> size: 40px;
+    // The number inside too (large rings).
+    in property <bool> number;
+    width: root.size;
+    height: root.size;
+    if root.b.level >= 0: Ring { size: root.size; value: root.b.level / 100; fill: Tone.battery(root.b); }
+    if !root.number || root.b.level < 0: Glyph { text: root.b.device; font-size: root.size * 0.42; color: Tone.dim; }
+    if root.number && root.b.level >= 0: Glyph { text: root.b.device; font-size: root.size * 0.2; y: root.size * 0.19; height: root.size * 0.22; color: Tone.dim; }
+    if root.number && root.b.level >= 0: Text { text: root.b.level + "%"; font-size: root.size * 0.21; font-weight: 600; x: (parent.width - self.width) / 2; y: root.size * 0.44; }
+}
+
+
+// The five prayers as stops on a line that fills as the day goes by. Evenly spaced, so the names
+// of the evening ones never run into each other; the ends line up with the text around it.
+export component DayLine inherits Rectangle {
+    in property <bool> times;
+    property <length> step: (root.width - 10px) / 4;
+    // The stops without sunrise, which has no adhan.
+    property <[int]> stops: [0, 2, 3, 4, 5];
+    height: root.times ? 48px : 31px;
+    Rectangle { x: 5px; y: 4px; width: root.step * 4; height: 2px; background: Tone.track; }
+    Rectangle { x: 5px; y: 4px; width: root.step * 4 * clamp(Prefs.prayer-now, 0, 1); height: 2px; background: Tone.dim; }
+    for n[i] in root.stops: Rectangle {
+        property <PrayerTime> p: Prefs.prayer-times[n];
+        property <TextHorizontalAlignment> side: i == 0 ? TextHorizontalAlignment.left : (i == 4 ? TextHorizontalAlignment.right : TextHorizontalAlignment.center);
+        x: i == 0 ? 0px : (i == 4 ? root.width - self.width : 5px + i * root.step - self.width / 2);
+        y: 0;
+        width: 80px;
+        height: 100%;
+        Rectangle { x: i == 0 ? 5px - self.width / 2 : (i == 4 ? parent.width - 5px - self.width / 2 : (parent.width - self.width) / 2); y: 5px - self.height / 2; width: p.next ? 12px : 8px; height: self.width; border-radius: self.width / 2; background: p.next ? Tone.accent : (p.past ? Tone.dim : Tone.ink); }
+        Text { y: 14px; width: 100%; text: p.name; font-size: 12px; font-weight: p.next ? 600 : 400; horizontal-alignment: side; color: p.next ? Tone.ink : Tone.dim; }
+        if root.times: Text { y: 31px; width: 100%; text: p.time; font-size: 12px; horizontal-alignment: side; color: p.next ? Tone.ink : Tone.dim; }
+    }
+}
+
+// The focus timer, large: how far it is as a ring, and the time in it.
+export component FocusRing inherits Rectangle {
+    in property <length> size;
+    Ring { size: root.size; value: Prefs.pomodoro-progress; fill: Tone.of(Prefs.pomodoro-tone); }
+    VerticalLayout {
+        alignment: center;
+        Text { text: Prefs.pomodoro-time; font-size: clamp(root.size * 0.15, 24px, 34px); font-weight: 600; horizontal-alignment: center; }
+        Text { text: Prefs.pomodoro-state == 0 ? "Ready" : (Prefs.pomodoro-state == 2 ? "Paused" : (Prefs.pomodoro-tone == 1 ? "Break" : "Focus")); font-size: 13px; color: Tone.dim; horizontal-alignment: center; }
+    }
+}
+
+// The setups to switch between, the one in use filled.
+export component SetupChips inherits HorizontalLayout {
+    alignment: start;
+    spacing: 8px;
+    for s[i] in Prefs.board-setups: Press {
+        label: s.name;
+        height: 32px;
+        ring: 6px;
+        max-width: 150px;
+        clicked => { Prefs.setup-picked(i); }
+        Rectangle {
+            border-radius: 6px;
+            background: s.active ? Tone.accent : Palette.foreground.with-alpha(parent.has-hover ? 0.15 : 0.09);
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text { text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; font-weight: s.active ? 600 : 400; color: s.active ? Palette.accent-foreground : Palette.foreground; }
+            }
+        }
+    }
+}
+
+export component PomodoroButtons inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    Button { text: Prefs.pomodoro-state == 0 ? "Start" : (Prefs.pomodoro-state == 1 ? "Pause" : "Resume"); primary: Prefs.pomodoro-state != 1; clicked => { Prefs.pomodoro-click(); } }
+    if Prefs.pomodoro-state != 0: Button { text: "Stop"; clicked => { Prefs.pomodoro-stop(); } }
+}
+
+// Wrong text on the left, right text on the right.
+export component LayoutSample inherits HorizontalLayout {
+    height: 32px;
+    alignment: start;
+    spacing: 12px;
+    Text { text: "اثممخ"; font-size: 22px; color: Tone.dim; vertical-alignment: center; }
+    Glyph { text: "\u{E76C}"; font-size: 12px; color: Tone.dim; }
+    Text { text: "hello"; font-size: 22px; font-weight: 600; vertical-alignment: center; }
+}
+
+// ---------- A group of settings ----------
+export component Card inherits Rectangle {
+    background: Tone.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Tone.line;
+    Shine {}
+    VerticalLayout { @children }
+}
+
+export component Divider inherits HorizontalLayout {
+    padding-left: 18px;
+    padding-right: 18px;
+    Rule {}
+}
+
+// One setting: what it is on the left, its control (the children) on the right.
+export component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    min-height: 58px;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 20px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; font-size: 14px; wrap: word-wrap; }
+            if root.description != "": Text { text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+}
+
+// The name of a group, above its card.
+export component GroupTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    height: 22px;
+    vertical-alignment: center;
+}
+
+// A small explanatory line under a card.
+export component Note inherits Text {
+    font-size: 12px;
+    color: Tone.dim;
+    wrap: word-wrap;
+}
+
+// A result or list entry you click on: highlights under the pointer.
+export component PickRow inherits Press {
+    in property <string> text;
+    label: root.text;
+    min-height: 40px;
+    background: root.has-hover ? Tone.hover : transparent;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 12px;
+        Text { text: root.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Glyph { text: "\u{E76C}"; font-size: 12px; color: Tone.dim; }
+    }
+}
+
+// A small icon-only button (move up/down, delete, back).
+export component IconButton inherits Press {
+    in property <string> icon;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: root.has-hover ? Tone.hover : transparent;
+    Glyph { text: root.icon; font-size: 14px; color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.3); }
+}
+
+export component Minutes inherits HorizontalLayout {
+    in property <int> value;
+    in property <int> maximum;
+    callback edited(int);
+    spacing: 8px;
+    alignment: end;
+    SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    Text { text: "min"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+}

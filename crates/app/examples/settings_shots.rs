@@ -1,6 +1,6 @@
 //! Renders the Settings window with sample data and saves a screenshot of every page, to check
 //! the layout. Opens on the side screen and never takes focus.
-//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y [look 0-2]]
+//! cargo run -p litetray --release --example settings_shots -- <out dir> [x y [look 0-1]]
 slint::include_modules!();
 
 use litetray::capture;
@@ -28,41 +28,43 @@ fn main() {
     let _ = slint::BackendSelector::new().with_winit_window_attributes_hook(|a| a.with_active(false)).select();
 
     let s = SettingsWindow::new().unwrap();
-    s.set_style(args.get(4).and_then(|v| v.parse().ok()).unwrap_or(0));
-    s.set_devices(model(vec!["Headset (Arctis Nova 7)".into(), "Speakers (Realtek)".into(), "Monitor (NVIDIA HD Audio)".into()]));
-    s.set_setups(model(vec![
+    let p = s.global::<Prefs>();
+    p.set_style(args.get(4).and_then(|v| v.parse().ok()).unwrap_or(0));
+    p.set_devices(model(vec!["Headset (Arctis Nova 7)".into(), "Speakers (Realtek)".into(), "Monitor (NVIDIA HD Audio)".into()]));
+    p.set_setups(model(vec![
         SetupEdit { name: "Headset".into(), default_index: 0, comms_index: 0, release: false },
         SetupEdit { name: "Speakers".into(), default_index: 1, comms_index: 0, release: true },
     ]));
-    s.set_hotkey("Ctrl+Alt+S".into());
-    s.set_calibrations(model(vec![
+    p.set_hotkey("Ctrl+Alt+S".into());
+    p.set_calibrations(model(vec![
         CalibrationEdit { name: "Main monitor".into(), min: 0, max: 100 },
         CalibrationEdit { name: "Side monitor".into(), min: 30, max: 100 },
     ]));
-    s.set_monitor_names(model(vec!["Main monitor".into(), "Side monitor".into()]));
-    s.set_notice_monitor(1);
-    s.set_start_with_windows(true);
-    s.set_batteries(model(vec![
+    p.set_monitor_names(model(vec!["Main monitor".into(), "Side monitor".into()]));
+    p.set_notice_monitor(1);
+    p.set_start_with_windows(true);
+    p.set_batteries(model(vec![
         pick("Viper V3 Pro", true),
         pick("Arctis Nova 7", true),
         pick("MX Keys Mini", false),
     ]));
-    s.set_layout_fix(true);
-    s.set_fix_status("Smart Ctrl+Alt+Space · Arabic Ctrl+Alt+A · English Ctrl+Alt+E · Undo Ctrl+Alt+Z".into());
+    p.set_layout_fix(true);
+    let keys = |k: &str| model(["Ctrl", "Alt", k].iter().map(|k| slint::SharedString::from(*k)).collect());
+    p.set_shortcuts(model([("Fix the selected text", "Space"), ("Always to Arabic", "A"), ("Always to English", "E"), ("Undo", "Z")].iter().map(|(n, k)| Shortcut { name: (*n).into(), keys: keys(k) }).collect()));
     let integ = |name: &str, detail: &str, found: bool, enabled: bool| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled };
-    s.set_integrations(model(vec![
+    p.set_integrations(model(vec![
         integ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", true, true),
         integ("Voicemeeter", "Started in the background when a Sound Setup outputs to it.", true, false),
         integ("OBS Studio", "Switches scene and audio inputs with the Sound Setup.", false, false),
     ]));
-    s.set_check_updates(true);
-    s.set_update_status("You have the latest version.".into());
-    s.set_prayer(true);
-    s.set_prayer_cities(model(vec!["جازان (Jazan)".into(), "الرياض (Riyadh)".into()]));
-    s.set_prayer_city(0);
-    s.set_city_query("Cairo".into());
-    s.set_city_search_status("Pick your city:".into());
-    s.set_city_results(model(vec!["القاهرة — القاهرة، مصر".into(), "القاهرة — إلينوي، الولايات المتحدة".into()]));
+    p.set_check_updates(true);
+    p.set_update_status("You have the latest version.".into());
+    p.set_prayer(true);
+    p.set_prayer_cities(model(vec!["جازان (Jazan)".into(), "الرياض (Riyadh)".into()]));
+    p.set_prayer_city(0);
+    p.set_city_query("Cairo".into());
+    p.set_city_search_status("Pick your city:".into());
+    p.set_city_results(model(vec!["القاهرة — القاهرة، مصر".into(), "القاهرة — إلينوي، الولايات المتحدة".into()]));
     s.window().set_position(slint::PhysicalPosition::new(x, y));
     s.show().unwrap();
 
@@ -90,7 +92,7 @@ fn main() {
             let _ = slint::quit_event_loop();
             return;
         }
-        s.set_page(p);
+        s.global::<Prefs>().set_page(p);
         page.set(p + 1);
     });
     slint::run_event_loop().unwrap();

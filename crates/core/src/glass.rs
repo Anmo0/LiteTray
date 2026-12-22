@@ -259,6 +259,10 @@ pub struct Material {
     pub saturation: f32,
     pub rim: f32,
     pub glow: f32,
+    /// The light that gathers inside the far edge, below and to the right.
+    pub halo: f32,
+    /// How much of the sharp picture shows at the rim, 0 to 1.
+    pub clarity: f32,
     pub shade: f32,
     pub shadow: f32,
     pub shadow_size: f32,
@@ -280,6 +284,8 @@ impl Material {
             saturation: 1.6,
             rim: if dark { 0.80 } else { 0.95 },
             glow: 0.20,
+            halo: 0.30,
+            clarity: 1.0,
             shade: 0.10,
             shadow: if dark { 0.42 } else { 0.24 },
             shadow_size: 17.0 * scale,
@@ -296,7 +302,11 @@ impl Material {
             depth: 24.0 * scale,
             range: if dark { (0.045, 0.30) } else { (0.76, 1.0) },
             shadow: if dark { 0.34 } else { 0.14 },
-            glow: 0.12,
+            // Many panes side by side: a strong inner light would read as dirt along every edge.
+            glow: 0.05,
+            halo: 0.10,
+            // Lines of text behind a long edge turn into teeth when they stay sharp.
+            clarity: 0.35,
             ..Material::notice(dark, scale)
         }
     }
@@ -313,7 +323,7 @@ impl Material {
         let mut c = if depth < self.depth {
             let shift = self.lens(depth);
             // The rim of a pane stays clearer than its body.
-            let clear = 1.0 - smooth(0.0, self.depth, depth);
+            let clear = self.clarity * (1.0 - smooth(0.0, self.depth, depth));
             // Light leaves the body on the far side, so there the colours part the other way.
             let part = self.dispersion * if nx * LIGHT.0 + ny * LIGHT.1 < 0.0 { -0.7 } else { 1.0 };
             let see = |k: f32| {
@@ -355,7 +365,7 @@ impl Material {
         let soft = (-depth / (rw * 3.2)).exp();
         let dir = near.powf(1.6) + 0.85 * far.powf(1.2);
         let key = 0.26 + 0.74 * dir.min(1.0);
-        let halo = (-depth / (2.4 * self.scale)).exp() * 0.30 * smooth(0.0, 0.5, far);
+        let halo = (-depth / (2.4 * self.scale)).exp() * self.halo * smooth(0.0, 0.5, far);
         let colour = mix([1.0; 3], vibrance(c, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
         mix(c, colour, self.rim * (key * (0.62 * line + 0.38 * soft) + dir * halo))
     }

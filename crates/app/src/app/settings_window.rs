@@ -19,9 +19,10 @@ impl App {
 
     pub(crate) fn update_settings_window(&self) {
         let Some(w) = &self.settings_win else { return };
+        let p = w.global::<Prefs>();
         let devs = self.device_list();
         let idx = |id: &str| devs.iter().position(|(d, _)| d == id).map(|i| i as i32).unwrap_or(-1);
-        w.set_devices(ModelRc::new(VecModel::from(devs.iter().map(|(_, n)| SharedString::from(n.as_str())).collect::<Vec<_>>())));
+        p.set_devices(ModelRc::new(VecModel::from(devs.iter().map(|(_, n)| SharedString::from(n.as_str())).collect::<Vec<_>>())));
         let setups: Vec<SetupEdit> = self
             .settings
             .setups
@@ -29,13 +30,13 @@ impl App {
             .map(|s| SetupEdit { name: s.name.as_str().into(), default_index: idx(&s.default_output.id), comms_index: idx(&s.comms_output.id), release: s.pins == PinPolicy::Release })
             .collect();
         // A setup with its own calls output or Pin Release keeps "More options" showing.
-        w.set_sound_more_needed(setups.iter().any(|s| s.comms_index != s.default_index || s.release));
-        w.set_setups(ModelRc::new(VecModel::from(setups)));
-        w.set_hotkey(self.settings.cycle_hotkey.as_str().into());
-        w.set_hotkey_status(self.hotkey_status.as_str().into());
-        w.set_mic_mute(self.settings.mic_mute);
-        w.set_mic_hotkey(self.settings.mic_hotkey.as_str().into());
-        w.set_mic_status(self.mic_status.as_str().into());
+        p.set_sound_more_needed(setups.iter().any(|s| s.comms_index != s.default_index || s.release));
+        p.set_setups(ModelRc::new(VecModel::from(setups)));
+        p.set_hotkey(self.settings.cycle_hotkey.as_str().into());
+        p.set_hotkey_status(self.hotkey_status.as_str().into());
+        p.set_mic_mute(self.settings.mic_mute);
+        p.set_mic_hotkey(self.settings.mic_hotkey.as_str().into());
+        p.set_mic_status(self.mic_status.as_str().into());
         let cals: Vec<CalibrationEdit> = self
             .monitors
             .iter()
@@ -44,46 +45,50 @@ impl App {
                 CalibrationEdit { name: m.name.as_str().into(), min: c.min as i32, max: c.max as i32 }
             })
             .collect();
-        w.set_calibrations(ModelRc::new(VecModel::from(cals)));
-        w.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
-        w.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
-        w.set_start_with_windows(sys::starts_with_windows());
-        w.set_layout_fix(self.settings.layout_fix);
-        w.set_prayer(self.settings.prayer);
-        w.set_low_battery(self.settings.low_battery as i32);
-        w.set_battery_style(self.settings.battery_style as i32);
-        w.set_pomodoro(self.settings.pomodoro);
-        w.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
-        w.set_pomodoro_break(self.settings.pomodoro_break as i32);
-        w.set_counter_size(litetray_core::settings::COUNTER_SIZES.iter().position(|s| *s == self.settings.counter_size).unwrap_or(1) as i32);
-        w.set_prayer_style(self.settings.prayer_style as i32);
-        w.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
+        p.set_calibrations(ModelRc::new(VecModel::from(cals)));
+        p.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
+        p.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
+        p.set_start_with_windows(sys::starts_with_windows());
+        p.set_layout_fix(self.settings.layout_fix);
+        p.set_prayer(self.settings.prayer);
+        p.set_low_battery(self.settings.low_battery as i32);
+        p.set_battery_style(self.settings.battery_style as i32);
+        p.set_pomodoro(self.settings.pomodoro);
+        p.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
+        p.set_pomodoro_break(self.settings.pomodoro_break as i32);
+        p.set_counter_size(litetray_core::settings::COUNTER_SIZES.iter().position(|s| *s == self.settings.counter_size).unwrap_or(1) as i32);
+        p.set_prayer_style(self.settings.prayer_style as i32);
+        p.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
         let (labels, current) = self.city_menu();
-        w.set_prayer_cities(ModelRc::new(VecModel::from(labels.into_iter().map(SharedString::from).collect::<Vec<_>>())));
-        w.set_prayer_city(current as i32);
-        w.set_city_results(ModelRc::new(VecModel::from(self.found_labels().into_iter().map(SharedString::from).collect::<Vec<_>>())));
-        w.set_city_search_status(self.city_search_status.as_str().into());
-        w.set_fix_status(if self.fix_status.is_empty() { format!("Smart {} · Arabic {} · English {} · Undo {}", self.settings.fix_hotkeys[0], self.settings.fix_hotkeys[1], self.settings.fix_hotkeys[2], self.settings.fix_hotkeys[3]).into() } else { self.fix_status.as_str().into() });
+        p.set_prayer_cities(ModelRc::new(VecModel::from(labels.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+        p.set_prayer_city(current as i32);
+        p.set_city_results(ModelRc::new(VecModel::from(self.found_labels().into_iter().map(SharedString::from).collect::<Vec<_>>())));
+        p.set_city_search_status(self.city_search_status.as_str().into());
+        p.set_fix_status(self.fix_status.as_str().into());
+        let keys = |hotkey: &str| ModelRc::new(VecModel::from(hotkey.split('+').map(|k| SharedString::from(k.trim())).collect::<Vec<_>>()));
+        let names = ["Fix the selected text", "Always to Arabic", "Always to English", "Undo"];
+        let shortcuts: Vec<Shortcut> = names.iter().zip(&self.settings.fix_hotkeys).map(|(n, h)| Shortcut { name: (*n).into(), keys: keys(h) }).collect();
+        p.set_shortcuts(ModelRc::new(VecModel::from(shortcuts)));
         let picks: Vec<BatteryPick> = self
             .present_batteries()
             .iter()
             .map(|s| {
                 let status = match &s.level {
-                    batteries::Level::Battery(r) if r.charging => format!("{}%, charging", r.percent),
-                    batteries::Level::Battery(r) => format!("{}%, on battery", r.percent),
-                    _ => "Connected".to_string(),
+                    batteries::Level::Battery(r) if r.charging => "Charging",
+                    batteries::Level::Battery(_) => "On battery",
+                    _ => "Connected",
                 };
                 BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key), gauge: self.board_battery(s), status: status.into() }
             })
             .collect();
-        w.set_batteries(ModelRc::new(VecModel::from(picks)));
+        p.set_batteries(ModelRc::new(VecModel::from(picks)));
         let choices = self.headset_choices();
         let names: Vec<SharedString> = self.settings.setups.iter().map(|s| SharedString::from(s.name.as_str())).collect();
         let setup_idx = |n: &str| self.settings.setups.iter().position(|s| s.name == n).map(|i| i as i32).unwrap_or(-1);
-        w.set_headset_switch(self.settings.headset_switch);
-        w.set_sonar_keep_available(self.settings.sonar);
-        w.set_sonar_keep(self.settings.sonar_keep);
-        w.set_sonar_keep_status(
+        p.set_headset_switch(self.settings.headset_switch);
+        p.set_sonar_keep_available(self.settings.sonar);
+        p.set_sonar_keep(self.settings.sonar_keep);
+        p.set_sonar_keep_status(
             if !self.settings.sonar_keep {
                 "Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray puts your arrangement back, keeps your mic, and follows the headset turning on and off.".to_string()
             } else if self.settings.sonar_saved.is_empty() {
@@ -93,13 +98,13 @@ impl App {
             }
             .into(),
         );
-        w.set_sonar_on(self.sonar_has_headset());
-        w.set_headset_devices(ModelRc::new(VecModel::from(choices.iter().map(|c| SharedString::from(c.1.as_str())).collect::<Vec<_>>())));
-        w.set_headset_device(choices.iter().position(|c| c.0 == self.settings.headset_key).map(|i| i as i32).unwrap_or(-1));
-        w.set_setup_names(ModelRc::new(VecModel::from(names)));
-        w.set_headset_on_setup(setup_idx(&self.settings.headset_on));
-        w.set_headset_off_setup(setup_idx(&self.settings.headset_off));
-        w.set_headset_status(
+        p.set_sonar_on(self.sonar_has_headset());
+        p.set_headset_devices(ModelRc::new(VecModel::from(choices.iter().map(|c| SharedString::from(c.1.as_str())).collect::<Vec<_>>())));
+        p.set_headset_device(choices.iter().position(|c| c.0 == self.settings.headset_key).map(|i| i as i32).unwrap_or(-1));
+        p.set_setup_names(ModelRc::new(VecModel::from(names)));
+        p.set_headset_on_setup(setup_idx(&self.settings.headset_on));
+        p.set_headset_off_setup(setup_idx(&self.settings.headset_off));
+        p.set_headset_status(
             if !self.settings.headset_switch {
                 ""
             } else if self.settings.headset_key.is_empty() {
@@ -117,17 +122,17 @@ impl App {
             .into(),
         );
         let ai_line: Vec<String> = [self.ai_prompt_status.clone(), batteries::custom_summary()].into_iter().filter(|s| !s.is_empty()).collect();
-        w.set_ai_prompt_status(ai_line.join(" ").into());
-        w.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
-        w.set_check_updates(self.settings.check_updates);
-        w.set_beta_updates(self.settings.beta_updates);
-        w.set_update_status(self.update_status.as_str().into());
-        w.set_usage_status(self.usage_status.as_str().into());
-        w.set_notice_style(self.settings.notice_style as i32);
-        w.set_notice_all(self.settings.notice_all);
-        w.set_version(format!("Version {}", env!("LT_VERSION")).into());
+        p.set_ai_prompt_status(ai_line.join(" ").into());
+        p.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
+        p.set_check_updates(self.settings.check_updates);
+        p.set_beta_updates(self.settings.beta_updates);
+        p.set_update_status(self.update_status.as_str().into());
+        p.set_usage_status(self.usage_status.as_str().into());
+        p.set_notice_style(self.settings.notice_style as i32);
+        p.set_notice_all(self.settings.notice_all);
+        p.set_version(format!("Version {}", env!("LT_VERSION")).into());
         self.update_live();
-        w.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
+        p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
 
     pub(crate) fn open_settings(&mut self) {
@@ -142,10 +147,11 @@ impl App {
         self.dress_settings();
         if let Some(w) = self.settings_win.as_ref().filter(|_| !was_open) {
             // The board look opens on its board; the others on the page left last.
+            let p = w.global::<Prefs>();
             if self.settings.settings_style == 1 {
-                w.set_page(-1);
-            } else if w.get_page() < 0 {
-                w.set_page(0);
+                p.set_page(-1);
+            } else if p.get_page() < 0 {
+                p.set_page(1);
             }
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
@@ -159,9 +165,10 @@ impl App {
     pub(crate) fn dress_settings(&self) {
         let Some(w) = &self.settings_win else { return };
         let style = self.settings.settings_style;
-        w.set_style(style as i32);
-        if style != 1 && w.get_page() < 0 {
-            w.set_page(0);
+        let p = w.global::<Prefs>();
+        p.set_style(style as i32);
+        if style != 1 && p.get_page() < 0 {
+            p.set_page(0);
         }
         self.ask_glass(false, false);
     }
@@ -180,14 +187,16 @@ impl App {
         }
     }
 
-    /// What each page is doing now, for the live sidebar and the board. Only while Settings is
-    /// open; it rides on updates that happen anyway.
+    /// What each page is doing now, for the sidebar, the board and the pages' own panels. Only
+    /// while Settings is open; it rides on updates that happen anyway.
     pub(crate) fn update_live(&self) {
         use litetray_core::pomodoro::{Phase, State};
         use litetray_core::prayer as p;
-        let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.get_live().row_count() == 0) else { return };
+        let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.global::<Prefs>().get_live().row_count() == 0) else { return };
+        let out = w.global::<Prefs>();
         let s = &self.settings;
-        let info = |text: &str, tone: i32| LiveInfo { text: text.into(), tone };
+        let info = |text: &str, tone: i32, level: f32| LiveInfo { text: text.into(), tone, level };
+        let plain = |text: &str| info(text, 0, -1.0);
 
         // Sound: where it really comes out (Sonar's own output when Sonar is the default).
         let sonar_out = self.sonar.as_ref().filter(|_| self.master_is_sonar()).and_then(|x| x.outputs.iter().find(|d| Some(&d.id) == x.current.as_ref())).map(|d| litetray_core::sonar::short_name(&d.name));
@@ -195,20 +204,22 @@ impl App {
             let n = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("No output");
             n.split(" (").next().unwrap_or(n).to_string()
         });
-        w.set_output_now(output.as_str().into());
-        w.set_output_detail(if s.cycle_hotkey.is_empty() || s.setups.len() < 2 { String::new() } else { format!("Next setup: {}", s.cycle_hotkey) }.into());
-        let setups = s.setups.iter().take(4).enumerate().map(|(i, x)| BoardSetup { name: x.name.as_str().into(), active: Some(i) == self.current }).collect();
-        sync(w.get_board_setups(), setups, |m| w.set_board_setups(m));
+        out.set_output_now(output.as_str().into());
+        out.set_output_detail(if s.cycle_hotkey.is_empty() || s.setups.len() < 2 { String::new() } else { format!("Next setup: {}", s.cycle_hotkey) }.into());
+        let setups = s.setups.iter().take(4).enumerate().map(|(i, x)| BoardSetup { name: x.name.as_str().into(), output: x.default_output.name.as_str().into(), active: Some(i) == self.current }).collect();
+        sync(out.get_board_setups(), setups, |m| out.set_board_setups(m));
 
-        // Batteries: the board has room for three, the ones on the taskbar first.
+        // Batteries: those with a reading first, and of them the ones on the taskbar.
         let mut here = self.present_batteries();
-        here.sort_by_key(|b| s.tray_hidden.contains(&b.key));
-        sync(w.get_board_batteries(), here.iter().take(3).map(|b| self.board_battery(b)).collect(), |m| w.set_board_batteries(m));
-        let lowest = here.iter().map(|b| self.board_battery(b)).filter(|b| b.level >= 0).min_by_key(|b| b.level);
-        let battery = lowest.map_or(info("", 0), |b| info(&format!("{}%", b.level), if b.charging { 1 } else if b.low { 2 } else { 0 }));
+        here.sort_by_key(|b| (!matches!(b.level, batteries::Level::Battery(_)), s.tray_hidden.contains(&b.key)));
+        let board: Vec<BoardBattery> = here.iter().map(|b| self.board_battery(b)).collect();
+        out.set_board_read(board.iter().filter(|b| b.level >= 0).count() as i32);
+        // The one that runs out first; one on its charger only when all are.
+        let battery = board.iter().filter(|b| b.level >= 0).min_by_key(|b| (b.charging, b.level)).map_or(plain(""), |b| info(&format!("{} {}%", b.name, b.level), if b.charging { 1 } else if b.low { 2 } else { 0 }, 0.0));
+        sync(out.get_board_batteries(), board, |m| out.set_board_batteries(m));
 
         // Prayer times, in English like the rest of this window.
-        let mut prayer = info("", 0);
+        let mut prayer = plain("Off");
         if s.prayer {
             if let Some(day) = &self.prayer_day {
                 let city = p::city_from_setting(&s.prayer_city, sys::utc_offset_hours());
@@ -216,52 +227,98 @@ impl App {
                 let (_, _, _, now) = p::local(unix, city.tz);
                 let n = p::next(now, &day.today, day.fajr_tomorrow, &s.iqama);
                 let next = format!("{} {}", p::Lang::En.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, p::Lang::En));
-                w.set_prayer_left(if now < n.adhan { format!("in {}", p::short_in(n.adhan - now, p::Lang::En)) } else { format!("Iqama in {}", p::short_in(n.iqama - now, p::Lang::En)) }.into());
-                w.set_prayer_next(next.as_str().into());
-                w.set_prayer_place(city.name.as_ref().into());
-                w.set_prayer_now(now as f32 / 86_400.0);
-                // The five prayers; index 1 is sunrise.
-                sync(w.get_prayer_marks(), [0, 2, 3, 4, 5].iter().map(|&i| day.today[i] as f32 / 1440.0).collect(), |m| w.set_prayer_marks(m));
-                prayer = info(&next, 0);
+                out.set_prayer_left(if now < n.adhan { format!("in {}", p::short_in(n.adhan - now, p::Lang::En)) } else { format!("Iqama in {}", p::short_in(n.iqama - now, p::Lang::En)) }.into());
+                out.set_prayer_next(next.as_str().into());
+                out.set_prayer_place(city.name.as_ref().into());
+                // After Isha the next one is tomorrow's Fajr, so the line starts over.
+                let tomorrow = n.adhan >= 86_400;
+                let along = if tomorrow { 0.0 } else { p::along(now, &day.today) };
+                out.set_prayer_now(along);
+                let times = (0..6)
+                    .map(|i| PrayerTime {
+                        name: p::Lang::En.name(i).into(),
+                        time: p::clock_in(if tomorrow && i == 0 { day.fajr_tomorrow } else { day.today[i] }, p::Lang::En).into(),
+                        next: i == n.prayer,
+                        past: !tomorrow && i != n.prayer && day.today[i] * 60 <= now,
+                        minor: i == 1,
+                    })
+                    .collect();
+                sync(out.get_prayer_times(), times, |m| out.set_prayer_times(m));
+                prayer = info(&next, 0, along);
             }
         }
 
         // Pomodoro, by the minute like its readout on the taskbar.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let left = format!("{} min", self.pomodoro.left_secs(now, s.pomodoro_focus).div_ceil(60));
-        let (tone, detail) = match self.pomodoro.state {
-            State::Ready => (0, "Ready. Click the timer on the taskbar".to_string()),
-            State::Paused { .. } => (0, "Paused".to_string()),
-            State::Running { phase: Phase::Focus, .. } => (3, format!("Focus, then a {}-minute break", s.pomodoro_break)),
-            State::Running { phase: Phase::Break, .. } => (1, "Break".to_string()),
+        let (state, tone, detail, line) = match self.pomodoro.state {
+            State::Ready => (0, 0, "Ready when you are".to_string(), "Ready".to_string()),
+            State::Paused { .. } => (2, 0, "Paused".to_string(), format!("Paused, {left} left")),
+            State::Running { phase: Phase::Focus, .. } => (1, 3, format!("Focus, then a {}-minute break", s.pomodoro_break), format!("Focus, {left} left")),
+            State::Running { phase: Phase::Break, .. } => (1, 1, "Break".to_string(), format!("Break, {left} left")),
         };
-        w.set_pomodoro_time(left.as_str().into());
-        w.set_pomodoro_detail(detail.into());
-        w.set_pomodoro_tone(tone);
-        let pomodoro = if !s.pomodoro { info("", 0) } else if self.pomodoro.state == State::Ready { info("Ready", 0) } else { info(&left, tone) };
+        let done = self.pomodoro.progress(now, s.pomodoro_focus, s.pomodoro_break);
+        out.set_pomodoro_time(left.as_str().into());
+        out.set_pomodoro_detail(detail.into());
+        out.set_pomodoro_tone(tone);
+        out.set_pomodoro_state(state);
+        out.set_pomodoro_progress(done);
+        let pomodoro = if !s.pomodoro { plain("Off") } else { info(&line, tone, if state == 0 { -1.0 } else { done }) };
 
         let first = self.monitors.iter().find(|m| m.level >= 0);
-        w.set_brightness(first.map_or(-1, |m| m.level));
-        w.set_brightness_detail(match (self.monitors.len(), s.brightness_link, first) {
-            (0 | 1, _, _) | (_, _, None) => String::new(),
-            (n, true, _) => format!("{n} monitors, linked"),
-            (_, false, Some(m)) => m.name.clone(),
+        out.set_monitors_linked(s.brightness_link);
+        out.set_keep_awake(self.keep_awake);
+        out.set_brightness_detail(match (self.monitors.len(), s.brightness_link, first) {
+            (_, _, None) => String::new(),
+            (n, true, _) if n > 1 => format!("{n} monitors, together"),
+            (_, _, Some(m)) => m.name.clone(),
         }.into());
 
-        let on: Vec<SharedString> = self.integration_rows().into_iter().filter(|r| r.found && r.enabled).map(|r| r.name).collect();
-        w.set_version_detail(if self.update.is_some() { "An update is ready" } else if sys::starts_with_windows() { "Starts with Windows" } else { "" }.into());
+        let apps = self.integration_rows();
+        let names = |f: &dyn Fn(&IntegrationRow) -> bool| apps.iter().filter(|r| f(r)).map(|r| r.name.as_str()).collect::<Vec<_>>();
+        let (on, off) = (names(&|r| r.found && r.enabled), names(&|r| !r.found));
+        let title = if on.is_empty() { "None on".to_string() } else { format!("{} on", on.len()) };
+        out.set_found((apps.len() - off.len()) as i32);
+        out.set_connected(if on.is_empty() { "Turn on the apps LiteTray should work with.".to_string() } else { on.join(", ") }.into());
+        out.set_not_found(off.join(", ").into());
+        out.set_connected_title(title.as_str().into());
+
         let live = vec![
-            info(if self.update.is_some() { "Update" } else { "" }, 1),
-            info(&output, 0),
-            info(&first.map(|m| format!("{}%", m.level)).unwrap_or_default(), 0),
+            match &self.update {
+                Some(u) => info(&format!("Version {} is ready", u.version), 1, -1.0),
+                None => plain(&format!("Version {}", env!("LT_VERSION"))),
+            },
+            info(&output, 0, self.master()),
+            first.map_or(plain(""), |m| info(&format!("{}%", m.level), 0, m.level as f32 / 100.0)),
             battery,
             prayer,
             pomodoro,
-            info(if s.layout_fix { "On" } else { "Off" }, 0),
-            info(&if on.is_empty() { String::new() } else { format!("{} on", on.len()) }, 0),
+            plain(if s.layout_fix { &s.fix_hotkeys[0] } else { "Off" }),
+            plain(&title),
         ];
-        sync(w.get_connected(), on.into_iter().take(4).collect(), |m| w.set_connected(m));
-        sync(w.get_live(), live, |m| w.set_live(m));
+        sync(out.get_live(), live, |m| out.set_live(m));
+        self.update_levels();
+    }
+
+    /// The volumes and brightness in Settings: cheap enough to run on every step of a drag.
+    pub(crate) fn update_levels(&self) {
+        let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible()) else { return };
+        let out = w.global::<Prefs>();
+        out.set_volume(self.master() * 100.0);
+        sync(out.get_apps(), self.app_rows(), |m| out.set_apps(m));
+        sync(out.get_monitors(), self.monitor_rows(), |m| out.set_monitors(m));
+        let level = self.monitors.iter().map(|m| m.level).find(|l| *l >= 0).unwrap_or(-1);
+        out.set_brightness(level);
+        let live = out.get_live();
+        for (row, text, level) in [(1, None, self.master()), (2, Some(format!("{level}%")), level as f32 / 100.0)] {
+            if let Some(mut r) = live.row_data(row).filter(|r| r.level >= 0.0 && r.level != level) {
+                r.level = level;
+                if let Some(t) = text {
+                    r.text = t.into();
+                }
+                live.set_row_data(row, r);
+            }
+        }
     }
 
     pub(crate) fn device_ref(&self, index: i32) -> Option<DeviceRef> {
@@ -277,8 +334,8 @@ impl App {
         let s = &self.settings;
         [
             ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", installed::sonar(), s.sonar),
-            ("Voicemeeter", "Started in the background when a Sound Setup outputs to it.", installed::voicemeeter(), s.voicemeeter),
-            ("OBS Studio", "Switches scene and audio inputs with the Sound Setup ([obs] rules in settings.ini).", installed::obs(), s.obs_sync),
+            ("Voicemeeter", "Started in the background when a sound setup plays to it.", installed::voicemeeter(), s.voicemeeter),
+            ("OBS Studio", "Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini).", installed::obs(), s.obs_sync),
             ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", installed::translucenttb(), s.keep_translucenttb),
             ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", installed::wallpaper_engine(), s.keep_wallpaper),
             ("Apollo", "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once).", apollo::installed(), s.apollo),
