@@ -1,5 +1,5 @@
 //! The Pomodoro timer on the taskbar strip: a click starts, pauses and resumes it, a right-click
-//! opens its controls (`PomodoroPanel`). It wakes only when the shown minute changes or a phase
+//! stops it, and a long press opens its controls (`PomodoroPanel`). It wakes only when the shown minute changes or a phase
 //! ends, and once a second while the controls are open and it runs.
 //!
 //! The end of a focus or a break is LiteTray's own on-screen notice with buttons (`Osd::ask`),
@@ -226,8 +226,9 @@ impl App {
             self.hide_pomodoro_panel();
             return;
         }
-        // The same click has just closed them by taking the focus away.
-        if !self.settings.pomodoro || (strip.is_some() && self.pomodoro_hidden_at.elapsed() < Duration::from_millis(300)) {
+        // The start of this same press has just closed them by taking the focus away.
+        let press = Duration::from_millis(taskbar::LONG_PRESS_MS as u64 + 300);
+        if !self.settings.pomodoro || (strip.is_some() && self.pomodoro_hidden_at.elapsed() < press) {
             return;
         }
         let mut r = RECT::default();
