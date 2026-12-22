@@ -59,55 +59,31 @@ public class Pic{public static void Save(byte[] b,int o,int w,int h,string f){va
 $new='target\release\litetray.exe'
 function Start-New { $env:LITETRAY_DEMO=$demo; $p=Start-Process $new -PassThru; Start-Sleep 4; for($i=0;$i -lt 30 -and (Hwnd) -eq [IntPtr]::Zero;$i++){ Start-Sleep -Milliseconds 200 }; Start-Sleep 1; [W]::SetForegroundWindow((Hwnd))|Out-Null; return $p }
 
-# ---- The new Settings, dark ----
-Theme 0 0; Ini; Back 'code'
-$p=Start-New; $h=Hwnd; $log+="new window: $h front"
-Put $h 800 556; foreach($x in @(@('s-live',0,1),@('s-board',1,-1),@('s-pic',2,0))){ Cmd "look=$($x[1]) page=$($x[2])"; Win "dark-$($x[0])" $h }
-Put $h 956 699
-foreach($pg in 1,2,3,4,5,6,7,0){ Cmd "look=0 page=$pg"; Win "dark-m-live-$pg" $h }
-Cmd 'look=1 page=-1'; Win 'dark-m-board' $h; Cmd 'page=3'; Win 'dark-m-board-3' $h
-foreach($pg in 0,3,4){ Cmd "look=2 page=$pg"; Win "dark-m-pic-$pg" $h }
-if($SW -ge 2500){ Put $h 1294 1390; Cmd 'look=1 page=-1'; Win 'dark-half-board' $h; Cmd 'look=0 page=1'; Win 'dark-half-live' $h }
-Put $h 1400 900; Cmd 'look=1 page=-1'; Win 'dark-l-board' $h; Cmd 'look=0 page=1'; Win 'dark-l-live' $h
-[W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2
-Cmd 'look=1 page=-1'; Start-Sleep 1; Shot 'dark-max-board'
-foreach($pg in 1,0,3,4,5){ Cmd "look=0 page=$pg"; Shot "dark-max-live-$pg" }
-Cmd 'look=2 page=0'; Shot 'dark-max-pic-0'; Cmd 'look=1 page=4'; Shot 'dark-max-board-4'
-[W]::ShowWindow($h,9)|Out-Null; Start-Sleep 1; $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $log+="restored to $($r.r-$r.l) x $($r.b-$r.t) (was 1400 x 900)"
-# As on a 2560 x 1440 monitor: the window made that large, and printed by Windows itself.
-Cmd 'huge=1'; [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,2576,1400,4)|Out-Null; Start-Sleep 2
-Cmd 'look=1 page=-1'; Start-Sleep 1; Print 'dark-2560-board' $h
-foreach($pg in 1,2,3,4,5,6,7,0){ Cmd "look=0 page=$pg"; Print "dark-2560-live-$pg" $h }
-Cmd 'look=2 page=0'; Print 'dark-2560-pic-0' $h
-# ---- The countdowns ----
-Cmd 'close=1'; if($script:back){ Stop-Process $script:back -Force; $script:back=$null }; Start-Sleep 1
-foreach($s in 15,18){ Cmd "size=$s"; Strip "strip-new-dark-$s" }
-Cmd 'size=15 lang=en'; Strip 'strip-new-dark-en'; Cmd 'lang=ar'
-Theme 0 1; Start-Sleep 2; Strip 'strip-new-light-15'; Theme 0 0; Start-Sleep 2; Strip 'strip-new-dark-back'
-foreach($k in 1,2){ $log+="dpi step ${k}: $([W]::Dpi($k))"; Start-Sleep 4; Strip "strip-new-dpi$k" }
-Cmd 'open=1 look=1 page=-1'; Start-Sleep 1; Shot 'dark-dpi150-board'; Cmd 'close=1'
-$log+="dpi back: $([W]::Dpi(0))"; Start-Sleep 3
-[W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($true); Start-Sleep 3; Shot 'autohide-away' 0 ($SH-80) 700 80; for($i=60;$i -ge 0;$i-=4){ [W]::mouse_event(0x8001,32768,[int](65535*($SH-1-$i)/$SH),0,[IntPtr]::Zero); Start-Sleep -Milliseconds 25 }; [W]::mouse_event(1,0,5,0,[IntPtr]::Zero); Start-Sleep 2; Shot 'autohide-shown' 0 ($SH-80) 700 80; [W]::SetCursorPos($SW/2,200)|Out-Null; [W]::AutoHide($false); Start-Sleep 2
-Stop-Process $p -Force; Start-Sleep 1
-[W]::Dpi(2)|Out-Null; Start-Sleep 3; $p=Start-New; Cmd 'close=1'; Start-Sleep 1; Strip 'strip-new-start150'; Stop-Process $p -Force; Start-Sleep 1; $p=Start-Process 'old\litetray.exe' -PassThru; Start-Sleep 5; Strip 'strip-old-start150'; Stop-Process $p -Force; [W]::Dpi(0)|Out-Null; Start-Sleep 3
-# ---- Light ----
-Theme 1 1; Back 'code'; $p=Start-New; $h=Hwnd
-Put $h 956 699; Cmd 'look=1 page=-1'; Win 'light-m-board' $h; foreach($pg in 1,4){ Cmd "look=0 page=$pg"; Win "light-m-live-$pg" $h }; Cmd 'look=2 page=3'; Win 'light-m-pic-3' $h
-[W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; Cmd 'look=1 page=-1'; Shot 'light-max-board'; Cmd 'look=0 page=1'; Shot 'light-max-live'
-Stop-Process $p -Force; Remove-Item Env:LITETRAY_DEMO; Start-Sleep 1
-# ---- The build before: its countdowns, and both measured the same way ----
-Theme 0 0; if($script:back){ Stop-Process $script:back -Force; $script:back=$null }
-Ini; $p=Start-Process 'old\litetray.exe' -PassThru; Start-Sleep 5; Strip 'strip-old-dark-15'; [W]::Dpi(2)|Out-Null; Start-Sleep 4; Strip 'strip-old-dpi2'; [W]::Dpi(0)|Out-Null; Start-Sleep 3; Theme 0 1; Start-Sleep 2; Strip 'strip-old-light-15'; Theme 0 0; Stop-Process $p -Force; Start-Sleep 1
-function Mem($p){ $p.Refresh(); "$([math]::Round($p.PrivateMemorySize64/1MB,1)) MB" }
-function Cpu($p,$s){ $p.Refresh(); $c=$p.TotalProcessorTime.TotalMilliseconds; Start-Sleep $s; $p.Refresh(); "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds-$c)) ms/${s}s" }
-Back 'code'
-foreach($e in @(@('old','old\litetray.exe'),@('new',$new))){ foreach($look in 'live','board'){
- Ini $look; (Get-Content "$d\settings.ini") -replace 'first_run_done = true','first_run_done = false' | Set-Content "$d\settings.ini"
- $p=Start-Process $e[1] -PassThru; Start-Sleep 5; Get-Process SystemSettings -EA SilentlyContinue | Stop-Process -Force; $h=Hwnd; [W]::SetForegroundWindow($h)|Out-Null; Start-Sleep 3
- $a=Mem $p; $b=Cpu $p 6; [W]::ShowWindow($h,3)|Out-Null; Start-Sleep 3; $c=Mem $p; $k=Cpu $p 6; [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,0,0,0x83)|Out-Null; Start-Sleep 5; $q=Mem $p
- $log+="$($e[0]) ${look}: open $a, $b; maximized $c, $k; closed $q"; Stop-Process $p -Force; Start-Sleep -Milliseconds 600 } }
-foreach($e in @(@('old','old\litetray.exe'),@('new',$new))){ Ini; $p=Start-Process $e[1] -PassThru; Start-Sleep 9; $log+="$($e[0]) in the tray: $(Mem $p), $(Cpu $p 10)"; Stop-Process $p -Force; Start-Sleep 1 }
-$log+=(Get-Item 'old\litetray.exe',$new | ForEach-Object { "$($_.Name) $($_.Length)" })
+
+# ---- By hand: real clicks and keys, then what LiteTray wrote down ----
+Theme 0 0; Back 'code'
+function Click($x,$y){ $r=New-Object R; [W]::GetWindowRect((Hwnd),[ref]$r)|Out-Null; [W]::SetCursorPos($r.l+7+$x,$r.t+$y)|Out-Null; Start-Sleep -Milliseconds 120; [W]::mouse_event(1,1,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+function Drag($x,$y,$x2){ $r=New-Object R; [W]::GetWindowRect((Hwnd),[ref]$r)|Out-Null; [W]::SetCursorPos($r.l+7+$x,$r.t+$y)|Out-Null; Start-Sleep -Milliseconds 120; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); $n=12; for($i=1;$i -le $n;$i++){ [W]::SetCursorPos($r.l+7+$x+($x2-$x)*$i/$n,$r.t+$y)|Out-Null; [W]::mouse_event(1,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 30 }; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 600 }
+function Keys($k){ [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 500 }
+function Said($n){ $t=(Get-Content "$d\settings.ini") -match '^(pomodoro|prayer|settings_style|counter|taskbar|layout|notice|prayer_style|battery_style)'; $script:log+="after ${n}: $($t -join '; ')" }
+$p=Start-New; $h=Hwnd; Put $h 956 699; Said 'start'
+Click 112 302; Win 'hand-1-pomodoro' $h
+Click 813 370; Said 'break up'; Click 888 67; Said 'pomodoro off'; Win 'hand-2-off' $h; Strip 'hand-2-strip'; Click 888 67; Said 'pomodoro on'
+Click 112 122; Drag 572 142 760; Win 'hand-3-brightness' $h
+Click 112 66; Drag 660 194 420; Win 'hand-4-volume' $h
+Click 100 648; Click 860 282; Win 'hand-5-list' $h; Keys '{DOWN}{ENTER}'; Said 'size'; Win 'hand-6-size' $h
+Keys '{TAB}{TAB}'; Win 'hand-7-focus' $h
+Cmd 'look=1 page=-1'; Click 581 266; Said 'prayer off on the board'; Win 'hand-8-board' $h; Click 581 266
+Click 300 90; Win 'hand-9-tile' $h; Click 40 69; Win 'hand-10-back' $h
+Click 672 396; Win 'hand-11-pause' $h
+# Every size on the way from small to full, in each look.
+foreach($l in 0,1,2){ Cmd "look=$l page=$(if($l -eq 1){-1}else{3})"; for($w=780;$w -le 1900;$w+=40){ [W]::SetWindowPos($h,[IntPtr]::Zero,0,0,$w,[int](520+($w-780)*0.45),4)|Out-Null; Start-Sleep -Milliseconds 40 } }
+Start-Sleep 1; Win 'hand-12-sized' $h
+[W]::SetWindowPos($h,[IntPtr]::Zero,60,20,760,500,4)|Out-Null; Start-Sleep 1; $r=New-Object R; [W]::GetWindowRect($h,[ref]$r)|Out-Null; $log+="smallest: $($r.r-$r.l) x $($r.b-$r.t)"; Cmd 'look=1 page=-1'; Win 'hand-13-smallest' $h
+$log+="alive: $(!$p.HasExited)"
+$p.Refresh(); $log+="open: $([math]::Round($p.PrivateMemorySize64/1MB,1)) MB"
+[Windows.Forms.SendKeys]::SendWait('%{F4}'); Start-Sleep 6; $p.Refresh(); $log+="closed for real: alive $(!$p.HasExited), $([math]::Round($p.PrivateMemorySize64/1MB,1)) MB, window $(Hwnd)"
+Cmd 'open=1'; Start-Sleep 2; Win 'hand-14-again' (Hwnd)
 if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 30) }
 $log | Set-Content "$out\log.txt"
 exit 0

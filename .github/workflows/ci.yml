@@ -47,6 +47,6 @@ jobs:
         shell: bash
         run: |
           mkdir ../keep && cp shots/* ../keep/ && cd ../keep
-          git init -q && git checkout -q -b tmp/layout-shots && git add -A
+          git init -q && git checkout -q -b tmp/layout-hand && git add -A
           git -c user.name=ci -c user.email=ci@localhost commit -qm shots
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/layout-shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/layout-hand
