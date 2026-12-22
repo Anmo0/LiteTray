@@ -230,16 +230,16 @@ impl App {
                 out.set_prayer_left(if now < n.adhan { format!("in {}", p::short_in(n.adhan - now, p::Lang::En)) } else { format!("Iqama in {}", p::short_in(n.iqama - now, p::Lang::En)) }.into());
                 out.set_prayer_next(next.as_str().into());
                 out.set_prayer_place(city.name.as_ref().into());
-                let along = p::along(now, &day.today);
-                out.set_prayer_now(along);
-                // After Isha the day is over and the next one is tomorrow's Fajr.
+                // After Isha the next one is tomorrow's Fajr, so the line starts over.
                 let tomorrow = n.adhan >= 86_400;
+                let along = if tomorrow { 0.0 } else { p::along(now, &day.today) };
+                out.set_prayer_now(along);
                 let times = (0..6)
                     .map(|i| PrayerTime {
                         name: p::Lang::En.name(i).into(),
                         time: p::clock_in(if tomorrow && i == 0 { day.fajr_tomorrow } else { day.today[i] }, p::Lang::En).into(),
                         next: i == n.prayer,
-                        past: i != n.prayer && day.today[i] * 60 <= now,
+                        past: !tomorrow && i != n.prayer && day.today[i] * 60 <= now,
                         minor: i == 1,
                     })
                     .collect();
