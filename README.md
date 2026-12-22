@@ -48,10 +48,10 @@ Everything here works with plain Windows: no other app needed.
 - Pick the city and language in Settings → **Prayer times** (Riyadh by default): 125 main cities in the list, and a search that finds every one of the 4,553 Saudi towns and villages in GeoNames offline, in Arabic or English, plus any city in the world online (only the typed name goes to open-meteo.com; those cities use the PC's time zone). Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
 
 ### Pomodoro
-- **A focus timer on the taskbar** (off by default; turn it on in Settings → **Pomodoro**). Click it to start a 25-minute focus, click again to pause or resume. When the focus ends a 5-minute break starts on its own; when the break ends the timer waits for your next click.
+- **A focus timer on the taskbar** (off by default; turn it on in Settings → **Pomodoro**). Click it to start a 25-minute focus, click again to pause or resume, right-click it to stop. When the focus ends a 5-minute break starts on its own; when the break ends the timer waits for your next click.
 - **You see when it ends.** A notice on the screen says what ended and what comes next, with buttons: take the break or go on for 5 more minutes, and start the next focus after a break. It stays until you press one, close it, or have been at the PC for 20 seconds, so it waits for you if you stepped away. It never takes the focus from what you're typing in. An optional sound comes with it (off by default).
 - **You see how it went.** Red counts a focus, green a break, a pause sign in the same colour is a pause. A focus that ran to its end leaves a green check mark and "Finished"; one you stopped says "Stopped", and never counts as finished.
-- **Right-click it for the controls:** pause, skip, restart, stop, 5 minutes more or less for what is running, the focus and break lengths, and the way to all its settings. They work with the keyboard too (Tab, Enter, `+`, `-`, Esc). The tray icon's menu opens them as well.
+- **Hold it down for the controls** (a long press, half a second): pause, skip, restart, stop, 5 minutes more or less for what is running, the focus and break lengths, and the way to all its settings. They work with the keyboard too (Tab, Enter, `+`, `-`, Esc). The tray icon's menu opens them as well.
 - The readout shows whole minutes, in the prayer readout's language, so it wakes once a minute at most instead of every second.
 
 ### Typing
