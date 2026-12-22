@@ -132,7 +132,7 @@ impl Scene {
         }
         let img = Image { w, h, cell: cell as f32, px: px.iter().map(|p| rgb(*p)).collect() };
         let wide = img.shrink((16 / cell).max(1)).blurred(blur.max(12.0) * 2.5);
-        Some(Scene { soft: img.clone().blurred(blur), crisp: img.blurred(blur * 0.22), wide })
+        Some(Scene { soft: img.clone().blurred(blur), crisp: img.blurred((blur * 0.22).max(cell as f32 * 0.8)), wide })
     }
 
     /// One colour everywhere: for a screen that can't be read.
@@ -153,7 +153,7 @@ impl Scene {
     pub fn light_up(&mut self, accent: u32, dark: bool) {
         let n = self.wide.px.len() as f32;
         let colour = self.wide.px.iter().map(|c| c.iter().fold(0f32, |a, b| a.max(*b)) - c.iter().fold(1f32, |a, b| a.min(*b))).sum::<f32>() / n;
-        let dull = 1.0 - smooth(0.04, 0.22, colour);
+        let dull = 1.0 - smooth(0.02, 0.15, colour);
         let a = lamp(accent);
         for i in [&mut self.crisp, &mut self.soft, &mut self.wide] {
             for k in 0..i.px.len() {
@@ -162,7 +162,7 @@ impl Scene {
                 let c = i.px[k];
                 i.px[k] = if dark {
                     // Light adds to a dark scene; a white one it colours instead, like a gel.
-                    let gel = dull * 0.70 * smooth(0.25, 0.9, luma(c));
+                    let gel = dull * 0.64 * smooth(0.25, 0.9, luma(c));
                     let g = mix(a, l, strength * 0.9);
                     std::array::from_fn(|j| (c[j] + l[j] * (0.10 + 0.62 * dull) * (1.0 - c[j])) * (1.0 - gel * (1.0 - g[j])))
                 } else {
@@ -331,8 +331,7 @@ impl Material {
         c = vibrance(c, self.saturation);
         // On dark glass the darker tones come through almost as they are and only the bright
         // ones are held back; on light glass it's an even range.
-        let k = if self.dark { 1.8 } else { 0.0 };
-        c.map(|v| self.range.0 + (if k > 0.0 { (1.0 - (-v * k).exp()) / (1.0 - (-k).exp()) } else { v }) * (self.range.1 - self.range.0))
+        c.map(|v| self.range.0 + tone(v, self.dark, 1.8) * (self.range.1 - self.range.0))
     }
 
     /// The light on the pane, over whatever has been drawn on its body.
@@ -370,6 +369,11 @@ impl Material {
     }
 }
 
+/// Lifts the darker tones by a curve of strength `k`, on dark glass only.
+fn tone(v: f32, dark: bool, k: f32) -> f32 {
+    if dark { (1.0 - (-v * k).exp()) / (1.0 - (-k).exp()) } else { v }
+}
+
 /// Towards the light: up and a little left.
 const LIGHT: (f32, f32) = (-0.45, -0.893);
 
@@ -388,7 +392,7 @@ pub fn grain(x: i32, y: i32) -> f32 {
 /// The Settings window's glass, as RGB bytes: the scene seen softly through the whole window,
 /// with thick panes (x, y, w, h, radius) on it.
 pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, scale: f32) -> Vec<u8> {
-    let base = if dark { (0.050, 0.45) } else { (0.62, 1.0) };
+    let base = if dark { (0.045, 0.43) } else { (0.62, 1.0) };
     let m = Material::panel(dark, scale);
     let panes: Vec<Shape> = panes.iter().map(|p| Shape::new(p.0, p.1, p.2, p.3, p.4)).collect();
     let reach = m.shadow_size * 2.2 + m.shadow_y;
@@ -413,7 +417,7 @@ pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], da
                 }
             }
             if open > 0.0 {
-                let g = vibrance(s.soft.at(px, py), 1.5).map(|v| base.0 + v * (base.1 - base.0));
+                let g = vibrance(s.soft.at(px, py), 1.5).map(|v| base.0 + tone(v, dark, 1.2) * (base.1 - base.0));
                 c = std::array::from_fn(|i| c[i] + g[i] * shade * open);
             }
             let g = grain(x, y);

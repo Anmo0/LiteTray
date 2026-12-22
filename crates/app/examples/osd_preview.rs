@@ -12,7 +12,8 @@ fn main() {
     let (_, _, rect) = d.iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).is_some_and(|e| e.starts_with("BNQ"))).or(d.first()).cloned().expect("a monitor");
     println!("monitor {} {} {} {}", rect.left, rect.top, rect.right, rect.bottom);
     let osd = Osd::new().unwrap();
-    for t in texts {
+    let last = texts.len();
+    for (i, t) in texts.into_iter().enumerate() {
         let n = match t.rsplit_once(' ') {
             Some((_, v)) if v.ends_with('%') => Notice::new(glyph::BRIGHTNESS, AMBER, &t).value(v, v.trim_end_matches('%').parse().ok()),
             _ if t.contains("muted") => Notice::new(glyph::MIC_OFF, RED, &t),
@@ -22,7 +23,7 @@ fn main() {
             },
         };
         osd.show(&n, style, rect, 96, SHORT_MS);
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(1800);
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(if i + 1 < last { 1800 } else { 3000 });
         while std::time::Instant::now() < end {
             unsafe {
                 let mut m = MSG::default();

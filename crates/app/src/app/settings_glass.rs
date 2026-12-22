@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 /// One pixel of the kept picture stands for this many screen pixels each way.
 const CELL: i32 = 4;
 /// How soft the window's glass is, in screen pixels at 100% scaling.
-const BLUR: f32 = 14.0;
+const BLUR: f32 = 9.0;
 
 /// What the glass has to look like now.
 #[derive(Clone, Default)]
@@ -28,6 +28,7 @@ struct Ask {
     moved: bool,
     dark: bool,
     scale: f32,
+    /// x, y, width, height, corner radius. A height of 0 reaches down to the same gap as above.
     panes: Vec<(f32, f32, f32, f32, f32)>,
 }
 
@@ -72,12 +73,11 @@ impl App {
     pub(crate) fn ask_glass(&self, look: bool, moved: bool) {
         let (Some(g), Some(w)) = (&self.glass, &self.settings_win) else { return };
         let scale = w.window().scale_factor();
-        let size = w.window().size();
-        let (h, s) = (size.height as f32, scale);
+        let s = scale;
         let panes = match (w.get_style(), w.get_page() < 0) {
-            (0, _) => vec![(6.0 * s, 6.0 * s, 250.0 * s, h - 12.0 * s, 24.0 * s)],
+            (0, _) => vec![(6.0 * s, 6.0 * s, 250.0 * s, 0.0, 24.0 * s)],
             (1, true) => g.tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 18.0 * s)).collect(),
-            (2, _) => vec![(4.0 * s, 6.0 * s, 88.0 * s, h - 12.0 * s, 24.0 * s)],
+            (2, _) => vec![(4.0 * s, 6.0 * s, 88.0 * s, 0.0, 24.0 * s)],
             _ => Vec::new(),
         };
         let _ = g.tx.send(Ask { hwnd: g.hwnd, look, moved, dark: w.get_dark(), scale, panes });
@@ -240,7 +240,8 @@ fn work(rx: Receiver<Ask>) {
         let mut scene = desk.as_ref().and_then(|d| d.scene(r, BLUR * ask.scale)).unwrap_or_else(|| Scene::plain(if ask.dark { 0x101014 } else { 0xF0F0F4 }));
         scene.light_up(litetray::appicon::accent(), ask.dark);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let px = glass::window(&scene, w, h, &ask.panes, ask.dark, ask.scale);
+        let panes: Vec<_> = ask.panes.iter().map(|p| (p.0, p.1, p.2, if p.3 > 0.0 { p.3 } else { h as f32 - 2.0 * p.1 }, p.4)).collect();
+        let px = glass::window(&scene, w, h, &panes, ask.dark, ask.scale);
         // The title bar takes the colour of the glass right under it.
         let top = &px[..(w * 3) as usize];
         let tone = [0, 1, 2].map(|c| (top.iter().skip(c).step_by(3).map(|v| *v as u32).sum::<u32>() / w as u32).min(255));
