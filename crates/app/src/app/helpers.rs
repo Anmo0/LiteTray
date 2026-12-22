@@ -12,6 +12,7 @@ pub(crate) struct IconCache {
 
 impl IconCache {
     pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
+        if demo::on() { return self.images.borrow_mut().entry(name.into()).or_insert_with(|| demo::icon(name)).clone(); }
         let path = self
             .paths
             .borrow_mut()
