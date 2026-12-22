@@ -7,45 +7,19 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     f.on_sonar_output_clicked(|i| with_app(move |a| a.set_sonar_output(i as usize)));
     // Each move also updates the slider rows, so the number beside a slider follows it while
     // it is dragged (it used to stay put until the flyout reopened).
-    f.on_master_moved(|v| with_app(move |a| {
-        if a.master_is_sonar() {
-            // Sonar ignores its devices' Windows volume: set Sonar's own master instead.
-            if let Some(s) = a.sonar.as_mut() {
-                s.master = Some(v);
-            }
-            a.master_dragged_until = Instant::now() + Duration::from_millis(800);
-            let _ = a.sonar_tx.send(sonar::Cmd::SetMaster(v));
-        } else {
-            a.snap.master = v;
-            let _ = a.audio.send(audio_thread::Cmd::SetMaster(v));
-        }
-        a.update_sliders();
-    }));
-    f.on_app_moved(|pid, v| with_app(move |a| {
-        if let Some(s) = a.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
-            s.volume = v;
-        }
-        let _ = a.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
-        a.update_sliders();
-    }));
+    f.on_master_moved(|v| with_app(move |a| a.master_moved(v)));
+    f.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
     f.on_monitor_moved(|i, level| with_app(move |a| {
         a.set_level(i as usize, level);
         a.update_sliders();
     }));
-    f.on_link_toggled(|on| with_app(move |a| {
-        a.settings.brightness_link = on;
-        save_settings(&a.settings);
-        if on {
-            let base = a.monitors.iter().map(|m| m.level).find(|&l| l >= 0).unwrap_or(50);
-            a.set_level(0, base);
-            a.update_flyout();
-        }
-    }));
+    f.on_link_toggled(|on| with_app(move |a| a.link_monitors(on)));
     f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
     f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
 }
 
-pub(crate) fn wire_settings(w: &SettingsWindow) {
+pub(crate) fn wire_settings(win: &SettingsWindow) {
+    let w = win.global::<Prefs>();
     w.on_add_from_current(|| with_app(|a| {
         if let Some(s) = a.setup_from_current() {
             a.settings.setups.push(s);
@@ -191,15 +165,22 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         save_settings(&a.settings);
     }));
     w.on_setup_picked(|i| with_app(move |a| a.apply(i as usize, false)));
-    w.on_brightness_moved(|v| with_app(move |a| {
-        // The monitor the board shows (all of them when linked).
-        if let Some(i) = a.monitors.iter().position(|m| m.level >= 0) {
+    w.on_volume_moved(|v| with_app(move |a| a.master_moved(v / 100.0)));
+    w.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
+    // -1: the monitor the board shows, the first that answers (all of them when linked).
+    w.on_monitor_moved(|i, v| with_app(move |a| {
+        let i = usize::try_from(i).ok().or_else(|| a.monitors.iter().position(|m| m.level >= 0));
+        if let Some(i) = i.filter(|i| *i < a.monitors.len()) {
             a.set_level(i, v);
-            a.update_live();
+            a.update_sliders();
         }
     }));
-    w.on_glass_changed(|| with_app(|a| a.ask_glass(false, false)));
-    w.global::<Panes>().on_placed(|n, x, y, w, h| with_app(move |a| a.tile_placed(n.max(0) as usize, (x, y, w, h))));
+    w.on_monitors_link_toggled(|on| with_app(move |a| a.link_monitors(on)));
+    w.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
+    w.on_pomodoro_click(|| with_app(|a| a.pomodoro_click()));
+    w.on_pomodoro_stop(|| with_app(|a| a.pomodoro_stop()));
+    win.on_glass_changed(|| with_app(|a| a.ask_glass(false, false)));
+    win.global::<Panes>().on_placed(|n, x, y, w, h| with_app(move |a| a.tile_placed(n.max(0) as usize, (x, y, w, h))));
     w.on_settings_style_changed(|i| with_app(move |a| {
         a.settings.settings_style = (i.max(0) as u32).min(litetray_core::settings::SETTINGS_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
@@ -374,5 +355,4 @@ pub(crate) fn wire_settings(w: &SettingsWindow) {
         let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
     }));
     w.on_install_update(|| with_app(|a| a.install_update()));
-    let _ = w.as_weak();
 }
