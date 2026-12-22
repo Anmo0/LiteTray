@@ -52,7 +52,7 @@ Everything here works with plain Windows: no other app needed.
 - **You see when it ends.** A notice on the screen says what ended and what comes next, with buttons: take the break or go on for 5 more minutes, and start the next focus after a break. It stays until you press one, close it, or have been at the PC for 20 seconds, so it waits for you if you stepped away. It never takes the focus from what you're typing in. An optional sound comes with it (off by default).
 - **You see how it went.** Red counts a focus, green a break, a pause sign in the same colour is a pause. A focus that ran to its end leaves a green check mark and "Finished"; one you stopped says "Stopped", and never counts as finished.
 - **Right-click it for the controls:** pause, skip, restart, stop, 5 minutes more or less for what is running, the focus and break lengths, and the way to all its settings. They work with the keyboard too (Tab, Enter, `+`, `-`, Esc). The tray icon's menu opens them as well.
-- The readout shows whole minutes , in the prayer readout's language, so it wakes once a minute at most instead of every second.
+- The readout shows whole minutes, in the prayer readout's language, so it wakes once a minute at most instead of every second.
 
 ### Typing
 - **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.
