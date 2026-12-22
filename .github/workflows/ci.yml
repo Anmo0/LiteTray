@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   build:
@@ -21,9 +22,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Test
-        run: cargo test --workspace --locked
-
       - name: Build
         run: cargo build --release --locked -p litetray
 
@@ -32,3 +30,23 @@ jobs:
           name: litetray-exe
           path: target/release/litetray.exe
           if-no-files-found: error
+
+      # Temporary branch only, never merged: real pictures, put on a branch of their own.
+      - name: The build before
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download 51123311447 -n litetray-exe -D old
+
+      - name: Pictures
+        timeout-minutes: 12
+        run: .github/tmp/shots.ps1
+        shell: powershell
+
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        run: |
+          mkdir ../keep && cp shots/* ../keep/ && cd ../keep
+          git init -q && git checkout -q -b tmp/layout-shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/layout-shots
