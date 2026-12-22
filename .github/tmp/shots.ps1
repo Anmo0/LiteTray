@@ -72,10 +72,10 @@ $p=Start-Process $new -PassThru; Start-Sleep 5; Get-Process SystemSettings -EA S
 Said 'start'; Click 100 648; Win 'gone-2-general' $h; Click 860 282; Keys '{DOWN}{ENTER}'; Said 'a change'; Win 'gone-3-changed' $h
 $log+="alive: $(!$p.HasExited)"; Stop-Process $p -Force; Start-Sleep 1
 Ini; $p=Start-New; $h=Hwnd
-Put $h 956 699; Cmd 'look=0 page=1'; Win 'two-m-live-1' $h; Cmd 'page=0'; Win 'two-m-live-0' $h; Click 860 590; Win 'two-m-list' $h; Keys '{ESC}'; Cmd 'look=1 page=-1'; Win 'two-m-board' $h
-[W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; Cmd 'look=0 page=0'; Shot 'two-max-general'; Cmd 'page=1'; Shot 'two-max-sound'; Cmd 'look=1 page=-1'; Shot 'two-max-board'; Cmd 'page=0'; Shot 'two-max-board-general'
-# Picked with the mouse from the pictures, there and back.
-Click 1700 330; Shot 'two-pick-board'; Cmd 'look=0 page=0'; Click 1300 330; Shot 'two-pick-live'
+Put $h 956 699; foreach($i in 1..3){ Cmd 'look=1 page=-1'; Cmd 'look=0 page=0' }; Win 'pick-1-none' $h
+Click 793 533; Keys '{DOWN}{DOWN}{ENTER}'; Win 'pick-2-second' $h; foreach($i in 1..3){ Cmd 'look=1 page=-1'; Cmd 'look=0 page=0' }; Win 'pick-3-still-second' $h
+Click 793 533; Keys '{UP}{ENTER}'; Cmd 'look=1 page=-1'; Cmd 'look=0 page=0'; Win 'pick-4-first' $h
+[W]::ShowWindow($h,3)|Out-Null; Start-Sleep 2; Cmd 'page=1'; Cmd 'look=1 page=-1'; Cmd 'look=0 page=1'; Shot 'pick-5-sound'
 if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 30) }
 $log | Set-Content "$out\log.txt"
 exit 0
