@@ -14,6 +14,18 @@ export global Room {
     out property <length> column: self.two ? (self.width - self.gap) / 2 : self.width;
 }
 
+// A list to pick from that says so while nothing is picked, instead of an empty box.
+component Choice inherits Rectangle {
+    in property <[string]> model;
+    in property <string> empty;
+    in-out property <int> current-index: -1;
+    callback selected();
+    width: 200px;
+    height: box.preferred-height;
+    box := ComboBox { width: 100%; model: root.model; current-index <=> root.current-index; selected => { root.selected(); } }
+    if root.current-index < 0: Text { x: 12px; height: 100%; vertical-alignment: center; text: root.empty; font-size: 13px; color: Tone.dim; }
+}
+
 // Two stacks of groups, side by side or one after the other. Give `a` and `b` their heights.
 component Columns inherits Rectangle {
     in property <length> a;
@@ -159,7 +171,7 @@ export component GeneralPage inherits Columns {
                 Divider { }
                 Row {
                     title: "Show them on";
-                    ComboBox { width: 200px; model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
+                    Choice { empty: "The main one"; model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
                 }
             }
         }
@@ -334,18 +346,18 @@ export component SoundPage inherits VerticalLayout {
                     if Prefs.headset-switch: Row {
                         title: "Which one";
                         description: "From the devices with a battery.";
-                        ComboBox { width: 200px; model: Prefs.headset-devices; current-index: Prefs.headset-device; selected => { Prefs.headset-switch-changed(true, self.current-index, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
+                        Choice { empty: "Pick a device"; model: Prefs.headset-devices; current-index: Prefs.headset-device; selected => { Prefs.headset-switch-changed(true, self.current-index, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
                     }
                     // With Sonar, Sonar's output follows the headset by itself: no setups to pick.
                     if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
                     if Prefs.headset-switch && !Prefs.sonar-on: Row {
                         title: "Setup when it's on";
-                        ComboBox { width: 200px; model: Prefs.setup-names; current-index: Prefs.headset-on-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, self.current-index, Prefs.headset-off-setup); } }
+                        Choice { empty: "Pick a setup"; model: Prefs.setup-names; current-index: Prefs.headset-on-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, self.current-index, Prefs.headset-off-setup); } }
                     }
                     if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
                     if Prefs.headset-switch && !Prefs.sonar-on: Row {
                         title: "Setup when it's off";
-                        ComboBox { width: 200px; model: Prefs.setup-names; current-index: Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
+                        Choice { empty: "Pick a setup"; model: Prefs.setup-names; current-index: Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
                     }
                 }
             }
