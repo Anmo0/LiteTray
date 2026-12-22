@@ -42,6 +42,7 @@ impl App {
             if self.pomodoro_item.take().is_some() {
                 self.refresh_battery_icons();
             }
+            self.update_live();
             return;
         }
         let now = now_ms();
