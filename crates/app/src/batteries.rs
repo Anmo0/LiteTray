@@ -61,13 +61,12 @@ impl Kind {
 pub const DEVICES: &[Tracked] = &[
     Tracked { key: "viper", name: "Viper V3 Pro", kind: Kind::Mouse, ids: &[(0x1532, 0x00C1), (0x1532, 0x00C0)] },
     Tracked { key: "nova7", name: "Arctis Nova 7", kind: Kind::Headset, ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
-    Tracked { key: "dongle", name: "GAMING DONGLE headset", kind: Kind::Headset, ids: &[(0x0124, 0x0C21)] },
 ];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Level {
     Battery(Reading),
-    /// Present, but no battery level can be read (the dongle headset).
+    /// Present, but no battery level can be read.
     Connected,
     /// Present but the read failed, or not present.
     Unknown,
@@ -83,7 +82,7 @@ pub struct Status {
 }
 
 impl Status {
-    /// The device answered: a level, or present without one (the dongle headset).
+    /// The device answered: a level, or present without one.
     pub fn is_on(&self) -> bool {
         !matches!(self.level, Level::Unknown)
     }
@@ -436,11 +435,7 @@ fn read_built_in(all: &[Info]) -> Vec<Status> {
                     "nova7" => nova7(&ifaces),
                     _ => None,
                 };
-                match (r, t.key) {
-                    (Some(r), _) => Level::Battery(r),
-                    (None, "dongle") => Level::Connected,
-                    (None, _) => Level::Unknown,
-                }
+                r.map(Level::Battery).unwrap_or(Level::Unknown)
             };
             Status { key: t.key.into(), name: t.name.into(), kind: t.kind, level }
         })
@@ -463,7 +458,6 @@ pub fn read_one(present: &Present, key: &str) -> Option<bool> {
                 && match t.key {
                     "viper" => razer(&ifaces).is_some(),
                     "nova7" => nova7(&ifaces).is_some(),
-                    "dongle" => true,
                     _ => false,
                 },
         );
