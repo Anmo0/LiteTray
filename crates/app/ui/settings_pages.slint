@@ -61,8 +61,7 @@ component Panel inherits Card {
     }
 }
 
-// A look chosen from pictures of it in the pictures look and wherever
-// there is room for them; a list otherwise.
+// A look, chosen from pictures of it where there is room for them, or else from a list.
 component Look inherits Rectangle {
     in property <string> title;
     in property <string> description;
@@ -72,8 +71,8 @@ component Look inherits Rectangle {
     // Height of a picture to its width.
     in property <float> shape: 0.5;
     callback picked(int);
-    property <bool> pictured: Prefs.style == 2 || Room.roomy;
-    property <int> columns: root.names.length <= 3 ? 3 : (root.width > 760px ? 5 : 3);
+    property <bool> pictured: Room.roomy;
+    property <int> columns: root.names.length <= 3 ? root.names.length : (root.width > 760px ? 5 : 3);
     property <int> rows: ceil(root.names.length / root.columns);
     property <length> cell: (root.width - 36px - (root.columns - 1) * 10px) / root.columns;
     min-height: root.pictured ? all.preferred-height : line.preferred-height;
@@ -189,10 +188,10 @@ export component GeneralPage inherits Columns {
             Card {
                 Look {
                     title: "Look";
-                    description: "All three have the same settings.";
-                    names: ["Live sidebar", "Home board", "Pictures"];
-                    shape: 0.7;
-                    pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png"), @image-url("looks/settings-2.png")];
+                    description: "Both have the same settings.";
+                    names: ["Live sidebar", "Home board"];
+                    shape: 0.66;
+                    pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png")];
                     current: Prefs.style;
                     picked(i) => { Prefs.settings-style-changed(i); }
                 }
