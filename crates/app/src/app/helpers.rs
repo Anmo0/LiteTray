@@ -12,6 +12,10 @@ pub(crate) struct IconCache {
 
 impl IconCache {
     pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
+        if demo::on() && name != "System sounds" {
+            let f = std::path::Path::new(".github/tmp/icons").join(format!("{}.rgba", name.replace(' ', "_")));
+            return std::fs::read(f).map(|b| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&b, 32, 32))).unwrap_or_default();
+        }
         let path = self
             .paths
             .borrow_mut()

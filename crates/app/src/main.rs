@@ -206,6 +206,7 @@ fn post(f: impl FnOnce(&mut App) + Send + 'static) {
 }
 
 fn save_settings(s: &Settings) {
+    if demo::on() { return; }
     let _ = paths::write_atomic(&paths::settings_file(), &s.to_text());
 }
 
@@ -442,6 +443,9 @@ fn main() {
     // An install that starts through the Run key moves to the sign-in task (starts at once).
     std::thread::spawn(sys::upgrade_startup);
 
+    if demo::on() {
+        slint::Timer::single_shot(Duration::from_millis(1500), || with_app(|a| { a.demo_start(); a.open_settings(); }));
+    }
     paths::log("start: event loop");
     let _ = slint::run_event_loop_until_quit();
     paths::log("event loop ended");

@@ -349,7 +349,7 @@ impl App {
             ("Apollo", "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once).", apollo::installed(), s.apollo),
         ]
         .into_iter()
-        .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })
+        .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found: found || (demo::on() && ["SteelSeries Sonar", "Voicemeeter", "OBS Studio", "TranslucentTB"].contains(&name)), enabled })
         .collect()
     }
 

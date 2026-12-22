@@ -1,5 +1,6 @@
 //! The app, split by topic. Each file adds methods to `App` or holds the helpers it uses.
 
+pub(crate) mod demo;
 mod tray;
 mod sound;
 mod display;
