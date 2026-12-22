@@ -44,6 +44,8 @@ pub struct Item {
     /// Text size in px at 100% scaling: TEXT_PX for the batteries, larger for countdowns
     /// (drawn semibold when larger, so they read at a glance).
     pub text_px: u8,
+    /// Numbers alone ("24:59") in the Arabic countdowns' face too, to match them.
+    pub arabic: bool,
 }
 
 pub const GROUP_BATTERIES: u8 = 0;
@@ -173,6 +175,9 @@ struct State {
     icon_fonts: Vec<(i32, HFONT)>,
     /// (dpi, text px, the Arabic face at `OVER` times that size).
     arabic_fonts: Vec<(i32, u8, HFONT)>,
+    /// Arabic texts as drawn, for (dpi, text px, light): the Pomodoro counts every second, and the
+    /// prayer countdown beside it needn't be drawn again for that.
+    pictures: Vec<((i32, u8, bool, String), std::rc::Rc<Drawn>)>,
     /// The taskbar is light, so what is on it is drawn dark.
     light: bool,
 }
@@ -351,7 +356,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), light: light_taskbar() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), light: light_taskbar() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -471,14 +476,22 @@ unsafe fn render(st: &mut State, idx: usize) {
     // Arabic texts are drawn first: they are pictures of their own by the time they are placed.
     let light = st.light;
     let items = st.items.clone();
-    let arabic: Vec<Option<Drawn>> = items
+    let arabic: Vec<Option<std::rc::Rc<Drawn>>> = items
         .iter()
         .map(|it| {
-            let pieces = arabic_pieces(&it.text)?;
+            let pieces = arabic_pieces(&it.text).or_else(|| it.arabic.then(|| vec![Piece { text: it.text.clone(), gap: 0.0 }]))?;
+            let key = (dpi, it.text_px, light, it.text.clone());
+            if let Some((_, d)) = st.pictures.iter().find(|p| p.0 == key) {
+                return Some(d.clone());
+            }
             let font = arabic_font(st, dpi, it.text_px);
-            draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)
+            let d = std::rc::Rc::new(draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)?);
+            st.pictures.push((key, d.clone()));
+            Some(d)
         })
         .collect();
+    // Only what is on the taskbars now is worth keeping.
+    st.pictures.retain(|(k, _)| items.iter().any(|i| i.text == k.3));
     let font_for = |px: u8| text_fonts.iter().find(|f| f.0 == px).map(|f| f.1).unwrap_or_default();
     let one = &st.strips[idx];
     let s = |v: i32| v * dpi / 96;

@@ -1,13 +1,14 @@
 //! The Pomodoro timer on the taskbar strip: a click starts, pauses and resumes it, a right-click
-//! stops it, and a long press opens its controls (`PomodoroPanel`). It wakes only when the shown minute changes or a phase
-//! ends, and once a second while the controls are open and it runs.
+//! stops it, and a long press opens its controls (`PomodoroPanel`). It counts the seconds while it
+//! runs and only then wakes for them; behind a full-screen app on the only screen, where nobody
+//! sees the taskbar, once a minute does.
 //!
 //! The end of a focus or a break is LiteTray's own on-screen notice with buttons (`Osd::ask`),
 //! not a Windows notification: Windows drops those without a word while Do not disturb is on, by
 //! itself in a full-screen app, and once the user has turned them off for the app.
 
 use crate::*;
-use litetray_core::pomodoro::{minutes, Ended, Last, Phase, State, MAX_BREAK_MIN, MAX_FOCUS_MIN, STEP_MIN};
+use litetray_core::pomodoro::{clock, minutes, Ended, Last, Phase, State, MAX_BREAK_MIN, MAX_FOCUS_MIN, STEP_MIN};
 use litetray_core::prayer as p;
 
 /// Segoe Fluent Icons: Stopwatch (focus and ready), Cafe (break), Pause, CheckMark, Stop.
@@ -164,14 +165,13 @@ impl App {
             self.pomodoro_notice(ended);
         }
         let open = self.pomodoro_open();
-        match self.pomodoro.next_wake_ms(now) {
-            // Open controls show the seconds.
-            Some(ms) => {
-                let ms = if open { (ms - 1) % 1000 + 1 } else { ms };
-                self.pomodoro_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro()))
-            }
+        // `fix_suspended`: a full-screen app is in front.
+        let seen = open || !self.fix_suspended || taskbar::taskbars().len() > 1;
+        match self.pomodoro.next_wake_ms(now, seen) {
+            Some(ms) => self.pomodoro_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro())),
             None => self.pomodoro_timer.stop(),
         }
+        let left = self.pomodoro.left_secs(now, self.settings.pomodoro_focus);
         // Paused keeps the colour of what is paused.
         let tint_of = |phase| if phase == Phase::Focus { FOCUS_RED } else { BREAK_GREEN };
         let (device, tint) = match (self.pomodoro.state, self.pomodoro.last) {
@@ -185,13 +185,19 @@ impl App {
         let text = match (self.pomodoro.state, self.pomodoro.last) {
             (State::Ready, Last::Finished) => if ar { "اكتملت" } else { "Finished" }.to_string(),
             (State::Ready, Last::Stopped) => if ar { "توقفت" } else { "Stopped" }.to_string(),
-            _ => p::short_in(self.pomodoro.left_secs(now, self.settings.pomodoro_focus), lang),
+            (State::Ready, _) => p::short_in(left, lang),
+            _ => clock(left),
         };
-        let item = taskbar::Item { device, battery: None, text, tint, group: taskbar::GROUP_POMODORO, text_px: self.settings.counter_size as u8 };
+        let item = taskbar::Item { device, battery: None, text, tint, group: taskbar::GROUP_POMODORO, text_px: self.settings.counter_size as u8, arabic: ar };
         if self.pomodoro_item.as_ref() != Some(&item) {
             self.pomodoro_item = Some(item);
             self.refresh_battery_icons();
-            self.update_live();
+            // Settings goes by the minute.
+            let minute = Some((self.pomodoro.state == State::Ready, left.div_ceil(60)));
+            if self.pomodoro_minute != minute {
+                self.pomodoro_minute = minute;
+                self.update_live();
+            }
         }
         if open {
             self.fill_pomodoro_panel(now);
@@ -265,10 +271,14 @@ impl App {
         let size = (px(w.get_wide()), px(w.get_high()));
         let (x, y) = litetray_core::placement::beside_taskbar(size, (at.x, at.y), four(screen), four(work), taskbar_rect(mon), px(12.0));
         w.window().set_position(slint::PhysicalPosition::new(x, y));
-        if let Some(hwnd) = self.pomodoro_hwnd {
-            unsafe {
-                let _ = SetForegroundWindow(hwnd);
-            }
+        self.focus_pomodoro_panel(8);
+    }
+
+    /// Tries again for a moment: the button that opened the controls may still be down.
+    fn focus_pomodoro_panel(&mut self, tries: u32) {
+        let Some(hwnd) = self.pomodoro_hwnd.filter(|_| self.pomodoro_open()) else { return };
+        if !take_focus(hwnd) && tries > 0 {
+            slint::Timer::single_shot(Duration::from_millis(80), move || with_app(move |a| a.focus_pomodoro_panel(tries - 1)));
         }
     }
 
@@ -279,7 +289,7 @@ impl App {
         let say = |a: &str, e: &str| SharedString::from(if ar { a } else { e });
         let phase = t.phase();
         let left = t.left_secs(now, s.pomodoro_focus);
-        let clock = |secs: u32| {
+        let time_in = |secs: u32| {
             let local = (now / 1000) as i64 + (sys::utc_offset_hours() * 3600.0) as i64 + secs as i64;
             p::clock_in((local.rem_euclid(86_400) / 60) as u32, lang)
         };
@@ -296,12 +306,13 @@ impl App {
         let detail = match t.state {
             State::Ready if t.last != Last::Nothing => say(&format!("الجولة الجاية {} وبعدها استراحة {rest}", minutes(s.pomodoro_focus, ar)), &format!("Next: {}, then a break of {rest}", minutes(s.pomodoro_focus, ar))),
             State::Ready => say(&format!("بعدها استراحة {rest}"), &format!("Then a break of {rest}")),
-            State::Running { phase: Phase::Focus, .. } => say(&format!("تنتهي {} وبعدها استراحة {rest}", clock(left)), &format!("Ends at {}, then a break of {rest}", clock(left))),
-            State::Running { phase: Phase::Break, .. } => say(&format!("تنتهي {}", clock(left)), &format!("Ends at {}", clock(left))),
+            State::Running { phase: Phase::Focus, .. } => say(&format!("تنتهي {} وبعدها استراحة {rest}", time_in(left)), &format!("Ends at {}, then a break of {rest}", time_in(left))),
+            State::Running { phase: Phase::Break, .. } => say(&format!("تنتهي {}", time_in(left)), &format!("Ends at {}", time_in(left))),
             State::Paused { .. } => say("الوقت واقف لين تكمل", "The time stands still until you resume"),
         };
         let length = |n: u32| SharedString::from(if ar { minutes(n, true) } else { format!("{n} min") });
         let later = |p| if phase == Some(p) { say("من الجولة الجاية", "From the next round") } else { SharedString::default() };
+        w.set_dark(!sys::light_apps());
         w.set_rtl(ar);
         w.set_words(PomodoroWords {
             title,
@@ -339,7 +350,7 @@ impl App {
             Last::Finished => 1,
             Last::Stopped => 2,
         });
-        w.set_time(format!("{}:{:02}", left / 60, left % 60).into());
+        w.set_time(clock(left).into());
         let (share, at) = t.round(now, s.pomodoro_focus, s.pomodoro_break);
         w.set_share(share);
         w.set_at(if t.state == State::Ready && t.last == Last::Finished { 1.0 } else { at });

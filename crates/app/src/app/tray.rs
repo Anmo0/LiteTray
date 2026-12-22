@@ -166,6 +166,10 @@ impl App {
             self.fix_suspended = full;
             paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
             self.register_fix_hotkeys();
+            // The Pomodoro counts by the second only while its counter can be seen.
+            if self.pomodoro.is_running() {
+                self.tick_pomodoro();
+            }
         } else if !self.fix_status.is_empty() && !full {
             // A shortcut was taken (radd running): claim it once the other app lets go.
             self.register_fix_hotkeys();
