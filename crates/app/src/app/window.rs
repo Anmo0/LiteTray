@@ -39,6 +39,7 @@ pub(crate) fn focus_is_free() -> bool {
 
 /// The flyout and the battery card hide when they lose focus, like Windows' own flyouts.
 pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, which: usize) -> LRESULT {
+    if msg == WM_ACTIVATE { paths::log(&format!("activate {which} {:x} at {}", wp.0, windows::Win32::System::SystemInformation::GetTickCount())); }
     // LITETRAY_KEEP_FLYOUT keeps them open for screenshots during testing.
     if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && std::env::var_os("LITETRAY_KEEP_FLYOUT").is_none() {
         post(move |a| {

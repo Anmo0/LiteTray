@@ -286,6 +286,7 @@ impl App {
     fn focus_pomodoro_panel(&mut self) {
         let Some(hwnd) = self.pomodoro_hwnd.filter(|_| self.pomodoro_open()) else { return };
         let front = || unsafe { GetForegroundWindow() } == hwnd;
+        paths::log(&format!("focus: front {} free {} after {:?}", front(), focus_is_free(), self.pomodoro_opened_at.elapsed()));
         if !front() {
             unsafe {
                 let _ = SetForegroundWindow(hwnd);
