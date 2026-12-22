@@ -112,7 +112,7 @@ pub const DEFAULT_COUNTER_SIZE: u32 = 15;
 /// Prayer card styles as saved in settings.ini, in the order of the Settings menu.
 pub const PRAYER_STYLES: [&str; 3] = ["classic", "timeline", "mihrab"];
 /// Looks of the Settings window, likewise.
-pub const SETTINGS_STYLES: [&str; 3] = ["live", "board", "pictures"];
+pub const SETTINGS_STYLES: [&str; 2] = ["live", "board"];
 /// Battery card styles, likewise.
 pub const BATTERY_STYLES: [&str; 5] = ["classic", "bars", "rings", "cells", "segments"];
 
@@ -550,7 +550,7 @@ mod tests {
             battery_style: 3,
             notice_style: 2,
             notice_all: true,
-            settings_style: 2,
+            settings_style: 1,
             low_battery: 20,
             pomodoro: true,
             pomodoro_focus: 50,
@@ -622,6 +622,10 @@ mod tests {
         assert_eq!((s.notice_style, s.settings_style), (3, 1));
         // The first look is gone (owner, 2026-12-22): who had it gets the live sidebar.
         assert_eq!(Settings::from_text("[general]\nsettings_style = classic\n").settings_style, 0);
+        // A look that was dropped: back to the sidebar, and saved as that.
+        let s = Settings::from_text("[general]\nsettings_style = pictures\n");
+        assert_eq!(s.settings_style, 0);
+        assert!(s.to_text().contains("settings_style = live\n"));
         assert_eq!(Settings::from_text("[general]\nbattery_style = rings\n").battery_style, 2);
         assert_eq!(Settings::from_text("[general]\nprayer_style = timeline\n").prayer_style, 1);
         assert_eq!(Settings::from_text("[general]\nprayer_style = neon\n").prayer_style, 0, "an unknown style keeps the classic card");
