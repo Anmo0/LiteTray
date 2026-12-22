@@ -1,0 +1,55 @@
+﻿Microsoft Windows Server 2025 Datacenter 10.0.26100
+toasts enabled: 
+--- probe on the desktop
+add: true
+version 4: true
+1 user+large, no icon (Pomodoro, updates today): returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+      callback BALLOONTIMEOUT
+2 user+large, 64 px icon (batteries today): returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+3 user, no icon: returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+4 info: returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+exit 0
+--- probe behind a full-screen window (state 6)
+add: true
+version 4: true
+1 user+large, no icon (Pomodoro, updates today): returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+      callback BALLOONTIMEOUT
+2 user+large, 64 px icon (batteries today): returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+3 user, no icon: returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+      callback BALLOONTIMEOUT
+4 info: returned true, last error WIN32_ERROR(0), state Ok(QUERY_USER_NOTIFICATION_STATE(6))
+      callback BALLOONSHOW
+      callback BALLOONTIMEOUT
+strip 328198 at 8,720 - 61,768
+notification settings:
+NotifyIconGeneratedAumid_17365484547833669844 LastNotificationAddedTime 
+NotifyIconGeneratedAumid_4952168601377306034 LastNotificationAddedTime 
+file log.txt 1387
+file settings.ini 142
+== log.txt
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+sonar None
+on_audio
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
