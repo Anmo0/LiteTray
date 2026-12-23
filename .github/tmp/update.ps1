@@ -135,11 +135,14 @@ Install "$root\rel\litetray.exe" $real $old; Start-Process $real; Start-Sleep 5
 Menu; Key 0x28; Key 0x28; Key 0x0D; Start-Sleep 3; $task=Get-ScheduledTask | Where-Object { $_.TaskName -like '*LiteTray*' }; Say "A. Start with Windows task: $($task.TaskName) -> $($task.Actions.Execute) $($task.Actions.Arguments)"
 $t=[Diagnostics.Stopwatch]::StartNew(); $ok=WaitLog 'Available' 0 90; Say "A. offered by itself: $ok (after about $([int]$t.Elapsed.TotalSeconds + 9) s)"; Start-Sleep 2; Shot 'a1-offered'
 $before=Ini; Copy-Item "$d\settings.ini" "$out\a-settings-before.txt"
-Menu; Shot 'a2-menu' 1200 500 720 580; $n=LogLen; Key 0x55; $t.Restart(); if(!(WaitLog 'start: event loop' $n 40)){ Say 'A. the new one did not start' }; Say "A. from the press to the new one running: $($t.ElapsedMilliseconds) ms"
+Menu; Shot 'a2-menu' 1200 500 720 580; $n=LogLen; $t.Restart(); Key 0x55; if(!(WaitLog 'start: event loop' $n 40)){ Say 'A. the new one did not start' }; Say "A. from the press to the new one running: $($t.ElapsedMilliseconds) ms"
 Start-Sleep 8; State 'A' $real; LogTail 0 | Select-String 'updater' | ForEach-Object { Say "    $_" }
 $task=Get-ScheduledTask | Where-Object { $_.TaskName -like '*LiteTray*' }; Say "A. Start with Windows afterwards: $($task.State) $($task.Actions.Execute)"
-Shot 'a3-after'; [W]::PostMessage((Msg),0x8002,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null; Start-Sleep 2; Shot 'a4-new-menu'; Click 960 300; Start-Sleep 1
-Menu; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'a5-new-settings'
+Shot 'a3-after'
+# Real clicks on the icon, so Windows gives the menu the focus as it does for a person.
+function Flyout { [W]::IsWindowVisible([W]::FindWindow([NullString]::Value,'LiteTray')) }
+Click 1690 1057; Start-Sleep 1; Shot 'a4-new-menu'; Say "A. front after a click on the icon: $([W]::Front())"; Click 960 300; Start-Sleep 1; Say "A. front after a click elsewhere: $([W]::Front())"; Shot 'a4b-elsewhere'
+[W]::SetCursorPos(1690,1057)|Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero); Start-Sleep 1; Shot 'a4c-right-click' 1200 500 720 580; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'a5-new-settings'
 $h=[W]::FindWindow([NullString]::Value,'LiteTray Settings'); Say "A. settings window: $(if($h -ne [IntPtr]::Zero){'open'}else{'NOT FOUND'})"
 # 2.0.0 asked again: says it's the latest, and saves the settings as it read them.
 Stop-All; $n=LogLen; Start-Process $real '--update-now'; WaitLog 'Checked' $n 30|Out-Null; Start-Sleep 1; LogTail $n | Select-String updater | ForEach-Object { Say "    again: $_" }
