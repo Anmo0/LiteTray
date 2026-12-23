@@ -27,4 +27,4 @@ jobs:
         run: |
           git add -f shots
           git -c user.name=ci -c user.email=ci@localhost commit -qm "shots [skip ci]"
-          git push -q origin HEAD:tmp/readme-shots
+          git pull -q --rebase origin tmp/readme-shots; git push -q origin HEAD:tmp/readme-shots
