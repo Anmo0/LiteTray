@@ -1,0 +1,70 @@
+﻿mode: 0
+0. real GitHub:
+    updater UpToDate
+    updater Checked { at: 1798064197 }
+A. Start with Windows task: LiteTray -> C:\Users\runneradmin\AppData\Local\Programs\LiteTray\litetray.exe 
+A. offered by itself: True (after about 59 s)
+A. from the press to the new one running: 307 ms
+[A] exe 2.0.0, same as the 2.0.0 build: True; running: 1 (responding True); files: litetray.exe; crash.txt: False
+    updater Available(Release { version: "2.0.0", exe_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe", sha_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe.sha256", page_url: "https://github.com/Anmo0/LiteTray/releases/tag/v2.0.0" })
+    updater Checked { at: 1798064261 }
+    updater Downloading("2.0.0")
+    updater Restarting("2.0.0")
+A. Start with Windows afterwards: Ready C:\Users\runneradmin\AppData\Local\Programs\LiteTray\litetray.exe
+    icon settings: C:\Users\runneradmin\AppData\Local\Programs\LiteTray\litetray.exe
+A. icon at 1658,1056
+A. front after a click on the icon: Window Class / LiteTray
+A. front after a click elsewhere: Progman / Program Manager
+A. settings window: open
+    again: updater UpToDate
+    again: updater Checked { at: 1798064286 }
+A. settings, 1.5.8 -> 2.0.0:
+    [general] headset_key : 'dongle' -> ''
+    [general] headset_name : 'GAMING DONGLE headset' -> ''
+    [general] last_update_check : '1798064261' -> '1798064286'
+    [general] notice_all : '' -> 'false'
+    [general] notice_style : '' -> 'classic'
+    [general] pomodoro_sound : '' -> 'false'
+    [general] prayer_notice : '' -> 'true'
+    [general] settings_style : '' -> 'live'
+    [general] tray_hidden : 'dongle,nova7' -> 'nova7'
+    (58 lines before, 63 after)
+[A, end] exe 2.0.0, same as the 2.0.0 build: True; running: 1 (responding True); files: litetray.exe; crash.txt: False
+B. settings at 156,156 - 1112,855
+    too early: updater CheckFailed("no usable release on GitHub")
+    too early: updater Checked { at: 1798064299 }
+    damaged: updater Available(Release { version: "2.0.0", exe_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe", sha_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe.sha256", page_url: "https://github.com/Anmo0/LiteTray/releases/tag/v2.0.0" })
+    damaged: updater Checked { at: 1798064301 }
+    damaged: updater Downloading("2.0.0")
+    damaged: updater InstallFailed("the download doesn't match the release's checksum, so it wasn't installed")
+[B, damaged] exe 1.5.8, same as the 2.0.0 build: False; running: 1 (responding True); files: litetray.exe; crash.txt: False
+    good: updater Downloading("2.0.0")
+    good: updater Restarting("2.0.0")
+[B, end] exe 2.0.0, same as the 2.0.0 build: True; running: 1 (responding True); files: litetray.exe; crash.txt: False
+C. from 1.5.8 test build
+[C] exe 2.0.0, same as the 2.0.0 build: True; running: 1 (responding True); files: litetray (2).exe; crash.txt: False
+    updater Available(Release { version: "2.0.0", exe_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe", sha_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe.sha256", page_url: "https://github.com/Anmo0/LiteTray/releases/tag/v2.0.0" })
+    updater Checked { at: 1798064313 }
+    updater Downloading("2.0.0")
+    updater Restarting("2.0.0")
+C. settings, test build -> 2.0.0:
+    [general] apollo : '' -> 'false'
+    [general] beta_updates : '' -> 'false'
+    [general] fix_arabic : '' -> 'Ctrl+Alt+A'
+    [general] fix_english : '' -> 'Ctrl+Alt+E'
+    [general] fix_smart : '' -> 'Ctrl+K'
+    [general] fix_undo : '' -> 'Ctrl+Shift+Z'
+    [general] headset_key : 'dongle' -> ''
+    [general] headset_name : 'GAMING DONGLE headset' -> ''
+    [general] keep_translucenttb : '' -> 'false'
+    [general] last_update_check : '0' -> '1798064344'
+    [general] notice_monitor : '' -> ''
+    [general] pins_released : '' -> 'true'
+    [general] pomodoro_sound : '' -> 'false'
+    [general] prayer_notice : '' -> 'true'
+    [general] settings_style : 'pictures' -> 'live'
+    [general] sonar_mics_excluded : '' -> ''
+    [general] sonar_outputs_excluded : '' -> ''
+    [general] tray_hidden : 'dongle,nova7' -> 'nova7'
+    (50 lines before, 63 after)
+[C, end] exe 2.0.0, same as the 2.0.0 build: True; running: 1 (responding True); files: litetray (2).exe; crash.txt: False

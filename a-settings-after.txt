@@ -1,0 +1,72 @@
+[general]
+cycle_hotkey = Ctrl+Alt+D
+notice_monitor = 
+brightness_link = true
+first_run_done = true
+last_setup = Sonar
+pins_released = true
+tray_hidden = nova7
+layout_fix = true
+keep_translucenttb = false
+keep_wallpaper = true
+sonar = true
+voicemeeter = false
+obs_sync = true
+apollo = false
+prayer = true
+prayer_city = Jazan
+prayer_lang = ar
+iqama = 20,15,15,5,15
+prayer_style = mihrab
+prayer_notice = true
+check_updates = true
+last_update_check = 1798064286
+beta_updates = false
+fix_smart = Ctrl+K
+fix_arabic = Ctrl+Alt+A
+fix_english = Ctrl+Alt+E
+fix_undo = Ctrl+Shift+Z
+mic_mute = true
+mic_hotkey = Ctrl+Alt+N
+headset_switch = true
+headset_key = 
+headset_name = 
+headset_on = Sonar
+headset_off = Monitor
+sonar_keep = true
+sonar_outputs = Arctis Nova 7 | VG27AQ3A
+sonar_outputs_excluded = 
+sonar_mics = Arctis Nova 7
+sonar_mics_excluded = 
+battery_style = segments
+notice_style = classic
+notice_all = false
+settings_style = live
+low_battery = 25
+pomodoro = true
+pomodoro_focus = 40
+pomodoro_break = 8
+pomodoro_sound = false
+counter_size = 18
+
+[setup Sonar]
+default_id = {0.0.0.00000000}.{aaaaaaaa-0000-0000-0000-000000000001}
+default_name = SteelSeries Sonar - Gaming
+comms_id = {0.0.0.00000000}.{aaaaaaaa-0000-0000-0000-000000000002}
+comms_name = SteelSeries Sonar - Chat
+pins = release
+
+[setup Monitor]
+default_id = {0.0.0.00000000}.{aaaaaaaa-0000-0000-0000-000000000003}
+default_name = VG27AQ3A
+comms_id = {0.0.0.00000000}.{aaaaaaaa-0000-0000-0000-000000000003}
+comms_name = VG27AQ3A
+pins = keep
+
+[monitor AUS27EF]
+min = 10
+max = 80
+
+[obs Sonar]
+scene = Record
+audio = Game => SteelSeries Sonar - Gaming ; Discord => SteelSeries Sonar - Chat

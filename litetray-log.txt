@@ -1,0 +1,43 @@
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+sonar None
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }, Status { key: "dongle", name: "GAMING DONGLE headset", kind: Headset, level: Unknown }]
+on_audio
+on_audio
+on_audio
+updater Available(Release { version: "2.0.0", exe_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe", sha_url: "https://github.com/Anmo0/LiteTray/releases/download/v2.0.0/litetray.exe.sha256", page_url: "https://github.com/Anmo0/LiteTray/releases/tag/v2.0.0" })
+updater Checked { at: 1798064313 }
+updater Downloading("2.0.0")
+updater Restarting("2.0.0")
+event loop ended
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+sonar None
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+on_audio
+on_audio
+on_audio
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+open_settings
+on_audio
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+sonar None
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+on_audio
+on_audio
+on_audio
+updater UpToDate
+updater Checked { at: 1798064344 }
