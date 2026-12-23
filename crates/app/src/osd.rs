@@ -32,7 +32,7 @@ static mut TEXT: Vec<u16> = Vec::new();
 /// Font height and side padding in pixels, for the monitor's DPI (set by `show`).
 static mut FONT_PX: i32 = 42;
 static mut PAD_PX: i32 = 48;
-/// The notice is a prayer's: a gold minaret stands where the blue dot is.
+/// It is a prayer's: a gold mosque stands in the dot's place, on the right of an Arabic text.
 static mut PRAYER: bool = false;
 
 const BG: COLORREF = COLORREF(0x00202020);
@@ -40,8 +40,15 @@ const BORDER: COLORREF = COLORREF(0x006A6A6A);
 /// #4C8DFF, the accent dot (COLORREF is BGR).
 const ACCENT: COLORREF = COLORREF(0x00FF8D4C);
 
-fn font(px: i32) -> HFONT {
-    unsafe { CreateFontW(-px, 0, 0, 0, FW_SEMIBOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI Variable Display")) }
+fn font(px: i32, arabic: bool) -> HFONT {
+    // The Arabic face is one weight, heavy enough as it is.
+    let (face, weight) = if arabic { (crate::taskbar::arabic_face(), FW_NORMAL) } else { (w!("Segoe UI Variable Display"), FW_SEMIBOLD) };
+    unsafe { CreateFontW(-px, 0, 0, 0, weight.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, face) }
+}
+
+/// Width of the mark beside the text: the dot, or a prayer's mosque.
+fn mark_px(font_px: i32, prayer: bool) -> i32 {
+    if prayer { font_px * 5 / 4 } else { font_px / 2 }
 }
 
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -58,7 +65,11 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let old_brush = SelectObject(hdc, bg.into());
             let old_pen = SelectObject(hdc, pen.into());
             let _ = RoundRect(hdc, 0, 0, rc.right, rc.bottom, rc.bottom, rc.bottom);
-            // The accent dot, or the minaret.
+            // Windows can paint this window before the first notice; DrawTextW faults on an empty buffer.
+            #[allow(static_mut_refs)]
+            let mut t = TEXT.clone();
+            let arabic = PRAYER && notice::is_rtl(&String::from_utf16_lossy(&t));
+            // The accent dot, or the mosque.
             let dot = mark_px(font_px, PRAYER);
             let acc = CreateSolidBrush(ACCENT);
             let null_pen = GetStockObject(NULL_PEN);
@@ -66,14 +77,12 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             SelectObject(hdc, null_pen);
             let cy = rc.bottom / 2;
             if PRAYER {
-                let h = dot * 18 / 13;
-                if let Ok(mut dib) = Dib::new(dot, h) {
-                    let mix = |a: u32, b: u32, g: u8| (a * (255 - g as u32) + b * g as u32) / 255;
-                    for (p, g) in dib.px().iter_mut().zip(crate::taskbar::minaret(dot, h)) {
-                        *p = [16, 8, 0].iter().map(|s| mix(BG.0 >> s & 255, notice::GOLD >> s & 255, g) << s).sum();
+                let mix = |a: u32, b: u32, g: u8| (a * (255 - g as u32) + b * g as u32) / 255;
+                if let Ok(mut dib) = Dib::new(dot, dot) {
+                    for (p, g) in dib.px().iter_mut().zip(notice::mosque(dot).a) {
+                        *p = [16, 8, 0].map(|s| mix(BG.0 >> s & 255, notice::GOLD >> s & 255, g) << s).iter().sum();
                     }
-                    let _ = GdiFlush();
-                    let _ = BitBlt(hdc, pad, cy - h / 2, dot, h, Some(dib.hdc), 0, 0, SRCCOPY);
+                    let _ = BitBlt(hdc, if arabic { rc.right - pad - dot } else { pad }, cy - dot / 2, dot, dot, Some(dib.hdc), 0, 0, SRCCOPY);
                 }
             } else {
                 let _ = Ellipse(hdc, pad, cy - dot / 2, pad + dot, cy + dot / 2 + 1);
@@ -84,14 +93,14 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let _ = DeleteObject(pen.into());
             let _ = DeleteObject(acc.into());
             // The text, after the dot.
-            let f = font(font_px);
+            let f = font(font_px, arabic);
             let old = SelectObject(hdc, f.into());
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, COLORREF(0x00F2F2F2));
             let mut text_rc = RECT { left: pad + dot + pad / 2, right: rc.right - pad, ..rc };
-            // Windows can paint this window before the first notice; DrawTextW faults on an empty buffer.
-            #[allow(static_mut_refs)]
-            let mut t = TEXT.clone();
+            if arabic {
+                (text_rc.left, text_rc.right) = (pad, rc.right - pad - dot - pad / 2);
+            }
             if !t.is_empty() {
                 if t.contains(&NEWLINE) {
                     // DT_VCENTER is for one line only: centre the two lines by their height.
@@ -100,7 +109,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     text_rc.top = (rc.bottom - lines_h) / 2;
                     DrawTextW(hdc, &mut t, &mut text_rc, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
                 } else {
-                    DrawTextW(hdc, &mut t, &mut text_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                    DrawTextW(hdc, &mut t, &mut text_rc, if arabic { DT_RIGHT | DT_RTLREADING } else { DT_LEFT } | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                 }
             }
             SelectObject(hdc, old);
@@ -120,11 +129,6 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
 }
 
 const NEWLINE: u16 = b'\n' as u16;
-
-/// Width of the mark before the text.
-fn mark_px(font_px: i32, prayer: bool) -> i32 {
-    if prayer { font_px * 7 / 8 } else { font_px / 2 }
-}
 
 /// `text` split at the space that makes its two lines closest in width (None = no space).
 fn two_lines(text: &[u16], width: impl Fn(&[u16]) -> i32) -> Option<(Vec<u16>, i32)> {
@@ -199,13 +203,13 @@ impl Osd {
     /// the text needs (up to most of the monitor). Always the same height: long text gets two
     /// lines in a smaller font instead.
     fn show_classic(&self, n: &Notice, monitor: RECT, dpi: u32, ms: u32) {
-        let (text, prayer) = (n.text.as_str(), n.glyph == notice::glyph::MINARET);
+        let (text, prayer) = (n.text.as_str(), n.glyph == notice::glyph::MOSQUE);
         let scale = |v: i32| v * dpi as i32 / 96;
         let (mut font_px, pad, h) = (scale(42), scale(48), scale(112));
         let mut wide: Vec<u16> = text.encode_utf16().collect();
         let measure = |font_px: i32, t: &[u16]| unsafe {
             let hdc = GetDC(Some(self.hwnd));
-            let f = font(font_px);
+            let f = font(font_px, prayer && n.rtl());
             let old = SelectObject(hdc, f.into());
             let mut size = SIZE::default();
             let _ = GetTextExtentPoint32W(hdc, t, &mut size);
@@ -598,9 +602,8 @@ fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows:
 
 /// Draws a text white on black; how bright each pixel gets is how much the text covers it.
 fn text_mask(face: Face, px: i32, text: &str, max_w: i32, max_lines: i32) -> Mask {
-    if face == Face::Icon && text.starts_with(notice::glyph::MINARET) {
-        let (w, h) = (px * 5 / 6, px * 15 / 13);
-        return Mask { w, h, line_h: h, a: crate::taskbar::minaret(w, h) };
+    if face == Face::Icon && text.starts_with(notice::glyph::MOSQUE) {
+        return notice::mosque(px * 6 / 5);
     }
     let arabic = face != Face::Icon && notice::is_rtl(text);
     let (name, weight) = match face {

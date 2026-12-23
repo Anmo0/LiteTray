@@ -131,7 +131,7 @@ impl App {
             paths::log(&format!("prayer {i} said at {now}"));
             // LiteTray's own notice: Windows would hold its one back in a full-screen app or
             // under Do not disturb, and the prayer would have passed.
-            let n = Notice::new(glyph::MINARET, notice::GOLD, &p::call_text(i, lang)).detail(&p::clock_in(today[i], lang));
+            let n = Notice::new(glyph::MOSQUE, notice::GOLD, &p::call_text(i, lang)).detail(&p::clock_in(today[i], lang));
             self.show_notice(&n, osd::PRAYER_MS);
         }
         let n = p::next(now, &today, fajr_tomorrow, &self.settings.iqama);
