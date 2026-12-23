@@ -1,34 +1,66 @@
-# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
+# TEMPORARY, never merge: does the released LiteTray update itself to a 2.0.0 build?
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      exe_run:
+        description: Reuse litetray-2.0.0 from this run instead of building
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   build:
+    if: inputs.exe_run == ''
+    runs-on: windows-latest
+    env: { LITETRAY_VERSION: v2.0.0 }
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The release workflow's own steps, with its tag.
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p litetray
+      - shell: pwsh
+        run: |
+          $got = (Get-Item target/release/litetray.exe).VersionInfo.ProductVersion
+          if ($got -ne '2.0.0') { throw "reports $got" }
+          $h = (Get-FileHash target/release/litetray.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  litetray.exe" | Out-File -Encoding ascii target/release/litetray.exe.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: litetray-2.0.0
+          path: |
+            target/release/litetray.exe
+            target/release/litetray.exe.sha256
+
+  update:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      - name: Build
-        run: cargo build --release --locked -p litetray
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: litetray-exe
-          path: target/release/litetray.exe
-          if-no-files-found: error
+      - name: The released app, a test build with glass, the 2.0.0 build
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download v1.5.8 -p 'litetray.exe*' -D rel && (cd rel && tr -d '\r' < litetray.exe.sha256 | sha256sum -c)
+          gh run download 51123311447 -n litetray-exe -D glass
+          gh run download ${{ inputs.exe_run || github.run_id }} -n litetray-2.0.0 -D new
+          mkdir srv && gh api repos/${{ github.repository }}/releases/latest | sed 's/1\.5\.8/2.0.0/g' > srv/latest.json
+          printf 'subjectAltName=DNS:api.github.com,DNS:github.com,DNS:release-assets.githubusercontent.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:TRUE' > srv/ext
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout srv/key.pem -out srv/cert.pem -subj "/CN=throwaway CI test" -config <(printf '[req]\ndistinguished_name=d\nx509_extensions=e\n[d]\n[e]\n'; cat srv/ext)
+      - name: Update
+        timeout-minutes: 25
+        shell: powershell
+        run: .github/tmp/update.ps1
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        run: |
+          mkdir ../keep && cp shots/* ../keep/ && cd ../keep
+          git init -q && git checkout -q -b tmp/update-shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tmp/update-shots
