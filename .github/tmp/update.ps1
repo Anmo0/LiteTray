@@ -59,7 +59,7 @@ function Stop-All { Get-Process | Where-Object { $_.ProcessName -like 'litetray*
 function State($what,$exe){ $dir=Split-Path $exe; $p=Get-Process | Where-Object { $_.Path -eq $exe }
   Say "[$what] exe $((Get-Item $exe).VersionInfo.ProductVersion), same as the 2.0.0 build: $((Get-FileHash $exe).Hash -eq (Get-FileHash "$root\new\litetray.exe").Hash); running: $(@($p).Count) (responding $($p.Responding)); files: $((Get-ChildItem $dir).Name -join ', '); crash.txt: $(Test-Path "$d\crash.txt")" }
 function Ini { $h=@{}; $sec=''; foreach($l in Get-Content "$d\settings.ini" -Encoding utf8){ if($l -match '^\[(.*)\]$'){ $sec=$Matches[1] } elseif($l -match '^(.*?) = ?(.*)$'){ $h["[$sec] $($Matches[1])"]=$Matches[2] } }; $h }
-function Diff($a,$b){ foreach($k in ($a.Keys+$b.Keys | Sort-Object -Unique)){ if($a[$k] -cne $b[$k]){ Say "    $k : '$($a[$k])' -> '$($b[$k])'" } }; Say "    ($($a.Count) lines before, $($b.Count) after)" }
+function Delta($a,$b){ foreach($k in ($a.Keys+$b.Keys | Sort-Object -Unique)){ if($a[$k] -cne $b[$k]){ Say "    $k : '$($a[$k])' -> '$($b[$k])'" } }; Say "    ($($a.Count) lines before, $($b.Count) after)" }
 $old=@"
 [general]
 cycle_hotkey = Ctrl+Alt+D
@@ -127,7 +127,7 @@ Install "$root\rel\litetray.exe" $real $old; Start-Process $real '--update-now';
 # ---- From here this runner's github.com is the server above ----
 Import-Certificate "$root\srv\cert.pem" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 $hosts="$env:WINDIR\System32\drivers\etc\hosts"; $keep=[IO.File]::ReadAllText($hosts)
-Mode good; $py=Start-Process python -ArgumentList '-I',"$root\.github\tmp\server.py","$root\srv","$root\new" -PassThru -RedirectStandardError "$out\server-err.txt"; Start-Sleep 2
+Mode good; $py=Start-Process python -ArgumentList '-I',"$root\.github\tmp\server.py","$root\srv","$root\new" -PassThru -WindowStyle Hidden -RedirectStandardError "$out\server-err.txt"; Start-Sleep 2
 [IO.File]::WriteAllText($hosts,$keep+"`r`n127.0.0.1 api.github.com`r`n127.0.0.1 github.com`r`n127.0.0.1 release-assets.githubusercontent.com`r`n"); ipconfig /flushdns|Out-Null
 try {
 # ---- A. 1.5.8 finds it by itself a minute after starting; the tray menu installs it ----
@@ -138,12 +138,12 @@ $before=Ini; Copy-Item "$d\settings.ini" "$out\a-settings-before.txt"
 Menu; Shot 'a2-menu' 1200 500 720 580; $n=LogLen; Key 0x55; $t.Restart(); if(!(WaitLog 'start: event loop' $n 40)){ Say 'A. the new one did not start' }; Say "A. from the press to the new one running: $($t.ElapsedMilliseconds) ms"
 Start-Sleep 8; State 'A' $real; LogTail 0 | Select-String 'updater' | ForEach-Object { Say "    $_" }
 $task=Get-ScheduledTask | Where-Object { $_.TaskName -like '*LiteTray*' }; Say "A. Start with Windows afterwards: $($task.State) $($task.Actions.Execute)"
-Shot 'a3-after'; [W]::PostMessage((Msg),0x8002,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null; Start-Sleep 2; Shot 'a4-new-menu'; Key 27
+Shot 'a3-after'; [W]::PostMessage((Msg),0x8002,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null; Start-Sleep 2; Shot 'a4-new-menu'; Click 960 300; Start-Sleep 1
 Menu; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'a5-new-settings'
 $h=[W]::FindWindow([NullString]::Value,'LiteTray Settings'); Say "A. settings window: $(if($h -ne [IntPtr]::Zero){'open'}else{'NOT FOUND'})"
 # 2.0.0 asked again: says it's the latest, and saves the settings as it read them.
 Stop-All; $n=LogLen; Start-Process $real '--update-now'; WaitLog 'Checked' $n 30|Out-Null; Start-Sleep 1; LogTail $n | Select-String updater | ForEach-Object { Say "    again: $_" }
-Say 'A. settings, 1.5.8 -> 2.0.0:'; Diff $before (Ini); Copy-Item "$d\settings.ini" "$out\a-settings-after.txt"; State 'A, end' $real
+Say 'A. settings, 1.5.8 -> 2.0.0:'; Delta $before (Ini); Copy-Item "$d\settings.ini" "$out\a-settings-after.txt"; State 'A, end' $real
 
 # ---- B. From Settings, as on the user's PC: too early, a damaged download, then for real ----
 Mode building; Install "$root\rel\litetray.exe" $real ($old -replace 'last_update_check = 0','last_update_check = 4000000000' -replace 'mic_mute = true','mic_mute = false'); Start-Process $real; Start-Sleep 5; Menu; Key 0x28; Key 0x0D; Start-Sleep 3
@@ -157,10 +157,10 @@ if($xy['check']){
 }
 
 # ---- C. A test build with glass and the look that was removed, under another name in Downloads ----
-$c="$env:USERPROFILE\Downloads\litetray-exe (1)\litetray (2).exe"
+Mode good; $c="$env:USERPROFILE\Downloads\litetray-exe (1)\litetray (2).exe"
 Install "$root\glass\litetray.exe" $c ($old -replace 'counter_size = 18',"counter_size = 18`nnotice_style = ring`nnotice_all = true`nsettings_style = pictures"); $before=Ini
 Say "C. from $((Get-Item $c).VersionInfo.ProductVersion) test build"; $n=0; Start-Process $c '--update-now'; Start-Sleep 25; State 'C' $c; LogTail 0 | Select-String updater | ForEach-Object { Say "    $_" }
 Menu; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'c1-settings'
-Stop-All; $n=LogLen; Start-Process $c '--update-now'; WaitLog 'Checked' $n 30|Out-Null; Start-Sleep 1; Say 'C. settings, test build -> 2.0.0:'; Diff $before (Ini); State 'C, end' $c
+Stop-All; $n=LogLen; Start-Process $c '--update-now'; WaitLog 'Checked' $n 30|Out-Null; Start-Sleep 1; Say 'C. settings, test build -> 2.0.0:'; Delta $before (Ini); State 'C, end' $c
 } finally { [IO.File]::WriteAllText($hosts,$keep); ipconfig /flushdns|Out-Null; Stop-All; Stop-Process $py -Force -EA SilentlyContinue; Get-Content "$root\srv\requests.txt" | Out-File "$out\requests.txt" -Encoding utf8; Copy-Item "$d\log.txt" "$out\litetray-log.txt" -EA SilentlyContinue }
 exit 0
