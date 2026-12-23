@@ -1,7 +1,6 @@
 # LiteTray handoff (from the planning session, 2026-11-30)
 
-Planning happened in another session (cwd `D:\الذكالي\projects\محادثات عامة`). Full transcript:
-`C:\Users\TechTroniX\.claude\projects\D----------projects-------------\3358f43c-d18b-4cf8-8658-6c5d16f528d9.jsonl`
+Planning happened in another session.
 
 Read first: `GLOSSARY.md`, `docs/adr/0001..0003`, `docs/research/features-and-risks.md`.
 

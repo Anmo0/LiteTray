@@ -70,7 +70,7 @@ mod tests {
     const CFG: &str = r#"{
         "?installdirectory": "E:/x",
         "Other": {"general": {"wallpaperconfig": {"selectedwallpapers": {"Monitor0": {"file": "D:/o/scene.pkg"}}}}},
-        "TechTroniX": {"general": {"wallpaperconfig": {"layout": null, "selectedwallpapers": {
+        "SampleUser": {"general": {"wallpaperconfig": {"layout": null, "selectedwallpapers": {
             "Monitor1": {"file": "E:/w/2/scene.pkg"},
             "Monitor0": {"file": "E:/w/1/scene.pkg"}
         }}}},
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn selection_is_the_users_own_sorted_by_monitor() {
-        assert_eq!(we_selection(CFG, "techtronix").as_deref(), Some("Monitor0=E:/w/1/scene.pkg|Monitor1=E:/w/2/scene.pkg"));
+        assert_eq!(we_selection(CFG, "sampleuser").as_deref(), Some("Monitor0=E:/w/1/scene.pkg|Monitor1=E:/w/2/scene.pkg"));
     }
 
     #[test]
