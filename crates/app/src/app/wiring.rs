@@ -311,6 +311,10 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.prayer_item = None;
         a.tick_prayer();
     }));
+    w.on_prayer_notice_toggled(|on| with_app(move |a| {
+        a.settings.prayer_notice = on;
+        save_settings(&a.settings);
+    }));
     w.on_prayer_style_changed(|i| with_app(move |a| {
         a.settings.prayer_style = (i.max(0) as u32).min(litetray_core::settings::PRAYER_STYLES.len() as u32 - 1);
         save_settings(&a.settings);

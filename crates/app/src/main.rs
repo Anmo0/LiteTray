@@ -159,6 +159,7 @@ struct App {
     prayer_day: Option<litetray_core::prayer::Day>,
     /// The next prayer tick: at the turn of each minute, or each second while the card is open.
     prayer_timer: slint::Timer,
+    prayer_caller: litetray_core::prayer::Caller,
     /// The default microphones are muted (shown on the tray icon).
     mic_muted: bool,
     /// The headset the sound switch watches (on/off between battery rounds).
@@ -370,6 +371,7 @@ fn main() {
         prayer_item: None,
         prayer_day: None,
         prayer_timer: slint::Timer::default(),
+        prayer_caller: Default::default(),
         icons: IconCache::default(),
         updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
         update: None,
