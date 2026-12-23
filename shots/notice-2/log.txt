@@ -2,14 +2,14 @@
 screen 1920 x 1080
 fonts: Segoe Fluent Icons, Segoe MDL2 Assets, Segoe Print, Segoe Script, Segoe UI, Segoe UI Black, Segoe UI Emoji, Segoe UI Historic, Segoe UI Light, Segoe UI Semibold, Segoe UI Semilight, Segoe UI Symbol, Segoe UI Variable Display, Segoe UI Variable Display Light, Segoe UI Variable Display Semib, Segoe UI Variable Display Semil, Segoe UI Variable Small, Segoe UI Variable Small Light, Segoe UI Variable Small Semibol, Segoe UI Variable Small Semilig, Segoe UI Variable Text, Segoe UI Variable Text Light, Segoe UI Variable Text Semibold, Segoe UI Variable Text Semiligh
 dpi: 0
-settings-prayer: window 190,190,1622,1236 picture 170,170,1642,1080
-en look 0: after 2313 ms, on screen 2989 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-en look 1: after 2412 ms, on screen 2986 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-en look 2: after 2398 ms, on screen 2987 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-en look 3: after 2385 ms, on screen 3001 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-en look 4: after 2382 ms, on screen 3004 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-ar look 0: after 2315 ms, on screen 2991 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-ar look 1: after 2398 ms, on screen 3020 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-ar look 2: after 2348 ms, on screen 3001 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-ar look 3: after 2408 ms, on screen 2999 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
-ar look 4: after 2380 ms, on screen 2997 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+settings-prayer: window 152,152,1584,1198 picture 132,132,1604,1080
+en look 0: after 2332 ms, on screen 2981 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+en look 1: after 2405 ms, on screen 2993 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+en look 2: after 2413 ms, on screen 2997 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+en look 3: after 2366 ms, on screen 2999 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+en look 4: after 2381 ms, on screen 2997 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+ar look 0: after 2343 ms, on screen 2996 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+ar look 1: after 2408 ms, on screen 3001 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+ar look 2: after 2362 ms, on screen 2998 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+ar look 3: after 2419 ms, on screen 2996 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
+ar look 4: after 2376 ms, on screen 3013 ms, focus 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / ' -> 'WindowsForms10.Window.8.app.0.22f0777_r10_ad1 / '
