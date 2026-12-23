@@ -2,6 +2,8 @@ import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckB
 import { AppRow, MonitorRow } from "settings_state.slint";
 import { SettingsWindow, Prefs, Panes } from "settings_window.slint";
 export { SettingsWindow, Prefs, Panes }
+import { PomodoroPanel, PomodoroWords } from "pomodoro_panel.slint";
+export { PomodoroPanel, PomodoroWords }
 
 export struct SetupChip { name: string, active: bool, index: int }
 /// One line of chips; Rust wraps chips into lines that fit the flyout width.
