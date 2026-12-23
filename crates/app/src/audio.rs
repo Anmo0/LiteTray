@@ -46,6 +46,8 @@ pub struct AppSession {
     pub name: String,
     pub volume: f32,
     pub muted: bool,
+    /// Sound comes from it right now.
+    pub playing: bool,
 }
 
 unsafe fn take_pwstr(p: PWSTR) -> String {
@@ -86,6 +88,67 @@ pub fn process_name(pid: u32) -> Option<String> {
         let _ = CloseHandle(snap);
         found
     }
+}
+
+/// When a process started, or None if it can't be opened.
+fn started(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::GetProcessTimes;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut t, mut a, mut b, mut c) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let r = GetProcessTimes(h, &mut t, &mut a, &mut b, &mut c);
+        let _ = CloseHandle(h);
+        r.ok()?;
+        Some((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64)
+    }
+}
+
+/// The process an audio session's process works for: an app that shows web pages through Edge's
+/// WebView2 plays from a "msedgewebview2" of its own, a few processes below it. Any other process
+/// stands for itself. Looked up once per process.
+pub fn app_process(pid: u32) -> u32 {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let view = |pid: u32| exe_path(pid).is_some_and(|p| p.to_ascii_lowercase().ends_with(r"\msedgewebview2.exe"));
+    if !view(pid) {
+        return pid;
+    }
+    static SEEN: OnceLock<Mutex<HashMap<(u32, u64), u32>>> = OnceLock::new();
+    let key = (pid, started(pid).unwrap_or(0));
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some(&host) = seen.lock().unwrap().get(&key) {
+        return host;
+    }
+    let mut parents = HashMap::new();
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut pe = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut ok = Process32FirstW(snap, &mut pe).is_ok();
+            while ok {
+                parents.insert(pe.th32ProcessID, pe.th32ParentProcessID);
+                ok = Process32NextW(snap, &mut pe).is_ok();
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+    let mut at = pid;
+    let mut host = pid;
+    for _ in 0..5 {
+        let Some(&up) = parents.get(&at).filter(|p| **p != 0) else { break };
+        // A parent that is gone leaves its number to someone else, who started later.
+        if !matches!((started(up), started(at)), (Some(a), Some(b)) if a <= b) {
+            break;
+        }
+        at = up;
+        if !view(at) {
+            host = at;
+            break;
+        }
+    }
+    seen.lock().unwrap().insert(key, host);
+    host
 }
 
 /// Which part of Discord a process is. Some(true): the call process of Discord 1.x (it loads
@@ -232,8 +295,10 @@ impl Audio {
                         "System sounds".to_string()
                     } else {
                         // A session can outlive its process; skip it once the process is gone.
-                        let Some(n) = exe_path(pid)
-                            .or_else(|| process_name(pid))
+                        // A web view's sound is that of the app it is part of.
+                        let of = app_process(pid);
+                        let Some(n) = exe_path(of)
+                            .or_else(|| process_name(of))
                             .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().into_owned()))
                         else {
                             continue;
@@ -265,7 +330,7 @@ impl Audio {
     /// channel, not on the default output.
     pub fn sessions(&self) -> Result<Vec<AppSession>> {
         let raw: Vec<RawSession> = self.all_sessions()?.into_iter().map(|(_, r)| r).collect();
-        Ok(mixer::rows(&raw).into_iter().map(|r| AppSession { pid: r.pid, name: r.name, volume: r.volume, muted: r.muted }).collect())
+        Ok(mixer::rows(&raw).into_iter().map(|r| AppSession { pid: r.pid, name: r.name, volume: r.volume, muted: r.muted, playing: r.playing }).collect())
     }
 
     /// Sets the volume of every session of the app that `pid` belongs to, on every output.
@@ -282,5 +347,15 @@ impl Audio {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_ordinary_process_stands_for_itself() {
+        let me = std::process::id();
+        assert_eq!(super::app_process(me), me);
+        assert!(super::started(me).is_some());
     }
 }

@@ -1,88 +1,16 @@
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
-import { AppRow, MonitorRow } from "settings_state.slint";
 import { SettingsWindow, Prefs, Panes } from "settings_window.slint";
 export { SettingsWindow, Prefs, Panes }
+import { Flyout } from "menu.slint";
+export { Flyout }
 import { PomodoroPanel, PomodoroWords } from "pomodoro_panel.slint";
 export { PomodoroPanel, PomodoroWords }
 
-export struct SetupChip { name: string, active: bool, index: int }
-/// One line of chips; Rust wraps chips into lines that fit the flyout width.
-export struct ChipRow { chips: [SetupChip] }
 // `level`: 0..100, or -1 when the device is connected but gives no reading. `low`: below the
 // low-battery level and not charging. Used by the battery card's other looks.
 export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color, level: int, charging: bool, low: bool }
 
-component Section inherits Text {
-    font-size: 12px;
-    font-weight: 600;
-    color: Palette.foreground.with-alpha(0.65);
-}
-
-component Chip inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked;
-    height: 30px;
-    border-radius: 15px;
-    background: active ? Palette.accent-background : (ta.has-hover ? Palette.control-background.darker(0.1) : Palette.control-background);
-    border-width: 1px;
-    border-color: active ? Palette.accent-background : Palette.border;
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        Text {
-            text: root.text;
-            vertical-alignment: center;
-            color: root.active ? Palette.accent-foreground : Palette.control-foreground;
-            font-size: 13px;
-        }
-    }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component SliderRow inherits HorizontalLayout {
-    in property <string> label;
-    // The app's own icon beside its name (volume rows); none for master and monitors.
-    in property <image> icon;
-    in property <float> value;
-    in property <string> suffix;
-    callback moved(float);
-    spacing: 8px;
-    if root.icon.width > 0: Image {
-        source: root.icon;
-        width: 18px;
-        height: 18px;
-        y: (parent.height - self.height) / 2;
-        image-rendering: smooth;
-    }
-    Text {
-        text: root.label;
-        // Rows without an icon get its space too, so every slider starts at the same x.
-        width: root.icon.width > 0 ? 100px : 126px;
-        vertical-alignment: center;
-        overflow: elide;
-        font-size: 13px;
-    }
-    s := Slider {
-        minimum: 0;
-        maximum: 100;
-        value: root.value;
-        changed(v) => { root.moved(v); }
-    }
-    // Dragging assigns the slider's own value, which drops the binding above; this keeps it
-    // following updates from outside (the linked monitor, a hotkey, a fresh read).
-    changed value => { s.value = root.value; }
-    Text {
-        text: root.suffix;
-        width: 34px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        font-size: 12px;
-        color: Palette.foreground.with-alpha(0.7);
-    }
-}
-
-// One device in the battery card and the flyout (after the Windows 11 Battery Status card):
+// One device in the battery card (after the Windows 11 Battery Status card):
 // device glyph, name, big percentage with a battery glyph, status underneath.
 // Radius 6px: the window rounds at 8px and tiles sit 12px in, past half of 8, so they keep
 // a small radius of their own rather than going square (concentric rule, large-gap case).
@@ -606,123 +534,5 @@ export component PrayerCard inherits Window {
             }
         }
     }
-    }
-}
-
-export component Flyout inherits Window {
-    title: "LiteTray";
-    no-frame: true;
-    always-on-top: true;
-    width: 380px;
-    background: Palette.background;
-
-    in property <[ChipRow]> setup-rows;
-    /// Sonar's real outputs (headset, monitor speaker, dongle); empty when Sonar isn't running.
-    in property <[ChipRow]> sonar-rows;
-    in property <string> output-name;
-    in property <float> master;
-    in property <[AppRow]> apps;
-    in property <[MonitorRow]> monitors;
-    in-out property <bool> link;
-    in-out property <bool> keep-awake;
-    /// The Apollo integration is on: show its switch.
-    in property <bool> apollo-shown;
-    in-out property <bool> apollo;
-    in property <[BatteryRow]> batteries;
-    in property <string> status;
-
-    callback setup-clicked(int);
-    callback sonar-output-clicked(int);
-    callback master-moved(float);
-    callback app-moved(int, float);
-    callback monitor-moved(int, int);
-    callback link-toggled(bool);
-    callback keep-awake-toggled(bool);
-    callback apollo-toggled(bool);
-
-    // Outer shape: Windows 11 rounds this window at 8px and draws its 1px border
-    // (DWMWCP_ROUND, set in main.rs), so no square Slint border here.
-    // Concentric rule: chips sit 1px border + 16px padding = 17px in. That is at least
-    // 2 x 8px, so they keep their own pill radius (15px) instead of 8 - 17.
-    Rectangle {
-        VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
-            Section { text: "SOUND SETUP"; }
-            VerticalLayout {
-                spacing: 6px;
-                for r in root.setup-rows: HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    for s in r.chips: Chip {
-                        text: s.name;
-                        active: s.active;
-                        clicked => { root.setup-clicked(s.index); }
-                    }
-                }
-            }
-            if root.sonar-rows.length > 0: Section { text: "SONAR OUTPUT"; }
-            if root.sonar-rows.length > 0: VerticalLayout {
-                spacing: 6px;
-                for r in root.sonar-rows: HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    for o in r.chips: Chip {
-                        text: o.name;
-                        active: o.active;
-                        clicked => { root.sonar-output-clicked(o.index); }
-                    }
-                }
-            }
-            if root.status != "": Text {
-                text: root.status;
-                wrap: word-wrap;
-                font-size: 12px;
-                color: #e8a33d;
-            }
-            Section { text: "VOLUME"; }
-            SliderRow {
-                label: root.output-name;
-                value: root.master * 100;
-                suffix: round(root.master * 100);
-                moved(v) => { root.master-moved(v / 100); }
-            }
-            for a in root.apps: SliderRow {
-                label: a.name;
-                icon: a.icon;
-                value: a.volume * 100;
-                suffix: round(a.volume * 100);
-                moved(v) => { root.app-moved(a.pid, v / 100); }
-            }
-            Rectangle { height: 1px; background: Palette.border; }
-            Section { text: "BRIGHTNESS"; }
-            for m[i] in root.monitors: SliderRow {
-                label: m.name;
-                value: m.level;
-                suffix: m.level < 0 ? "\u{2014}" : m.level + "%";
-                moved(v) => { root.monitor-moved(i, round(v)); }
-            }
-            HorizontalLayout {
-                spacing: 16px;
-                Switch {
-                    text: "Link";
-                    checked <=> root.link;
-                    toggled => { root.link-toggled(self.checked); }
-                }
-                Switch {
-                    text: "Keep Awake";
-                    checked <=> root.keep-awake;
-                    toggled => { root.keep-awake-toggled(self.checked); }
-                }
-                if root.apollo-shown: Switch {
-                    text: "Apollo";
-                    checked <=> root.apollo;
-                    toggled => { root.apollo-toggled(self.checked); }
-                }
-            }
-            if root.batteries.length > 0: Rectangle { height: 1px; background: Palette.border; }
-            if root.batteries.length > 0: Section { text: "BATTERIES"; }
-            for b in root.batteries: BatteryTile { info: b; }
-        }
     }
 }

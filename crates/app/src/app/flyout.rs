@@ -1,4 +1,4 @@
-//! The flyout panel: its sliders and where it opens.
+//! The menu that opens from the tray icon: what it shows, and opening and closing it.
 
 use crate::*;
 
@@ -9,7 +9,26 @@ impl App {
     }
 
     pub(crate) fn app_rows(&self) -> Vec<AppRow> {
-        self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: s.name.as_str().into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name) }).collect()
+        self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: self.icons.label(s.pid, &s.name).into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name), playing: s.playing }).collect()
+    }
+
+    /// The same in the menu's order.
+    fn menu_rows(&self) -> Vec<AppRow> {
+        let mut rows: Vec<_> = self.snap.sessions.iter().map(|s| self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX)).zip(self.app_rows()).collect();
+        rows.sort_by_key(|r| r.0);
+        rows.into_iter().map(|r| r.1).collect()
+    }
+
+    /// New sessions came in. Until the menu is on the screen its apps may still be sorted anew;
+    /// after that each stays where it is.
+    pub(crate) fn order_apps(&mut self) {
+        use litetray_core::mixer;
+        let rows: Vec<_> = self.snap.sessions.iter().map(|s| mixer::AppRow { pid: s.pid, name: s.name.clone(), volume: s.volume, muted: s.muted, playing: s.playing }).collect();
+        let settled = self.menu.as_ref().is_some_and(|m| m.on_screen());
+        self.menu_apps = mixer::order(&rows, if settled { &self.menu_apps } else { &[] });
+        if let Some(m) = &mut self.menu {
+            m.sorted = true;
+        }
     }
 
     pub(crate) fn monitor_rows(&self) -> Vec<MonitorRow> {
@@ -21,25 +40,22 @@ impl App {
     pub(crate) fn update_sliders(&self) {
         let f = &self.flyout;
         f.set_master(self.master());
-        sync(f.get_apps(), self.app_rows(), |m| f.set_apps(m));
+        sync(f.get_apps(), self.menu_rows(), |m| f.set_apps(m));
+        f.set_lead(self.monitors.iter().position(|m| m.level >= 0).unwrap_or(0) as i32);
         sync(f.get_monitors(), self.monitor_rows(), |m| f.set_monitors(m));
         self.update_levels();
     }
 
     pub(crate) fn update_flyout(&self) {
         let f = &self.flyout;
-        let chips: Vec<SetupChip> = self.settings.setups.iter().enumerate().map(|(i, s)| SetupChip { name: s.name.as_str().into(), active: Some(i) == self.current, index: i as i32 }).collect();
-        f.set_setup_rows(chip_rows(chips));
-        let outs: Vec<SetupChip> = match &self.sonar {
-            Some(s) => s
-                .outputs
-                .iter()
-                .enumerate()
-                .map(|(i, d)| SetupChip { name: litetray_core::sonar::short_name(&d.name).into(), active: s.current.as_deref() == Some(d.id.as_str()), index: i as i32 })
-                .collect(),
-            None => Vec::new(),
-        };
-        f.set_sonar_rows(chip_rows(outs));
+        let setups = self.settings.setups.iter().enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
+        sync(f.get_setups(), setups, |m| f.set_setups(m));
+        let outputs = self
+            .sonar
+            .iter()
+            .flat_map(|s| s.outputs.iter().map(|d| Choice { name: litetray_core::sonar::short_name(&d.name).into(), active: s.current.as_deref() == Some(d.id.as_str()) }))
+            .collect();
+        sync(f.get_outputs(), outputs, |m| f.set_outputs(m));
         let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
         let short = if self.master_is_sonar() { "Sonar master".to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
@@ -49,19 +65,18 @@ impl App {
         f.set_apollo_shown(self.settings.apollo);
         f.set_apollo(self.apollo_on);
         f.set_status(self.status.as_str().into());
-        let bats = self.battery_rows();
-        sync(f.get_batteries(), bats.clone(), |m| f.set_batteries(m));
+        sync(f.get_batteries(), self.present_batteries().into_iter().map(|b| self.board_battery(b)).collect(), |m| f.set_batteries(m));
         self.card.set_style(self.settings.battery_style as i32);
-        sync(self.card.get_batteries(), bats, |m| self.card.set_batteries(m));
+        sync(self.card.get_batteries(), self.battery_rows(), |m| self.card.set_batteries(m));
         self.update_live();
     }
 
     pub(crate) fn toggle_flyout(&mut self) {
         if self.flyout.window().is_visible() {
-            let _ = self.flyout.hide();
+            self.hide_menu();
             return;
         }
-        // A click on the tray icon first deactivates (hides) the flyout; don't reopen it.
+        // A click on the tray icon first deactivates (hides) the menu; don't reopen it.
         if self.flyout_hidden_at.elapsed() < Duration::from_millis(300) {
             return;
         }
@@ -75,60 +90,24 @@ impl App {
         }
         self.reread_monitors();
         self.update_flyout();
-        self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
-        let _ = self.flyout.show();
-        self.hook_flyout();
-        post(|a| a.place_flyout());
+        self.show_menu();
     }
 
-    pub(crate) fn hook_flyout(&mut self) {
-        if self.flyout_hwnd.is_some() {
-            return;
-        }
-        let wh = self.flyout.window().window_handle();
-        let Ok(h) = wh.window_handle() else { return };
-        if let RawWindowHandle::Win32(w) = h.as_raw() {
-            let hwnd = HWND(w.hwnd.get() as _);
+    /// A pane's name was pressed: its page in Settings, in front.
+    pub(crate) fn settings_from_menu(&mut self, page: i32) {
+        self.hide_menu();
+        self.open_settings();
+        let Some(w) = &self.settings_win else { return };
+        w.global::<Prefs>().set_page(page);
+        if let Ok(RawWindowHandle::Win32(h)) = w.window().window_handle().window_handle().map(|h| h.as_raw()) {
+            let hwnd = HWND(h.hwnd.get() as _);
             unsafe {
-                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
-                let _ = SetWindowSubclass(hwnd, Some(popup_subclass), 1, POPUP_FLYOUT);
-                // Windows 11 rounded corners (8px) with the system border: the outer radius
-                // the flyout's inner elements are measured from.
-                let round: i32 = 2; // DWMWCP_ROUND
-                let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-                    hwnd,
-                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
-                    &round as *const i32 as _,
-                    4,
-                );
-            }
-            self.flyout_hwnd = Some(hwnd);
-        }
-    }
-
-    /// Bottom-right above the tray icon, inside the work area of its monitor.
-    pub(crate) fn place_flyout(&mut self) {
-        let size = self.flyout.window().size();
-        let anchor = self.tray.rect().unwrap_or_else(|| {
-            let mut p = POINT::default();
-            unsafe {
-                let _ = GetCursorPos(&mut p);
-            }
-            RECT { left: p.x, top: p.y, right: p.x, bottom: p.y }
-        });
-        let work = popup_work(&anchor);
-        let gap = 12;
-        let w = size.width as i32;
-        let h = size.height as i32;
-        let x = (anchor.right - w).clamp(work.left + gap, (work.right - w - gap).max(work.left));
-        let y = (work.bottom - h - gap).max(work.top);
-        self.flyout.window().set_position(slint::PhysicalPosition::new(x, y));
-        if let Some(hwnd) = self.flyout_hwnd {
-            unsafe {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
                 let _ = SetForegroundWindow(hwnd);
             }
         }
+        self.ask_glass(false, false);
     }
-
 }
