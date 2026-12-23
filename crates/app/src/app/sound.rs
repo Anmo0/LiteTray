@@ -27,6 +27,7 @@ impl App {
     }
 
     pub(crate) fn on_audio(&mut self, ev: Event) {
+        if demo::on() { return; }
         paths::log("on_audio");
         match ev {
             Event::Snapshot(s) => {
@@ -230,6 +231,7 @@ impl App {
     }
 
     pub(crate) fn on_sonar(&mut self, s: Option<sonar::State>) {
+        if demo::on() { return; }
         paths::log(&format!("sonar {s:?}"));
         if let Some(st) = s.as_ref() {
             for n in &st.notices {

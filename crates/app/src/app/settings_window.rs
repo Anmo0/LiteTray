@@ -132,7 +132,7 @@ impl App {
         p.set_usage_status(self.usage_status.as_str().into());
         p.set_notice_style(self.settings.notice_style as i32);
         p.set_notice_all(self.settings.notice_all);
-        p.set_version(format!("Version {}", env!("LT_VERSION")).into());
+        p.set_version(format!("Version {}", demo::version()).into());
         self.update_live();
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
@@ -225,7 +225,7 @@ impl App {
         if s.prayer {
             if let Some(day) = &self.prayer_day {
                 let city = p::city_from_setting(&s.prayer_city, sys::utc_offset_hours());
-                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let unix = demo::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let (_, _, _, now) = p::local(unix, city.tz);
                 let n = p::next(now, &day.today, day.fajr_tomorrow, &s.iqama);
                 let next = format!("{} {}", p::Lang::En.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, p::Lang::En));
@@ -295,7 +295,7 @@ impl App {
         let live = vec![
             match &self.update {
                 Some(u) => info(&format!("Version {} is ready", u.version), 1, -1.0),
-                None => plain(&format!("Version {}", env!("LT_VERSION"))),
+                None => plain(&format!("Version {}", demo::version())),
             },
             info(&output, 0, self.master()),
             first.map_or(plain(""), |m| info(&format!("{}%", m.level), 0, m.level as f32 / 100.0)),
@@ -350,7 +350,7 @@ impl App {
             ("Apollo", "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once).", apollo::installed(), s.apollo),
         ]
         .into_iter()
-        .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })
+        .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found: found || (demo::on() && ["SteelSeries Sonar", "Voicemeeter", "OBS Studio", "TranslucentTB"].contains(&name)), enabled })
         .collect()
     }
 
