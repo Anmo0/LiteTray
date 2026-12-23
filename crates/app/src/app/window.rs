@@ -132,6 +132,11 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             }
             DefWindowProcW(hwnd, msg, wp, lp)
         }
+        // The clock or the time zone was set: the minute's wake may be up to a minute off now.
+        WM_TIMECHANGE => {
+            with_app(|a| a.tick_prayer());
+            LRESULT(0)
+        }
         WM_POWERBROADCAST => {
             if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                 // Monitors ignore DDC/CI for a few seconds after wake (R14).

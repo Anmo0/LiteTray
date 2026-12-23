@@ -397,6 +397,13 @@ pub fn countdown_in(secs: u32, lang: Lang) -> String {
 }
 
 
+/// The longer of two countdowns with every digit a 0: the card sizes both by it, so they match
+/// and keep their size from one second to the next, whatever the digits.
+pub fn widest(a: &str, b: &str) -> String {
+    let longer = if b.chars().count() > a.chars().count() { b } else { a };
+    longer.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect()
+}
+
 /// Taskbar form: "1h 05m" / "1س 05د".
 pub fn short_in(secs: u32, lang: Lang) -> String {
     match lang {
@@ -535,6 +542,34 @@ pub fn next(now: u32, today: &[u32; 6], tomorrow_fajr: u32, iqama: &[u32; 5]) ->
     }
     let adhan = 86_400 + tomorrow_fajr * 60;
     Next { prayer: 0, adhan, iqama: adhan + iqama[0] * 60 }
+}
+
+/// Says each prayer once, when its adhan comes.
+#[derive(Default)]
+pub struct Caller {
+    said: Option<((i32, u32, u32), usize)>,
+}
+
+impl Caller {
+    /// How long after the adhan "now" is still true, in seconds. The readout wakes once a minute,
+    /// so this is a little over one: a wake that a clock change moved still finds the adhan, and
+    /// a PC that slept through it says nothing late.
+    const STILL_NOW: u32 = 90;
+
+    /// The prayer to say at `now` (seconds of the day `date`), when there is one.
+    pub fn due(&mut self, date: (i32, u32, u32), now: u32, today: &[u32; 6]) -> Option<usize> {
+        let p = [0usize, 2, 3, 4, 5].into_iter().find(|&p| (today[p] * 60..today[p] * 60 + Self::STILL_NOW).contains(&now))?;
+        (self.said.replace((date, p)) != Some((date, p))).then_some(p)
+    }
+}
+
+/// "حان الآن وقت صلاة العصر" / "It's time for Asr".
+pub fn call_text(prayer: usize, lang: Lang) -> String {
+    let name = lang.name(prayer);
+    match lang {
+        Lang::Ar => format!("حان الآن وقت صلاة {name}"),
+        Lang::En => format!("It\u{2019}s time for {name}"),
+    }
 }
 
 /// How far along the wait is, 0.0 to 1.0, for the progress ring of the timeline card: from the
@@ -797,6 +832,39 @@ mod tests {
         assert!(p > 0.0 && p < 1.0);
         // Before Fajr: from last night's Isha, so it is well along by 4 AM.
         assert!(at(240) > 0.7 && at(240) < 1.0);
+    }
+
+    #[test]
+    fn each_prayer_is_said_once_when_its_adhan_comes() {
+        let today = [333, 415, 740, 924, 1065, 1155];
+        let date = (2026, 12, 24);
+        // A day of wakes at every turn of a minute, each a little late.
+        let mut c = Caller::default();
+        let said: Vec<_> = (0..1440).filter_map(|m| c.due(date, m * 60 + m % 3, &today).map(|p| (p, m))).collect();
+        assert_eq!(said, [(0, 333), (2, 740), (3, 924), (4, 1065), (5, 1155)], "not the sunrise");
+        // With the card open it wakes every second.
+        let mut c = Caller::default();
+        assert_eq!((924 * 60 - 5..924 * 60 + 200).filter(|&s| c.due(date, s, &today).is_some()).collect::<Vec<_>>(), [924 * 60]);
+        // Wakes thrown off by a clock change are a minute apart, wherever they fall.
+        for off in 0..61 {
+            let mut c = Caller::default();
+            assert_eq!((0..5).filter(|i| c.due(date, 924 * 60 - 60 + off + i * 61, &today).is_some()).count(), 1, "{off}");
+        }
+        // The clock set back over an adhan already said; a PC that woke long after one.
+        assert_eq!(c.due(date, 924 * 60 - 30, &today), None);
+        assert_eq!(c.due(date, 924 * 60 + 1, &today), None);
+        assert_eq!(c.due(date, 1065 * 60 + 600, &today), None);
+        // The same prayer the next day.
+        assert_eq!(c.due((2026, 12, 25), 924 * 60, &today), Some(3));
+        assert_eq!(call_text(3, Lang::Ar), "حان الآن وقت صلاة العصر");
+        assert_eq!(call_text(0, Lang::En), "It\u{2019}s time for Fajr");
+    }
+
+    #[test]
+    fn both_countdowns_are_sized_by_the_longer_one() {
+        assert_eq!(widest("54m 57s", "1h 14m 57s"), "0h 00m 00s");
+        assert_eq!(widest("12m 03s", "8m 57s"), "00m 00s");
+        assert_eq!(widest("9:52:16", "10:17:16"), "00:00:00");
     }
 
     #[test]

@@ -127,6 +127,13 @@ impl App {
         // Hijri dates only from Windows' Umm al-Qura calendar (owner, 2026-12-05).
         let day = p::Day::cached(&mut self.prayer_day, (y, m, d), &city, sys::umm_al_qura);
         let (hijri, today, fajr_tomorrow) = (day.hijri, day.today, day.fajr_tomorrow);
+        if let Some(i) = self.prayer_caller.due((y, m, d), now, &today).filter(|_| self.settings.prayer_notice) {
+            paths::log(&format!("prayer {i} said at {now}"));
+            // LiteTray's own notice: Windows would hold its one back in a full-screen app or
+            // under Do not disturb, and the prayer would have passed.
+            let n = Notice::new(glyph::MOSQUE, notice::GOLD, &p::call_text(i, lang)).detail(&p::clock_in(today[i], lang));
+            self.show_notice(&n, osd::PRAYER_MS);
+        }
         let n = p::next(now, &today, fajr_tomorrow, &self.settings.iqama);
         let name = lang.name(n.prayer);
         // Before the adhan: "العصر 1س 05د"; between adhan and iqama: "الإقامة 12د" in green.
@@ -146,7 +153,6 @@ impl App {
             c.set_title_text(if ar { "مواقيت الصلاة" } else { "Prayer Times" }.into());
             // Once the adhan has gone, count the time since it (owner, 2026-12-05: not "Now").
             let passed = now >= n.adhan;
-            c.set_passed(passed);
             c.set_progress(p::progress(now, &today, &n));
             c.set_adhan_label(match (ar, passed) {
                 (true, false) => "الأذان بعد",
@@ -163,10 +169,20 @@ impl App {
             c.set_city(if ar { city.ar.as_ref() } else { city.name.as_ref() }.into());
             let tomorrow = n.prayer == 0 && n.adhan >= 86_400;
             c.set_next_name(if tomorrow { if ar { format!("{name} غدًا") } else { format!("{name} (tomorrow)") } } else { name.to_string() }.into());
+            c.set_ring_name(name.into());
             let at = |secs: u32| p::clock_in(secs / 60, lang);
-            c.set_adhan_in(p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang).into());
+            c.set_ring_note(match (passed, tomorrow, ar) {
+                (true, _, _) => c.get_adhan_label(),
+                (_, true, true) => format!("غدًا {}", at(n.adhan)).into(),
+                (_, true, false) => format!("Tomorrow {}", at(n.adhan)).into(),
+                _ => format!("{} {}", c.get_col_adhan(), at(n.adhan)).into(),
+            });
+            let adhan_in = p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang);
+            let iqama_in = p::countdown_in(n.iqama.saturating_sub(now), lang);
+            c.set_widest(p::widest(&adhan_in, &iqama_in).into());
+            c.set_adhan_in(adhan_in.into());
             c.set_adhan_at(at(n.adhan).into());
-            c.set_iqama_in(p::countdown_in(n.iqama.saturating_sub(now), lang).into());
+            c.set_iqama_in(iqama_in.into());
             c.set_iqama_at(at(n.iqama).into());
             let mut k = 0;
             let rows: Vec<PrayerRow> = (0..6)

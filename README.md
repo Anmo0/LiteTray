@@ -1,35 +1,46 @@
-<p align="center"><img src="docs/promo/banner.png" alt="LiteTray: one tiny Windows 11 tray app for sound setups, app volume, monitor brightness and device batteries" width="100%"></p>
+<p align="center"><img src="docs/promo/banner.png" alt="LiteTray: one small Windows 11 tray app for sound, brightness, batteries, prayer times and a focus timer" width="100%"></p>
 
 # LiteTray
 
-**One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors over DDC/CI, shows your mouse and headset batteries right on the taskbar, and fixes text typed in the wrong keyboard layout. It updates itself with one click.
+**One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors, and fixes text typed in the wrong keyboard layout. Your mouse and headset batteries, the next prayer and a Pomodoro timer sit right on the taskbar. It updates itself with one click.
 
-It's written in Rust with native Windows APIs and stays out of the way: **about 40 MB of memory (20 MB of it its own) and about 0.2% of one CPU core once it has settled**, measured over 10 minutes on the owner's PC.
+It's written in Rust with native Windows APIs and stays out of the way: **about 40 MB of memory (20 MB of it its own) and 0.2-0.3% of one CPU core once it has settled**, [measured](#resource-use-compared) over 10 minutes of normal use on the owner's PC (v1.5.2).
+
+**[Download the latest version](../../releases/latest)** · Windows 11, free, no installer · [How to install](#install)
 
 [العربية ↓](#بالعربي)
 
-<p align="center"><img src="docs/promo/replaces.png" alt="LiteTray features" width="100%"></p>
+<p align="center"><img src="docs/images/settings.png" alt="LiteTray's Settings window: a glass sidebar that shows each page's current state, and the Sound page" width="100%"></p>
 
 ## Features
 
-Everything here works with plain Windows: no other app needed.
+Everything here works with plain Windows: no other app needed. This page follows the newest code; the [release notes](../../releases) say what each version has.
+
+<p align="center"><img src="docs/promo/replaces.png" alt="What LiteTray does: sound setups, app volume, brightness, batteries, prayer times, Pomodoro, layout fix, looks and integrations" width="100%"></p>
+
+### The panel
+Click the tray icon for what you change during the day, in the same glass as Settings: the volume and where the sound goes, a slider for each app, brightness, batteries and Keep Awake. The apps that play now stand first, as many as fit, and *All apps* opens the rest. Press the name of a part (Sound, Display, Batteries) to open its page in Settings; `Esc` goes back or closes.
+
+<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries and Keep Awake" width="440"></p>
 
 ### Sound
-- **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes one setup per output, so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists the setups first, each on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
+- **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes a setup for each of your real outputs (up to four, when there are at least two), so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists each setup on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
 - **Pin Release** (under *More options for each setup*). A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
-- **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. The tray menu has the same switch.
-- **Switch the sound when a headset turns on** (optional: Settings → Sound → *Headset*, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it within about 2 seconds; turn it off or let the battery run out and it moves back within about 3 seconds. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle: LiteTray asks the headset every 2 seconds with one small request. Starting LiteTray never switches by itself.
+- **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. Once it's on, the tray menu has the same switch.
+- **Follow the headset** (optional: Settings → Sound → *Follow the headset*, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it; turn it off or let the battery run out and it moves back. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle. Dongles LiteTray asks directly (SteelSeries, HyperX, Corsair, Razer and those in `batteries.ini`) get one small request every 2 seconds, so the switch takes about 2 to 3 seconds; Bluetooth and Logitech headsets are looked at less often and take longer. Starting LiteTray never switches by itself.
   - **With SteelSeries Sonar** (the Sonar integration on, and Sonar lists the headset): LiteTray moves Sonar's output instead, since Windows plays to Sonar and Sonar picks the real device. On: Sonar goes to the headset. Off: Sonar goes back to where it played before, or to your speakers or monitor, never to another headset or dongle that isn't worn, and outputs that play in another room (like Steam's streaming speakers) come last. No setups are needed then, so Settings hides the two setup pickers.
+  - **Keep Sonar's devices in your order** (Settings → Sound, with the Sonar integration on; off until you turn it on). Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray remembers your order for its outputs and microphones and puts it back.
   - **Using SteelSeries GG already?** Its own *Backup device switch* (GG → Settings → Sonar) does the same for SteelSeries headsets: put the headset first and your monitor or speakers next in its priority list and turn on the switch for when the wireless headset turns off. Use one of the two, not both.
-- **Per-app volume** with each app's icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
+- **Per-app volume** with each app's own name and icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
 
 ### Monitors
 - **Brightness over DDC/CI** for each external monitor, with per-monitor min/max calibration, an optional link that moves all monitors together, and `Ctrl+Alt+Up/Down` for ±10%.
 - **Keep Awake** toggle (a dot appears on the tray icon while it's on).
 
 ### Batteries
-- **On the taskbar,** at the far left next to Start, on every taskbar: a small mouse and headset readout. Click it for a card with the details. Levels are read when a cable is plugged in and when the card or flyout opens, so charging shows almost at once; between those, every 15 seconds while a device charges or a level moves, and every 2 minutes once everything has held still for a minute. Below 10% a Windows notification (or an on-screen notice, see *Looks*) asks you to charge that device ("Charge your mouse"), with the device's own icon; pick your own level (5 to 50%) in Settings → **Batteries**. It comes once, then again only after the device has charged past that level by 5 points. Only devices that are connected show up.
+- **On the taskbar,** at its far left, on every taskbar: a small mouse and headset readout. Click it for a card with the details, in the look you pick: Classic, Bars, Rings, Cells or Segments. Levels are read when a cable is plugged in and when the card or flyout opens, so charging shows almost at once; between those, every 15 seconds while a device charges or a level moves, and every 2 minutes once everything has held still for a minute. Below 10% a Windows notification (or an on-screen notice, see *Looks*) asks you to charge that device ("Charge your mouse"), with the device's own icon; pick your own level (5 to 50%) in Settings → **Batteries**. It comes once, then again only after the device has charged past that level by 5 points. Only devices that are connected show up.
 - **Bluetooth devices:** any connected Bluetooth headset, earbuds, mouse or keyboard that reports its battery to Windows (the level shown in Settings → Bluetooth & devices) shows up on its own, with no setup. Windows gives no charging state for these.
+- **Xbox controllers** running on their battery. Windows gives four steps only (empty, low, medium, full).
 - **Wireless dongles, read straight over HID** (Windows has no battery level for them), with no vendor app needed:
   - **Logitech:** mice, keyboards and G headsets on Unifying, Bolt and Lightspeed receivers (up to six devices each) or on a cable, over HID++ 2.0, the protocol G HUB and Logi Options+ use. Name and type come from the device.
   - **Razer:** every mouse, keyboard and dongle that uses Razer's 90-byte report protocol (Viper, DeathAdder, Basilisk, Naga, BlackWidow and others).
@@ -37,15 +48,22 @@ Everything here works with plain Windows: no other app needed.
   - **HyperX:** Cloud II Wireless and Cloud Alpha Wireless. **Corsair:** Void, HS70, HS75 and HS80 wireless.
   - Only read requests are sent. The protocol facts come from Solaar (Logitech), OpenRazer (Razer) and HeadsetControl (headsets); the code is LiteTray's own. Only the Viper V3 Pro and Arctis Nova 7 are tested on hardware so far: if your device reads wrong, open an issue.
   - A headset whose dongle sends no battery level (such as "GAMING DONGLE", USB 0124:0C21) isn't in the battery list; it stays a sound output.
-- **A device LiteTray doesn't know yet:** Settings → Batteries → **Let your AI add a device** copies a ready prompt with this PC's device list. Paste it into an AI that can work on your PC (Codex, Claude Code, Antigravity and the like). It finds the device's battery protocol and writes `%APPDATA%\LiteTray\batteries.ini`, a short file that says which request to send and where the level is in the reply. LiteTray reads it when the battery flyout opens, and the Batteries page shows any line it couldn't read. The prompt tells the AI to send read requests only.
+- **A device LiteTray doesn't know yet:** Settings → Batteries → **Let your AI add it** copies a ready prompt with this PC's device list. Paste it into an AI that can work on your PC (Codex, Claude Code, Antigravity and the like). It finds the device's battery protocol and writes `%APPDATA%\LiteTray\batteries.ini`, a short file that says which request to send and where the level is in the reply. LiteTray reads it when the battery flyout opens, and the Batteries page shows any line it couldn't read. The prompt tells the AI to send read requests only. Or press **Save list** there and attach the list to an [issue](../../issues).
 - Every detected device shows on the taskbar; hide one in Settings → **Batteries**. Settings lists only the devices this PC has.
 
+<p align="center"><img src="docs/images/battery_card.png" alt="The battery card in its five looks" width="100%"></p>
+
 ### Prayer times
-- **Next prayer on the taskbar,** beside the batteries, with a minaret: `العصر 1س 05د` until the adhan, then `الإقامة 12د` in green until the iqama. Click it for the prayer card: deep green and gold with an eight-pointed-star frieze, the Umm al-Qura Hijri date, a countdown to the adhan (then the time since it) and to the iqama, and today's times (the Sunrise row shows when the sunrise time ends, 15 minutes after sunrise, in the iqama column).
-- **Arabic by default,** laid out right to left in an elegant Naskh face (Amiri where installed, else Sakkal Majalla, which ships with Windows). English is one switch away in Settings.
-- Umm al-Qura method (Fajr at 18.5°, Isha 90 minutes after Maghrib, 120 in Ramadan), computed on the PC with no internet. Within a minute of the published Umm al-Qura times for Riyadh and Jazan. The Hijri date (and so Ramadan) comes only from Windows' own Umm al-Qura calendar.
+- **Next prayer on the taskbar,** beside the batteries, with a minaret: `العصر 1س 05د` until the adhan, then `الإقامة 12د` in green until the iqama. It's on by default; Settings turns it off. Click it for the prayer card, in green and gold: the Umm al-Qura Hijri date, a countdown to the adhan (then the time since it) and to the iqama, and today's times (Sunrise shows when its time ends, 15 minutes later, in place of an iqama). Pick its look: Classic, Timeline or Mihrab.
+- **A notice at prayer time.** When the adhan comes, a notice with a mosque says "حان الآن وقت صلاة العصر" (or "It's time for Asr") for 3 seconds, in the look you picked for notices. It never takes the focus. It's on by default; *Notice at prayer time* in Settings → **Prayer times** turns it off.
+- **Arabic by default,** laid out right to left in a Naskh face (Amiri where installed, else Sakkal Majalla, which comes with Windows' Arabic fonts). English is one switch away in Settings.
+- Umm al-Qura method (Fajr at 18.5°, Isha 90 minutes after Maghrib, 120 in Ramadan), computed on the PC with no internet. Within a minute of the published times in the cities and dates it's tested on. The Hijri date (and so Ramadan) comes only from Windows' own Umm al-Qura calendar.
 - The countdown is drawn larger and semibold than the battery text so it reads at a glance; Settings → General → *Countdown size* picks Normal, Large (default) or Larger. Arabic countdowns use IBM Plex Sans Arabic, which comes inside LiteTray, with digits of equal width, so the text stands still while it counts down. On a light taskbar everything is drawn dark.
-- Pick the city and language in Settings → **Prayer times** (Riyadh by default): 125 main cities in the list, and a search that finds every one of the 4,553 Saudi towns and villages in GeoNames offline, in Arabic or English, plus any city in the world online (only the typed name goes to open-meteo.com; those cities use the PC's time zone). Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
+- Pick the city and language in Settings → **Prayer times** (Riyadh by default): 125 main cities in the list, and a search that finds every one of the 4,553 Saudi towns and villages in GeoNames offline, in Arabic or English, plus cities anywhere else. Pressing *Search* also asks open-meteo.com for those: only the name you typed is sent, and those cities use the PC's time zone. Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
+
+<p align="center"><img src="docs/images/prayer_card.png" alt="The prayer card in its three looks: Classic, Timeline and Mihrab" width="100%"></p>
+
+<p align="center"><img src="docs/images/prayer_notice.png" alt="The notice at prayer time, in Arabic and in English" width="100%"></p>
 
 ### Pomodoro
 - **A focus timer on the taskbar** (off by default; turn it on in Settings → **Pomodoro**). Click it to start a 25-minute focus, click again to pause or resume, right-click it to stop. When the focus ends a 5-minute break starts on its own; when the break ends the timer waits for your next click.
@@ -54,14 +72,20 @@ Everything here works with plain Windows: no other app needed.
 - **Hold it down for the controls** (a long press, half a second): pause, skip, restart, stop, 5 minutes more or less for what is running, the focus and break lengths, and the way to all its settings. They work with the keyboard too (Tab, Enter, `+`, `-`, Esc). The tray icon's menu opens them as well.
 - Once it runs, the counter shows the time left to the second. It wakes for that only while it runs: not while it waits or is paused, and once a minute behind a full-screen app on your only screen.
 
+<p align="center"><img src="docs/images/pomodoro.png" alt="The Pomodoro on the taskbar, its controls, and the notice when a focus ends" width="100%"></p>
+
 ### Typing
 - **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.
 
+### Looks
+- **On-screen notices:** Classic (the dark pill, the default), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule, in Settings → General. The glass shows the screen behind the notice and bends it at the edges, light over a bright screen and dark over a dark one. It is painted from one small picture of the screen, taken when the notice opens. *Use it for every message* shows the battery and update messages this way too (the Pomodoro's and the prayer times' always are), instead of Windows notifications. *Show them on* picks the monitor.
+- **Settings window:** Live sidebar (the default: each page shows its current state) or Home board (every tool as a live tile). A larger window shows more instead of stretching: the board's tiles open up into app volumes, every monitor, all the prayer times and the timer, and pages stand in two columns. It is glass too: you see what lies behind the window, and it stops looking when you close it.
+- **Cards:** the battery card has five looks and the prayer card three, each picked on its own page.
+
+<p align="center"><img src="docs/images/notices.png" alt="The on-screen notices in their five looks" width="100%"></p>
+
 ### Updates
-- **Looks.** Settings → General picks how messages and the Settings window look; the cards are picked on their own pages.
-  - **On-screen notices:** Classic (the dark pill), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule. The glass shows the screen behind the notice and bends it at the edges, light over a bright screen and dark over a dark one. It is painted from one small picture of the screen, taken when the notice opens, so nothing runs while it stays. *Use this style for every message* shows the battery and update messages this way too (the Pomodoro's always are), instead of Windows notifications.
-  - **Settings window:** Live sidebar (each page shows its current state) or Home board (every tool as a live tile). Where there is room, looks are picked from pictures. A larger window shows more instead of stretching: the board's tiles open up into app volumes, every monitor, all the prayer times and the timer, and pages stand in two columns. It is glass too: you see what lies behind the window, and it follows when you move it. It looks again when the windows behind it change, and stops when you close it.
-- **One-click updates.** Every 3 days LiteTray asks GitHub whether a newer release is out. When there is one, Windows shows a notification and the tray menu gets *Update to x.y.z*. LiteTray downloads it, checks it against the release's SHA-256 checksum (and refuses it if they differ), replaces itself and restarts. The check can be turned off in Settings.
+- **One-click updates.** Every 3 days LiteTray asks GitHub whether a newer release is out. When there is one, a notification says so and the tray menu gets *Update to x.y.z*. Choose it and LiteTray downloads the new version, checks it against the release's SHA-256 checksum (and refuses it if they differ), replaces itself and restarts. The check can be turned off in Settings.
 - **Test versions first** (off by default). With Settings → General → *Get test versions first* on, LiteTray also takes releases marked *pre-release* on GitHub. Publish a release as a pre-release to try it on your own PC; untick *pre-release* once it's good, and everyone else gets it on their next check.
 
 ## Integrations
@@ -70,7 +94,7 @@ For apps you may already use. Settings → **Integrations** lists them, shows wh
 
 | Integration | What LiteTray does with it |
 |---|---|
-| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). The headset switch moves Sonar's output when the headset turns on or off. The microphone is never touched. Turning it on adds a "Sonar" Sound Setup. |
+| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). *Follow the headset* moves Sonar's output when the headset turns on or off. Which microphone Sonar uses is left alone, unless you turn on *Keep its devices in your order*. Turning it on adds a "Sonar" Sound Setup. |
 | **Voicemeeter** | Picking a setup that outputs to Voicemeeter starts Voicemeeter in the background (minimised, About box closed). Turning it on adds a "Voicemeeter" Sound Setup. |
 | **OBS Studio** | Each setup can switch OBS to a scene and make sure each audio source captures the right device, through OBS's built-in WebSocket server (rules in `settings.ini`, below). |
 | **TranslucentTB** | Started again if it stops; the tray menu offers *Restart Explorer*, since TranslucentTB's helper can stay stuck inside Explorer after a crash. |
@@ -79,34 +103,30 @@ For apps you may already use. Settings → **Integrations** lists them, shows wh
 
 ## Screenshots
 
-| Panel | Battery card |
-|---|---|
-| <img src="docs/images/flyout.png" width="300" alt="LiteTray panel with sound setups, Sonar output, volume with app icons, brightness and batteries"> | <img src="docs/images/battery_card.png" width="300" alt="Battery card opened from the taskbar"> |
+**On the taskbar:** batteries, the next prayer and the timer, at the far left
 
-**Batteries on the taskbar** (the readout sits left of Start; click it for the card)
+<img src="docs/images/taskbar.png" alt="LiteTray's readouts on the taskbar, in English and in Arabic" width="100%">
 
-<img src="docs/images/taskbar.png" alt="Battery readout at the left of the taskbar with the battery card open" width="100%">
+**Settings, maximized:** the Home board opens up
 
-**Settings** with the Integrations section
+<img src="docs/images/settings_large.png" alt="The Home board in a maximized window: app volumes, batteries, prayer times, the timer, both monitors and more" width="100%">
 
-<img src="docs/images/settings.png" width="520" alt="LiteTray settings window with sound setups and integrations">
-
-The panel, card and settings shots are LiteTray's real windows filled with sample data (`crates/app/examples/demo_shots.rs`); the taskbar around the readout is drawn to keep personal desktops out of the pictures.
+These are LiteTray's real windows on a Windows test machine, filled with sample data.
 
 ## Resource use compared
 
-LiteTray replaced three apps on the PC it was built for. Each was measured idle on that PC, and LiteTray is shown on the same measure, both right after it starts and after its panel has been opened (Windows keeps the panel's memory around).
+LiteTray replaced three apps on the PC it was built for. Each was measured there while idle. LiteTray's numbers come from the 10-minute measurement below (v1.5.2), once it had settled.
 
-| Replaced app | What it did | Built with | Processes | Memory | LiteTray, same measure | Less memory |
+| Replaced app | What it did | Built with | Processes | Memory | LiteTray, same kind of memory | Less memory |
 |---|---|---|---|---|---|---|
-| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB working set | 24-44 MB | **50-73%** |
-| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB working set | 24-44 MB | **90-95%** |
-| radd | Layout fix | WebView2 | 8 | 64 MB private (Task Manager) | 3.2-9.9 MB | **85-95%** |
-| **All three** | | | **13-14** | **at least 596 MB** working set | **24-44 MB, 1 process** | **93-96%** |
+| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB in use | 40 MB | **55%** |
+| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB in use | 40 MB | **91%** |
+| radd | Layout fix | WebView2 | 8 | 64 MB private | 20 MB | **69%** |
+| **All three** | | | **13-14** | **at least 596 MB** | **40 MB, 1 process** | **93%** |
 
-CPU at idle is about 0% for all of them. The total for all three uses radd's private memory as its working set, which can only be larger, so the real saving is a little bigger.
+The total uses radd's private memory, since its memory in use wasn't measured and can only be larger. In its first minutes LiteTray itself uses more, up to 58 MB.
 
-**Latest measurement** (v1.5.2, owner's PC with 16 cores, 13 December 2026, 10 minutes of normal use, with Settings → General → *Measure how much LiteTray uses*):
+**Latest measurement** (v1.5.2, owner's PC with 16 cores, 13 December 2026, 10 minutes of normal use, with Settings → General → *Measure what LiteTray uses*). Later versions, with the new looks and the Pomodoro's seconds, haven't had this 10-minute measurement on a PC yet.
 
 | | First 4 minutes | Minutes 5-10 |
 |---|---|---|
@@ -117,7 +137,7 @@ CPU at idle is about 0% for all of them. The total for all three uses radd's pri
 
 Average CPU over the 10 minutes was 3.8% of one core (0.24% of the whole PC). Nothing kept growing: from first to last sample handles went down by 8 and GDI and USER objects moved by 1-2. The extra CPU in the first minutes after start is the one thing left to trim.
 
-To measure it on your own PC, open Settings → General → *Measure how much LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
+To measure it on your own PC, open Settings → General and press **Measure** beside *Measure what LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
 LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
 
@@ -125,8 +145,8 @@ LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Son
 
 LiteTray is for **Windows 11** (x64).
 
-- **Download:** grab `litetray.exe` from the [latest release](../../releases/latest), put it in a folder you can write to (for example `%LOCALAPPDATA%\Programs\LiteTray`, so one-click updates can replace it), and run it. Turn on *Start with Windows* from the tray icon's right-click menu.
-- **Update:** when a new version is out, right-click the tray icon and choose *Update to x.y.z* (or Settings → Updates → *Check now*). Running `litetray.exe --update-now` does the same from a script.
+- **Download:** get [`litetray.exe`](../../releases/latest/download/litetray.exe) from the [latest release](../../releases/latest), put it in a folder you can write to (for example `%LOCALAPPDATA%\Programs\LiteTray`, so one-click updates can replace it), and run it. Turn on *Start with Windows* from the tray icon's right-click menu.
+- **Update:** when a new version is out, right-click the tray icon and choose *Update to x.y.z* (or press *Check now*, then *Update now*, in Settings → General). From a script, `litetray.exe --update-now` starts LiteTray and updates it at once; exit LiteTray first, since only one copy runs at a time.
 - **Build from source:** install [Rust](https://rustup.rs), then:
 
   ```powershell
@@ -137,11 +157,11 @@ LiteTray is for **Windows 11** (x64).
 
 **Releases** are built by GitHub Actions, not on a developer's PC: pushing a tag such as `v1.2.0` builds `litetray.exe` on GitHub's Windows runner and attaches it, with a SHA-256 checksum, to the release of that name. Every push to `main` is also built and tested (`.github/workflows/`). To try a release before friends get it, tick *Set as a pre-release* when publishing it; only PCs with *Get test versions first* on take it until it's unticked.
 
-On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window.
+On first run LiteTray opens Windows' taskbar settings so you can keep its icon visible, then its own settings window. After that, click the tray icon for the panel and right-click it for the menu.
 
 ## Settings
 
-Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. OBS rules exist only in the file:
+Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. The iqama waits, the layout fix hotkeys and the OBS rules are changed only in the file:
 
 ```ini
 [obs Sonar]                 ; when the "Sonar" setup is applied:
@@ -155,7 +175,7 @@ audio = Game => SteelSeries Sonar - Gaming ; Discord => SteelSeries Sonar - Chat
 
 - No hidden helper programs: Start with Windows registers its sign-in task through Task Scheduler's own API (no `schtasks.exe`, no temporary files), and **Restart Explorer** goes through Restart Manager, the API installers use (no `taskkill`).
 - Nothing starts with Windows, and nothing is downloaded, unless you turn it on or ask for an update. Updates are checked against the SHA-256 published with each release.
-- The build is reproducible from this repository by GitHub Actions; each release lists the exe's SHA-256.
+- Releases are built from this repository by GitHub Actions, never on a personal PC, and each one comes with the exe's SHA-256.
 
 If Defender removes it anyway, report the false positive at [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/en-us/wdsi/filesubmission) (choose "Incorrectly detected as malware"), then restore it from Windows Security → Protection history.
 
@@ -173,50 +193,68 @@ If LiteTray closes by itself, it writes what happened to `%APPDATA%\LiteTray\cra
 
 ## Privacy
 
-LiteTray doesn't collect, send or share any data. Its only internet connection is the update check: every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. It sends nothing about you or your PC beyond what any web request carries, and the check can be turned off in Settings → Updates. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server (both on `127.0.0.1`). Its settings stay in `%APPDATA%\LiteTray`.
+LiteTray has no account, no telemetry and no ads. It goes online for two things only:
+
+- **Updates:** every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. You can turn the check off in Settings → General → *Check automatically*.
+- **Finding a city for prayer times:** when you press *Search*, the name you typed goes to `open-meteo.com`. Cities in the list, and the prayer times themselves, need no internet.
+
+Neither says anything about you or your PC beyond what any web request carries. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server. Its settings stay in `%APPDATA%\LiteTray`.
 
 ## Uninstall
 
 1. Right-click the tray icon, untick *Start with Windows*, then choose *Exit*.
-2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins, kept wallpaper pictures and any crash.txt).
+2. Delete `litetray.exe` and the folder `%APPDATA%\LiteTray` (settings, saved app pins, kept wallpaper pictures, `batteries.ini` and any `crash.txt` or `usage.txt`).
 
-If the wallpaper keeper set your wallpaper, pick another one in Windows Settings first, since the pictures live in that folder. LiteTray installs nothing else.
+If the wallpaper keeper set your wallpaper, pick another one in Windows Settings first, since the pictures live in that folder. If you turned on the Apollo integration, Apollo no longer starts with Windows: set *ApolloService* back to Automatic in Windows' Services if you want that again. LiteTray installs nothing else.
 
 ## How it's built
 
 - `crates/core`: pure logic (setup switching plans, settings, brightness math, battery protocols, layout conversion, mixer rows, update checks), tested on its own.
-- `crates/app`: the Windows side, using windows-rs (Core Audio, DDC/CI, HID, WinHTTP, Windows.Graphics.Capture) and a Slint UI with the software renderer.
+- `crates/app`: the Windows side, using windows-rs (Core Audio, DDC/CI, HID, WinHTTP, Windows.Graphics.Capture) and a [Slint](https://slint.dev) UI with the software renderer.
 - `docs/`: the design notes, decisions (ADRs) and test results from the owner's PC.
 
 LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB or Wallpaper Engine; it only talks to what they expose on your own PC.
 
-## License
+## License and credits
 
-[MIT](LICENSE)
+LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PARTY.md) has the full notices for what it adapts or includes.
+
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" alt="Made with Slint" height="72"></picture></a>
+
+- **Glass:** the optics are adapted from [rust-glass](https://github.com/MasterKPG/rust-glass) by Mohammad Amara (MIT).
+- **Arabic countdown font:** cut down from [IBM Plex Sans Arabic](https://github.com/IBM/plex) and renamed "LiteTray Arabic" (SIL Open Font License 1.1).
+- **Saudi cities, towns and villages:** [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), shortened to names, places and sizes.
+- **City search elsewhere:** [Open-Meteo](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- **Battery protocols:** the facts, not the code, come from [Solaar](https://github.com/pwr-Solaar/Solaar), [OpenRazer](https://github.com/openrazer/openrazer) and [HeadsetControl](https://github.com/Sapd/HeadsetControl).
 
 ---
 
 ## بالعربي
 
-**لايت تراي** تطبيق صغير في شريط المهام لـ Windows 11، يغني عن كم برنامج مع بعض، ويشتغل مع Windows العادي بدون أي برنامج ثاني:
+**لايت تراي** تطبيق صغير في شريط المهام لـ Windows 11، يغني عن كم برنامج مع بعض، ويشتغل مع Windows العادي بدون أي برنامج ثاني.
 
-- **إعدادات الصوت:** تبدّل بين السماعات بزر واحد `Ctrl+Alt+S`. من أول تشغيل يسوي لكل سماعة إعداد لحالها.
-- **صفحة الصوت صارت أبسط:** الإعدادات أول شي، وكل إعداد في سطر واحد فيه اسمه ومخرجه. مخرج المكالمات وPin Release تحت "خيارات أكثر لكل إعداد".
-- **الصوت يتحول للسماعة لما تشتغل (اختياري):** تختار السماعة وإعداد الصوت لما تشتغل ولما تطفى. تشغّلها ويتحول الصوت لها خلال ثانيتين تقريبًا، وتطفيها أو تخلص بطاريتها ويرجع خلال 3 ثواني تقريبًا. مع السونار ينقل مخرج السونار نفسه، ولما تطفيها يروح للسماعات أو الشاشة مو لسماعة ثانية. ولو تستخدم SteelSeries GG، فيه ميزة "Backup device switch" تسوي نفس الشي، فشغّل وحدة منهم بس. تفعّله من الإعدادات > Sound > Optional.
-- **كتم المايك بزر:** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
+**[حمّل آخر نسخة](../../releases/latest)**، حط `litetray.exe` في مجلد تقدر تكتب فيه، وشغّله. ما يحتاج تثبيت.
+
+- **كل شي من أيقونة وحدة:** اضغط على الأيقونة جنب الساعة وتطلع لك لوحة فيها الصوت وصوت كل برنامج (الشغّال الحين أول) والسطوع والبطاريات وإبقاء الجهاز صاحي. وتضغط على اسم القسم تنفتح صفحته في الإعدادات.
+- **الصوت بزر واحد:** `Ctrl+Alt+S` يبدّل بين السماعة والسبيكر وغيرها. من أول تشغيل يجهّز لك إعداد لكل مخرج صوت حقيقي عندك (لين أربعة).
+- **الصوت يتبع السماعة (اختياري):** تشغّل السماعة ويتحول الصوت لها، وتطفيها ويرجع. ياخذ ثانيتين إلى ثلاث مع سماعات SteelSeries وHyperX وCorsair وRazer اللاسلكية، وأطول شوي مع البلوتوث وLogitech. مع السونار ينقل مخرج السونار نفسه. تفعّله من الإعدادات > Sound > **Follow the headset**. ولو تستخدم ميزة "Backup device switch" في SteelSeries GG، شغّل وحدة منهم بس.
+- **كتم المايك بزر (اختياري):** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
 - **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
-- **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشتين مع بعض، و`Ctrl+Alt+أعلى/أسفل`.
-- **البطاريات على شريط المهام:** بطارية الماوس والسماعة جنب زر ابدأ، وتضغط عليها تطلع لك التفاصيل. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
-- **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. على تقويم أم القرى وبدون إنترنت.
-- **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة على شريط المهام، تشغّله من الإعدادات.
-- **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
+- **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشات مع بعض، و`Ctrl+Alt+Up/Down`.
+- **البطاريات على شريط المهام:** بطارية الماوس والسماعة في أقصى اليسار، وتضغط عليها تطلع لك بطاقة بالتفاصيل بخمسة أشكال تختار منها. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
+- **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. ولما يدخل الوقت يطلع لك إشعار لطيف 3 ثواني: «حان الآن وقت صلاة العصر»، وتوقفه من الإعدادات > Prayer times. على تقويم أم القرى وبدون إنترنت، والبطاقة لها ثلاثة أشكال.
+- **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة، والعدّاد بالثواني على شريط المهام. لما تخلص الجولة يطلع لك إشعار فيه أزرار: تاخذ الاستراحة أو تزيد 5 دقايق. ضغطة تبدأ وتوقف مؤقتًا، وكلك يمين ينهيه، وضغطة مطوّلة تفتح لك التحكم كامل. تشغّله من الإعدادات > Pomodoro.
+- **الشكل على ذوقك:** خمسة أشكال للإشعارات منها الزجاجي، وشكلين لنافذة الإعدادات، والنافذة نفسها زجاج يبيّن اللي وراها.
 - **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
-- **التحديث بضغطة زر:** كل ٣ أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
+- **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
+- **التحديث بضغطة زر:** كل 3 أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
 
-**التكاملات (اختيارية):** من الإعدادات تقدر تفعّل Sonar وVoicemeeter وOBS وTranslucentTB وWallpaper Engine بزر، والبرنامج يوريك أيها مثبت عندك.
+**التكاملات (اختيارية):** من الإعدادات تقدر تفعّل Sonar وVoicemeeter وOBS وTranslucentTB وWallpaper Engine وApollo بزر، والبرنامج يوريك أيها مثبت عندك.
 
-كل هذا وهو ياخذ **تقريباً ٤٠ ميقا رام (٢٠ منها خاصة فيه) و٠.٢٪ من نواة معالج وحدة** بعد ما يستقر، حسب قياس ١٠ دقايق على جهازي، يعني ذاكرة أقل بـ **٩٣٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض. أول ٤ دقايق بعد التشغيل ياخذ أكثر (٨ إلى ١١٪ من نواة).
+**الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في `open-meteo.com` إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
+
+كل هذا وهو ياخذ **تقريبًا 40 ميقا رام (20 منها خاصة فيه) و0.2 إلى 0.3٪ من نواة معالج وحدة** بعد ما يستقر، حسب قياس 10 دقايق على جهازي بنسخة 1.5.2. يعني ذاكرة أقل بـ **93٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض. أول 4 دقايق بعد التشغيل ياخذ أكثر (8 إلى 11٪ من نواة).
 
 <p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
 
-الرخصة: MIT.
+الرخصة: MIT. وحقوق الأشياء اللي استخدمها البرنامج مذكورة تحت [License and credits](#license-and-credits).
