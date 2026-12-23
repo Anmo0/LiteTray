@@ -349,3 +349,13 @@ impl Audio {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_ordinary_process_stands_for_itself() {
+        let me = std::process::id();
+        assert_eq!(super::app_process(me), me);
+        assert!(super::started(me).is_some());
+    }
+}
