@@ -364,6 +364,9 @@ export component Minutes inherits HorizontalLayout {
     callback edited(int);
     spacing: 8px;
     alignment: end;
-    SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    box := SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    // An edit gives the box a value of its own; this keeps it following changes from elsewhere
+    // (the Pomodoro's controls on the taskbar, the same length on another page).
+    changed value => { box.value = root.value; }
     Text { text: "min"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
 }
