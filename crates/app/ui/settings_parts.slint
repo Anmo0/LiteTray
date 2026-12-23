@@ -118,14 +118,15 @@ export component SliderLine inherits HorizontalLayout {
     in property <string> name;
     in property <float> value;
     in property <length> name-width: 104px;
+    in property <brush> ink: Tone.ink;
     callback moved(float);
     height: 32px;
     spacing: 10px;
     if root.icon != "": Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
     if root.icon == "" && root.name-width > 0px: VerticalLayout { alignment: center; Image { source: root.picture; width: 18px; height: 18px; image-rendering: smooth; } }
-    if root.name != "": Text { text: root.name; width: root.name-width; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    if root.name != "": Text { text: root.name; width: root.name-width; font-size: 13px; color: root.ink; vertical-alignment: center; overflow: elide; }
     Follow { value: root.value; label: root.name == "" ? "Volume" : root.name; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
-    Text { text: round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: right; vertical-alignment: center; color: Tone.dim; }
+    Text { text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: right; vertical-alignment: center; color: Tone.dim; }
 }
 
 // A shortcut as the keys you press.
@@ -363,6 +364,9 @@ export component Minutes inherits HorizontalLayout {
     callback edited(int);
     spacing: 8px;
     alignment: end;
-    SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    box := SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    // An edit gives the box a value of its own; this keeps it following changes from elsewhere
+    // (the Pomodoro's controls on the taskbar, the same length on another page).
+    changed value => { box.value = root.value; }
     Text { text: "min"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
 }

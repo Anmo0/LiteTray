@@ -4,6 +4,10 @@
 //! into a window that exists only while a notice shows.
 //! A notice never activates or takes focus and ignores the mouse, so a full-screen game on
 //! the primary screen is never disturbed.
+//!
+//! One kind asks something (`Osd::ask`): it has buttons, and it stays until it is answered or its
+//! reader has been at the PC long enough to see it. Any other notice that comes meanwhile shows
+//! for its own time and then gives the place back. It never takes the focus either.
 
 use litetray_core::glass::Scene;
 use litetray_core::notice::{self, Face, Mask, Notice};
@@ -14,6 +18,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, TrackMouseEvent, LASTINPUTINFO, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const TIMER_HIDE: usize = 7;
@@ -90,6 +95,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         WM_TIMER if wp.0 == TIMER_HIDE => {
             let _ = KillTimer(Some(hwnd), TIMER_HIDE);
             let _ = ShowWindow(hwnd, SW_HIDE);
+            show_asked();
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
@@ -143,8 +149,28 @@ impl Osd {
             let _ = KillTimer(Some(self.hwnd), TIMER_HIDE);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
-        if show_painted(n, style, monitor, dpi, ms).is_err() {
+        if show_painted(n, style, monitor, dpi, ms, false).is_err() {
             self.show_classic(&n.text, monitor, dpi, ms);
+        }
+    }
+
+    /// Shows a notice with buttons and keeps it there; `on` gets the index of the one pressed (not
+    /// the cross). False when it can't be shown.
+    pub fn ask(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, on: fn(usize)) -> bool {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_HIDE);
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        // The classic pill has no buttons; the solid capsule is the look nearest to it.
+        let style = if style == 0 { CAPSULE } else { style };
+        ASKED.with(|a| *a.borrow_mut() = Some(Asked { n: n.clone(), style, monitor, dpi, on, since: now_ticks(), seen: None }));
+        show_asked()
+    }
+
+    /// Takes the question off the screen: it was answered elsewhere, or no longer holds.
+    pub fn unask(&self) {
+        if ASKED.with(|a| a.borrow_mut().take()).is_some() && PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.asks)) {
+            close_painted();
         }
     }
 
@@ -191,9 +217,71 @@ impl Osd {
     }
 }
 
+/// Index of the capsule in `notice::STYLES`.
+const CAPSULE: u32 = 4;
+/// How long a question stays once someone is at the PC, and how often that is looked at.
+const SEEN_MS: u32 = 20_000;
+const LOOK_MS: u32 = 2000;
+
+/// The question on screen, or waiting for another notice to leave.
+struct Asked {
+    n: Notice,
+    style: u32,
+    monitor: RECT,
+    dpi: u32,
+    on: fn(usize),
+    /// When it first showed, and when the keyboard or mouse was first used after that.
+    since: u32,
+    seen: Option<u32>,
+}
+
+thread_local! {
+    static ASKED: RefCell<Option<Asked>> = const { RefCell::new(None) };
+}
+
+fn now_ticks() -> u32 {
+    unsafe { windows::Win32::System::SystemInformation::GetTickCount() }
+}
+
+/// (Re)shows the question, if there is one. False when there is none or it can't be painted.
+fn show_asked() -> bool {
+    let Some((n, style, monitor, dpi)) = ASKED.with(|a| a.borrow().as_ref().map(|a| (a.n.clone(), a.style, a.monitor, a.dpi))) else { return false };
+    if PAINTED.with(|p| p.borrow().is_none()) {
+        // A notice that has just closed is still on screen until the next frame, and would end up
+        // in the picture behind this one.
+        unsafe {
+            let _ = DwmFlush();
+            let _ = DwmFlush();
+        }
+    }
+    let shown = show_painted(&n, style, monitor, dpi, LOOK_MS, true).is_ok();
+    if !shown {
+        ASKED.with(|a| a.borrow_mut().take());
+    }
+    shown
+}
+
+/// Has the question been up long enough? It waits for someone who is away, but not for one in a
+/// full-screen game or film: that one is there, and the question lies over it.
+fn asked_long_enough() -> bool {
+    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let known = unsafe { GetLastInputInfo(&mut last) }.as_bool();
+    ASKED.with(|a| {
+        let mut a = a.borrow_mut();
+        let Some(a) = a.as_mut() else { return true };
+        let used = !known || last.dwTime.wrapping_sub(a.since) as i32 > 0;
+        if a.seen.is_none() && (used || crate::layout_fix::foreground_is_fullscreen()) {
+            a.seen = Some(now_ticks());
+        }
+        a.seen.is_some_and(|t| now_ticks().wrapping_sub(t) >= SEEN_MS)
+    })
+}
+
 /// The painted notice on screen now.
 struct Painted {
     hwnd: HWND,
+    /// It is the question: it has buttons and takes the mouse.
+    asks: bool,
     /// The screen behind it and the screen point of that picture's corner. Kept while the window
     /// shows, so a notice that follows at once doesn't photograph the one before it.
     behind: Scene,
@@ -243,12 +331,21 @@ fn moves() -> bool {
 unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER if wp.0 == TIMER_HIDE => {
+            let asks = PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.asks && p.leaving.is_none()));
+            if asks {
+                // The timer goes on until someone has had the time to see it.
+                if !asked_long_enough() {
+                    return LRESULT(0);
+                }
+                ASKED.with(|a| a.borrow_mut().take());
+            }
             let _ = KillTimer(Some(hwnd), TIMER_HIDE);
             if moves() {
                 PAINTED.with(|p| p.borrow_mut().iter_mut().for_each(|p| p.leaving = Some(Instant::now())));
                 SetTimer(Some(hwnd), TIMER_MOVE, 10, None);
             } else {
                 close_painted();
+                show_asked();
             }
             LRESULT(0)
         }
@@ -256,13 +353,56 @@ unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             let gone = PAINTED.with(|p| p.borrow().as_ref().and_then(|p| p.leaving).is_some_and(|t| t.elapsed().as_secs_f32() * 1000.0 >= GO_MS));
             if gone {
                 close_painted();
+                show_asked();
             } else if !PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.frame().unwrap_or(false))) {
                 let _ = KillTimer(Some(hwnd), TIMER_MOVE);
             }
             LRESULT(0)
         }
+        WM_MOUSEMOVE => {
+            set_hover(button_under(lp));
+            let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            let _ = TrackMouseEvent(&mut tme);
+            LRESULT(0)
+        }
+        0x02A3 /* WM_MOUSELEAVE */ => {
+            set_hover(None);
+            LRESULT(0)
+        }
+        WM_SETCURSOR if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.laid.hover.is_some())) => {
+            SetCursor(LoadCursorW(None, IDC_HAND).ok());
+            LRESULT(1)
+        }
+        WM_LBUTTONUP => {
+            if let Some(i) = button_under(lp) {
+                let asked = ASKED.with(|a| a.borrow_mut().take());
+                close_painted();
+                if let Some(a) = asked.filter(|a| i < a.n.actions.len()) {
+                    (a.on)(i);
+                }
+            }
+            LRESULT(0)
+        }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+/// The question's button at a mouse message's point.
+fn button_under(lp: LPARAM) -> Option<usize> {
+    let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, (lp.0 >> 16 & 0xFFFF) as i16 as i32);
+    PAINTED.with(|p| {
+        let p = p.borrow();
+        let p = p.as_ref().filter(|p| p.asks && p.leaving.is_none())?;
+        let m = notice::margin(p.scale);
+        p.laid.button_at(x - m, y - m)
+    })
+}
+
+fn set_hover(to: Option<usize>) {
+    let changed = PAINTED.with(|p| p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to).map(|p| p.laid.hover = to)).is_some();
+    if changed {
+        PAINTED.with(|p| p.borrow().as_ref().map(|p| p.frame()));
     }
 }
 
@@ -276,7 +416,7 @@ fn close_painted() {
     }
 }
 
-fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) -> windows::core::Result<()> {
+fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: bool) -> windows::core::Result<()> {
     let scale = dpi as f32 / 96.0;
     let s = |v: i32| v * dpi as i32 / 96;
     let mon_w = monitor.right - monitor.left;
@@ -287,7 +427,8 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) -> win
     // little wider, so the next message mostly fits in it too.
     let need = RECT { left: at.x, top: at.y, right: at.x + laid.w + 2 * m, bottom: at.y + laid.h + 2 * m };
     let fits = |p: &Painted| p.monitor == monitor && p.area.left <= need.left && p.area.top <= need.top && p.area.right >= need.right;
-    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| !fits(p))) {
+    // One that takes the mouse and one that doesn't are different windows.
+    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| !fits(p) || p.asks != asks)) {
         close_painted();
         // Until the next frame the old notice is still in a picture of the screen.
         unsafe {
@@ -321,14 +462,14 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) -> win
                 let wc = WNDCLASSW { lpfnWndProc: Some(painted_proc), hInstance: hinst, lpszClassName: w!("LiteTrayNotice"), ..Default::default() };
                 RegisterClassW(&wc);
                 CreateWindowExW(
-                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | if asks { WINDOW_EX_STYLE(0) } else { WS_EX_TRANSPARENT },
                     w!("LiteTrayNotice"),
                     PCWSTR::null(),
                     WS_POPUP,
                     at.x, at.y, 10, 10, None, None, Some(hinst), None,
                 )?
             };
-            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, behind, area, monitor, laid, at, scale, shown: Instant::now(), leaving: None }));
+            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, asks, behind, area, monitor, laid, at, scale, shown: Instant::now(), leaving: None }));
             hwnd
         }
     };
@@ -434,7 +575,10 @@ fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows:
 
 /// Draws a text white on black; how bright each pixel gets is how much the text covers it.
 fn text_mask(face: Face, px: i32, text: &str, max_w: i32, max_lines: i32) -> Mask {
+    let arabic = face != Face::Icon && notice::is_rtl(text);
     let (name, weight) = match face {
+        // The countdowns' own Arabic face; Segoe UI Variable has no Arabic.
+        _ if arabic => (crate::taskbar::arabic_face(), FW_NORMAL),
         Face::Icon => (w!("Segoe Fluent Icons"), FW_NORMAL),
         Face::Regular => (w!("Segoe UI Variable Text"), FW_NORMAL),
         Face::Semibold => (w!("Segoe UI Variable Display"), FW_SEMIBOLD),
