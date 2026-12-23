@@ -4,7 +4,8 @@
 //!
 //! It holds a handle to each process it watches. Windows tells it the moment TranslucentTB
 //! exits (a thread-pool wait), so it can restart it at once without polling. The process list
-//! is read only while it is still looking for a program, and Wallpaper Engine's config only
+//! is read only while it is still looking for a program (and then only the names of processes that
+//! are new since the last look), and Wallpaper Engine's config only
 //! when the file changed. With both found, it wakes once a minute (it used to take a process
 //! snapshot every 10 s).
 
@@ -62,6 +63,7 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             // checked on each wake, as nothing needs doing the moment it closes.
             let mut ttb_proc: Option<Watched> = None;
             let mut we_proc: Option<Watched> = None;
+            let mut finder = Finder::default();
             let mut wait = TICK;
             loop {
                 match rx.recv_timeout(wait) {
@@ -78,7 +80,7 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 let want_ttb = ttb && born.elapsed() > STARTUP_GRACE && ttb_installed();
                 let look_ttb = want_ttb && ttb_proc.is_none();
                 let look_we = wallpaper && we_proc.is_none();
-                let procs = if look_ttb || look_we { processes() } else { Vec::new() };
+                let procs = if look_ttb || look_we { finder.look() } else { Vec::new() };
                 // Found running but the handle couldn't be opened: fall back to the process list.
                 let mut ttb_unwatched = false;
                 if want_ttb {
@@ -279,6 +281,65 @@ fn start_ttb() -> windows::core::Result<()> {
     Ok(())
 }
 
+/// The programs the keeper looks for (lower case).
+const WANTED: [&str; 3] = ["translucenttb.exe", "wallpaper64.exe", "wallpaper32.exe"];
+/// Everything is read afresh this often, in case a number went to another program between looks.
+const FULL_LOOK: Duration = Duration::from_secs(300);
+
+/// Finds the wanted programs among the running ones. The list with names takes Windows about
+/// 15 ms with several hundred processes; the list of numbers next to nothing, so names are asked
+/// for only when a number is new.
+#[derive(Default)]
+struct Finder {
+    /// Sorted.
+    known: Vec<u32>,
+    found: Vec<(String, u32)>,
+    full: Option<Instant>,
+}
+
+impl Finder {
+    /// The wanted programs that run now: lower-case exe name and process id.
+    fn look(&mut self) -> Vec<(String, u32)> {
+        let now = pids();
+        let new: Vec<u32> = now.iter().copied().filter(|p| self.known.binary_search(p).is_err()).collect();
+        // A process that won't say its name is looked up in the full list.
+        let names: Option<Vec<(String, u32)>> = new.iter().map(|&p| Some((crate::audio::exe_path(p)?.rsplit('\\').next()?.to_lowercase(), p))).collect();
+        match names.filter(|_| !now.is_empty() && self.full.is_some_and(|t| t.elapsed() < FULL_LOOK)) {
+            Some(names) => {
+                self.found.retain(|(_, p)| now.binary_search(p).is_ok());
+                self.found.extend(names);
+                self.known = now;
+            }
+            None => {
+                self.found = processes();
+                self.known = self.found.iter().map(|(_, p)| *p).collect();
+                self.known.sort_unstable();
+                self.full = Some(Instant::now());
+            }
+        }
+        self.found.retain(|(n, _)| WANTED.contains(&n.as_str()));
+        self.found.clone()
+    }
+}
+
+/// The process ids of everything that runs, sorted. Empty if Windows doesn't say.
+fn pids() -> Vec<u32> {
+    let mut v = vec![0u32; 2048];
+    loop {
+        let size = (v.len() * 4) as u32;
+        let mut got = 0;
+        if unsafe { windows::Win32::System::ProcessStatus::EnumProcesses(v.as_mut_ptr(), size, &mut got) }.is_err() {
+            return Vec::new();
+        }
+        if got < size {
+            v.truncate(got as usize / 4);
+            v.sort_unstable();
+            return v;
+        }
+        v.resize(v.len() * 2, 0);
+    }
+}
+
 /// Lower-case exe names and pids of running processes.
 fn processes() -> Vec<(String, u32)> {
     use windows::Win32::System::Diagnostics::ToolHelp::*;
@@ -308,5 +369,39 @@ fn exe_dir(pid: u32) -> Option<PathBuf> {
         let _ = windows::Win32::Foundation::CloseHandle(h);
         r.ok()?;
         PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])).parent().map(|p| p.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_lists_name_the_same_processes() {
+        let me = std::process::id();
+        assert!(pids().binary_search(&me).is_ok());
+        let (name, _) = processes().into_iter().find(|(_, p)| *p == me).unwrap();
+        assert!(crate::audio::exe_path(me).unwrap().to_lowercase().ends_with(&format!("\\{name}")));
+    }
+
+    #[test]
+    fn a_program_is_found_when_it_starts_and_gone_when_it_ends() {
+        // A stand-in that only waits, under a wanted name.
+        let dir = std::env::temp_dir().join(format!("litetray-finder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("wallpaper32.exe");
+        let windows = std::env::var("SystemRoot").unwrap();
+        std::fs::copy(PathBuf::from(windows).join(r"System32\PING.EXE"), &exe).unwrap();
+        let mut f = Finder::default();
+        f.look();
+        let mut child = std::process::Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let mine = |v: Vec<(String, u32)>, id: u32| v.contains(&("wallpaper32.exe".to_string(), id));
+        let started = mine(f.look(), child.id());
+        let kept = mine(f.look(), child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+        let ended = !mine(f.look(), child.id());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(started && kept && ended, "started {started}, kept {kept}, ended {ended}");
     }
 }
