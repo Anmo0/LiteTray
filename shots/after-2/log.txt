@@ -17,7 +17,7 @@ en-2-tomorrow: window 12,343,582,996 picture 2,333,592,1006
 en-0-hour-light: window 12,0,642,1020 picture 2,0,652,1030
 en-1-hour-light: window 12,445,612,996 picture 2,435,622,1006
 en-2-hour-light: window 12,343,582,996 picture 2,333,592,1006
-ar-0-short: window 12,444,642,1464 picture 2,434,652,1080
+ar-0-short: window 12,0,642,1020 picture 2,0,652,1030
 ar-0-hour: window 12,0,642,1020 picture 2,0,652,1030
 ar-0-since: window 12,0,642,1020 picture 2,0,652,1030
 ar-0-tomorrow: window 12,0,642,1020 picture 2,0,652,1030
