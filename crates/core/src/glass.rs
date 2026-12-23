@@ -351,6 +351,10 @@ impl Material {
         let facing = nx * LIGHT.0 + ny * LIGHT.1;
         let (near, far) = (facing.max(0.0), (-facing).max(0.0));
         let body = (half * 0.95).min(40.0 * self.scale).max(1.0);
+        // The flat middle, most of a large pane: no light reaches it.
+        if depth >= body.max(self.depth * 0.55) {
+            return c;
+        }
         let e = 1.0 - smooth(0.0, body, depth);
         c = c.map(|v| v * (1.0 - self.shade * e * e * near));
         c = mix(c, [1.0; 3], self.glow * e * e * far);
@@ -361,6 +365,10 @@ impl Material {
         // less, across from it.
         let gauss = |x: f32| (-x * x).exp();
         let rw = (0.85 * self.scale).max(0.9);
+        // Further in, nothing of the rim is left to see (under half a step of 255).
+        if depth > rw * 20.0 {
+            return c;
+        }
         let line = gauss((depth - rw * 0.55) / (rw * 0.68));
         let soft = (-depth / (rw * 3.2)).exp();
         let dir = near.powf(1.6) + 0.85 * far.powf(1.2);
@@ -399,7 +407,7 @@ pub fn grain(x: i32, y: i32) -> f32 {
     ((h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 24) as f32 / 255.0 - 0.5
 }
 
-/// The Settings window's glass, as RGB bytes: the scene seen softly through the whole window,
+/// The glass of a window (Settings, the menu), as RGB bytes: the scene seen softly through the whole window,
 /// with thick panes (x, y, w, h, radius) on it.
 pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, scale: f32) -> Vec<u8> {
     let base = if dark { (0.045, 0.43) } else { (0.62, 1.0) };
@@ -413,8 +421,7 @@ pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], da
             let px = x as f32 + 0.5;
             let mut c = [0.0; 3];
             let mut open = 1.0;
-            let mut shade = 1.0;
-            for p in here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach) {
+            for p in here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0) {
                 let f = p.field(px, py);
                 let a = cover(f.0);
                 if a > 0.0 {
@@ -422,11 +429,10 @@ pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], da
                     c = std::array::from_fn(|i| c[i] + b[i] * a);
                     open -= a;
                 }
-                if a < 1.0 {
-                    shade *= 1.0 - m.shade_at(p, px, py);
-                }
             }
             if open > 0.0 {
+                // The panes' shadows, on what lies between them.
+                let shade: f32 = here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py)).product();
                 let g = vibrance(s.soft.at(px, py), 1.5).map(|v| base.0 + tone(v, dark, 1.2) * (base.1 - base.0));
                 c = std::array::from_fn(|i| c[i] + g[i] * shade * open);
             }
@@ -436,17 +442,24 @@ pub fn window(s: &Scene, w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], da
             }
         }
     };
-    // A maximized window is millions of pixels: a few threads for a moment.
+    // A maximized window is millions of pixels, and the menu has to open at once: a few threads
+    // for a moment.
     let line = (w * 3) as usize;
     let mut out = vec![0u8; line * h as usize];
-    let threads = if w * h > 300_000 { std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 6)) } else { 1 };
-    let part = (h as usize).div_ceil(threads);
+    let threads = if w * h > 100_000 { std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 6)) } else { 1 };
+    // Handed out in thin strips: rows with small panes are all edge, and cost several times more.
+    const STRIP: usize = 12;
+    let strips = std::sync::Mutex::new(out.chunks_mut(line * STRIP).enumerate());
     std::thread::scope(|t| {
-        for (k, rows) in out.chunks_mut(line * part).enumerate() {
-            let row = &row;
-            t.spawn(move || rows.chunks_mut(line).enumerate().for_each(|(i, r)| row((k * part + i) as i32, r)));
+        for _ in 0..threads {
+            t.spawn(|| loop {
+                let next = strips.lock().unwrap().next();
+                let Some((k, rows)) = next else { break };
+                rows.chunks_mut(line).enumerate().for_each(|(i, r)| row((k * STRIP + i) as i32, r));
+            });
         }
     });
+    drop(strips);
     out
 }
 
