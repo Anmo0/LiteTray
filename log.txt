@@ -1,0 +1,51 @@
+1920x1080: 0
+screen 1920 x 1080, cores 4
+old before the menu: private 5.4 MB, private working set 3.9 MB
+old first opening: there 30 ms, drawn 62 ms
+old next 14: there median 15 max 18 ms, drawn median 62 max 78 ms; cpu each open+close 16 ms
+old open: private 8 MB, private working set 6.5 MB
+old open and still, cpu in 8 s: 15.625 ms
+old after 16 openings: private 8 MB, private working set 6.5 MB
+new before the menu: private 4.9 MB, private working set 3.5 MB
+new first opening: there 78 ms, drawn 95 ms
+new next 14: there median 54 max 76 ms, drawn median 94 max 111 ms; cpu each open+close 79 ms
+new open: private 8.2 MB, private working set 6.7 MB
+new open and still, cpu in 8 s: 0 ms
+new after 16 openings: private 8.1 MB, private working set 6.6 MB
+old-dark-many: 1294,114 380 x 906
+old-light-many: 1294,114 380 x 906
+old-light-few: 1294,114 380 x 906
+new-light-many: 1274,340 400 x 680
+new-light-few: 1274,648 400 x 372
+new-light-full: 1274,208 400 x 812
+new-wall-dark: 1274,376 400 x 644
+new-dark-many: 1274,340 400 x 680
+new-dark-few: 1274,648 400 x 372
+hand-1-list: 1274,340 400 x 680
+hand-2-list-drag: 1274,340 400 x 680
+hand-3-back: 1274,340 400 x 680
+hand-4-master: 1274,340 400 x 680
+hand-5-together: 1274,376 400 x 644
+menu gone after opening Settings: True
+open, in front: True
+gone after Esc: True
+gone after a click elsewhere: True
+dpi 150: 0
+new-150-dark-many: 951,30 600 x 966
+new-150-list: 951,30 600 x 966
+new-150-light-many: 951,30 600 x 966
+new-150-light-few: 951,438 600 x 558
+dpi back while running: 0
+new-after-dpi: 1274,340 400 x 680
+menu: screen read at 21 ms, painted at 38, open at 50
+menu: screen read at 19 ms, painted at 36, open at 48
+menu: screen read at 20 ms, painted at 30, open at 41
+menu: screen read at 19 ms, painted at 36, open at 48
+menu: screen read at 23 ms, painted at 39, open at 50
+menu: screen read at 20 ms, painted at 37, open at 59
+menu: screen read at 30 ms, painted at 47, open at 58
+menu: screen read at 26 ms, painted at 62, open at 86
+menu: screen read at 24 ms, painted at 60, open at 72
+menu: screen read at 36 ms, painted at 68, open at 80
+menu: screen read at 36 ms, painted at 58, open at 69
+menu: screen read at 20 ms, painted at 35, open at 50
