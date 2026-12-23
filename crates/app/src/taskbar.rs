@@ -62,7 +62,7 @@ const TIMER_HOLD: usize = 1;
 /// The battery percentages' text size (like Windows' own clock).
 pub const TEXT_PX: u8 = 12;
 /// `device` value that draws a minaret (Segoe Fluent Icons has none) instead of a glyph.
-pub const MINARET: char = '\0';
+pub const MINARET: char = litetray_core::notice::glyph::MINARET;
 
 /// Is (u, v) inside the minaret? u: 0..1 across, v: 0..1 top to bottom.
 fn minaret_at(u: f32, v: f32) -> bool {
@@ -77,6 +77,12 @@ fn minaret_at(u: f32, v: f32) -> bool {
     let ring = (0.63..0.68).contains(&v) && dx < 0.27;
     let base = (0.92..1.0).contains(&v) && dx < 0.32;
     crescent || pole || cone || balcony || shaft || ring || base
+}
+
+/// How much of each pixel the minaret covers, 0 to 255 (4x4 supersampled).
+pub fn minaret(w: i32, h: i32) -> Vec<u8> {
+    let at = |x: i32, y: i32, i: i32| minaret_at((x as f32 + ((i % 4) as f32 + 0.5) / 4.0) / w as f32, (y as f32 + ((i / 4) as f32 + 0.5) / 4.0) / h as f32);
+    (0..w * h).map(|p| ((0..16).filter(|&i| at(p % w, p / w, i)).count() * 255 / 16) as u8).collect()
 }
 
 /// Fluent battery glyph for a level, in steps of 10%.
@@ -602,27 +608,13 @@ unsafe fn render(st: &mut State, idx: usize) {
             }
         }
     }
-    // Minarets: 4x4 supersampled coverage, white like the glyphs (alpha comes from luminance).
+    // Minarets: white like the glyphs (alpha comes from luminance).
     let mh = s(18).min(h);
     for (mx, mw) in minarets {
-        let top = (h - mh) / 2;
-        for y in top..top + mh {
-            for x in mx..mx + mw {
-                let mut hits = 0u32;
-                for sy in 0..4 {
-                    for sx in 0..4 {
-                        let u = (x - mx) as f32 + (sx as f32 + 0.5) / 4.0;
-                        let v = (y - top) as f32 + (sy as f32 + 0.5) / 4.0;
-                        if minaret_at(u / mw as f32, v / mh as f32) {
-                            hits += 1;
-                        }
-                    }
-                }
-                let g = hits * 255 / 16;
-                let i = (y * width + x) as usize;
-                if g > 0 && i < px.len() {
-                    px[i] = px[i].max((g << 16) | (g << 8) | g);
-                }
+        for (p, g) in minaret(mw, mh).into_iter().enumerate().map(|(p, g)| (p as i32, g as u32)).filter(|(_, g)| *g > 0) {
+            let i = (((h - mh) / 2 + p / mw) * width + mx + p % mw) as usize;
+            if i < px.len() {
+                px[i] = px[i].max((g << 16) | (g << 8) | g);
             }
         }
     }

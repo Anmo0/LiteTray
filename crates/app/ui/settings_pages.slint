@@ -604,8 +604,14 @@ export component PrayerPage inherits VerticalLayout {
             second: true;
             after: first.preferred-height;
             Group {
-                title: "On the taskbar and its card";
+                title: "What you see";
                 Card {
+                    Row {
+                        title: "Notice at prayer time";
+                        description: "On the screen for 3 seconds, in the look picked in General.";
+                        Toggle { label: "Notice at prayer time"; checked <=> Prefs.prayer-notice; toggled => { Prefs.prayer-notice-toggled(self.checked); } }
+                    }
+                    Divider { }
                     Row {
                         title: "Language";
                         ComboBox { width: 160px; model: ["العربية", "English"]; current-index <=> Prefs.prayer-lang; selected => { Prefs.prayer-lang-changed(self.current-index); } }
