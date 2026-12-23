@@ -55,13 +55,15 @@ Click the tray icon for what you change during the day, in the same glass as Set
 
 ### Prayer times
 - **Next prayer on the taskbar,** beside the batteries, with a minaret: `العصر 1س 05د` until the adhan, then `الإقامة 12د` in green until the iqama. It's on by default; Settings turns it off. Click it for the prayer card, in green and gold: the Umm al-Qura Hijri date, a countdown to the adhan (then the time since it) and to the iqama, and today's times (Sunrise shows when its time ends, 15 minutes later, in place of an iqama). Pick its look: Classic, Timeline or Mihrab.
-- **A notice at prayer time.** When the adhan comes, a notice with a gold mosque says "حان الآن وقت صلاة العصر" (or "It's time for Asr") for 3 seconds, in the look you picked for notices. It never takes the focus. It's on by default; *Notice at prayer time* in Settings → **Prayer times** turns it off.
+- **A notice at prayer time.** When the adhan comes, a notice with a mosque says "حان الآن وقت صلاة العصر" (or "It's time for Asr") for 3 seconds, in the look you picked for notices. It never takes the focus. It's on by default; *Notice at prayer time* in Settings → **Prayer times** turns it off.
 - **Arabic by default,** laid out right to left in a Naskh face (Amiri where installed, else Sakkal Majalla, which comes with Windows' Arabic fonts). English is one switch away in Settings.
 - Umm al-Qura method (Fajr at 18.5°, Isha 90 minutes after Maghrib, 120 in Ramadan), computed on the PC with no internet. Within a minute of the published times in the cities and dates it's tested on. The Hijri date (and so Ramadan) comes only from Windows' own Umm al-Qura calendar.
 - The countdown is drawn larger and semibold than the battery text so it reads at a glance; Settings → General → *Countdown size* picks Normal, Large (default) or Larger. Arabic countdowns use IBM Plex Sans Arabic, which comes inside LiteTray, with digits of equal width, so the text stands still while it counts down. On a light taskbar everything is drawn dark.
 - Pick the city and language in Settings → **Prayer times** (Riyadh by default): 125 main cities in the list, and a search that finds every one of the 4,553 Saudi towns and villages in GeoNames offline, in Arabic or English, plus cities anywhere else. Pressing *Search* also asks open-meteo.com for those: only the name you typed is sent, and those cities use the PC's time zone. Iqama waits default to Fajr 25, Dhuhr 20, Asr 20, Maghrib 10 and Isha 20 minutes; change them with `iqama = 25,20,20,10,20` in `settings.ini`.
 
 <p align="center"><img src="docs/images/prayer_card.png" alt="The prayer card in its three looks: Classic, Timeline and Mihrab" width="100%"></p>
+
+<p align="center"><img src="docs/images/prayer_notice.png" alt="The notice at prayer time, in Arabic and in English" width="100%"></p>
 
 ### Pomodoro
 - **A focus timer on the taskbar** (off by default; turn it on in Settings → **Pomodoro**). Click it to start a 25-minute focus, click again to pause or resume, right-click it to stop. When the focus ends a 5-minute break starts on its own; when the break ends the timer waits for your next click.
