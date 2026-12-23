@@ -16,6 +16,8 @@ pub const BLUE: u32 = 0x60CDFF;
 pub const RED: u32 = 0xFF6B6B;
 pub const AMBER: u32 = 0xFFC95C;
 pub const GREEN: u32 = 0x6CCB5F;
+/// A prayer's: the gold of its card.
+pub const GOLD: u32 = 0xE2BD55;
 
 /// Segoe Fluent Icons.
 pub mod glyph {
@@ -31,6 +33,8 @@ pub mod glyph {
     pub const KEYBOARD: char = '\u{E765}';
     pub const DONE: char = '\u{E73E}';
     pub const CLOSE: char = '\u{E711}';
+    /// Not in the font: `mosque` draws it.
+    pub const MOSQUE: char = '\0';
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +130,36 @@ pub struct Mask {
 
 /// Asks the app for a text: face, pixel height, text, widest it may be, and most lines.
 pub type TextFn<'a> = dyn FnMut(Face, i32, &str, i32, i32) -> Mask + 'a;
+
+/// A mosque with a crescent on its dome and a minaret on each side, `size` pixels square: how
+/// much of each pixel it covers.
+pub fn mosque(size: i32) -> Mask {
+    const N: i32 = 6;
+    let at = |p: i32, i: i32| ((p * N + i) as f32 + 0.5) / (size * N) as f32;
+    let hits = |x: i32, y: i32| (0..N * N).filter(|i| in_mosque(at(x, i % N), at(y, i / N))).count() as i32;
+    let a = (0..size * size).map(|p| (hits(p % size, p / size) * 255 / (N * N)) as u8).collect();
+    Mask { w: size, h: size, line_h: size, a }
+}
+
+/// Is (u, v) inside the mosque? Both 0 to 1, from the top left.
+fn in_mosque(u: f32, v: f32) -> bool {
+    let circle = |x: f32, y: f32, r: f32| (u - x).powi(2) + (v - y).powi(2) <= r * r;
+    // From the middle, and from the nearer minaret's middle.
+    let (d, m) = ((u - 0.5).abs(), (u - 0.105).abs().min((u - 0.895).abs()));
+    let within = |from: f32, to: f32| v >= from && v < to;
+    // Narrowing to a point `h` above `v0`, rounded like a dome.
+    let arch = |v0: f32, h: f32| (1.0 - ((v0 - v) / h).clamp(0.0, 1.0).powf(1.7)).powf(0.8);
+    let crescent = circle(0.5, 0.10, 0.062) && !circle(0.528, 0.082, 0.052);
+    let dome = within(0.235, 0.50) && d < 0.23 * arch(0.50, 0.265) || within(0.50, 0.585) && d < 0.23 - 0.19 * (v - 0.50);
+    let door = within(0.69, 0.93) && d < 0.072 * arch(0.775, 0.085);
+    let hall = within(0.585, 0.635) && d < 0.255 || within(0.635, 0.93) && d < 0.29 || within(0.80, 0.93) && d < 0.44;
+    let minaret = within(0.27, 0.39) && m < 0.052 * (v - 0.27) / 0.12
+        || within(0.39, 0.93) && m < 0.045
+        || within(0.43, 0.468) && m < 0.073
+        || within(0.60, 0.63) && m < 0.062
+        || m * m + (v - 0.255).powi(2) <= 0.0185 * 0.0185;
+    crescent || within(0.16, 0.26) && d < 0.013 || dome || hall && !door || minaret || within(0.93, 0.975) && d < 0.47
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {

@@ -59,6 +59,7 @@ impl App {
         p.set_pomodoro_sound(self.settings.pomodoro_sound);
         p.set_counter_size(litetray_core::settings::COUNTER_SIZES.iter().position(|s| *s == self.settings.counter_size).unwrap_or(1) as i32);
         p.set_prayer_style(self.settings.prayer_style as i32);
+        p.set_prayer_notice(self.settings.prayer_notice);
         p.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
         let (labels, current) = self.city_menu();
         p.set_prayer_cities(ModelRc::new(VecModel::from(labels.into_iter().map(SharedString::from).collect::<Vec<_>>())));
