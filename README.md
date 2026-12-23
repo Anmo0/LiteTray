@@ -211,7 +211,7 @@ LiteTray isn't affiliated with SteelSeries, Razer, OBS, VB-Audio, TranslucentTB 
 
 LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PARTY.md) has the full notices for what it adapts or includes.
 
-<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" height="80"></a>
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" alt="Made with Slint" height="72"></picture></a>
 
 - **Glass:** the optics are adapted from [rust-glass](https://github.com/MasterKPG/rust-glass) by Mohammad Amara (MIT).
 - **Arabic countdown font:** cut down from [IBM Plex Sans Arabic](https://github.com/IBM/plex) and renamed "LiteTray Arabic" (SIL Open Font License 1.1).
@@ -231,7 +231,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 - **الصوت يتبع السماعة (اختياري):** تشغّل السماعة ويتحول الصوت لها، وتطفيها ويرجع. ياخذ ثانيتين إلى ثلاث مع سماعات SteelSeries وHyperX وCorsair وRazer اللاسلكية، وأطول شوي مع البلوتوث وLogitech. مع السونار ينقل مخرج السونار نفسه. تفعّله من الإعدادات > Sound > **Follow the headset**. ولو تستخدم ميزة "Backup device switch" في SteelSeries GG، شغّل وحدة منهم بس.
 - **كتم المايك بزر (اختياري):** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
 - **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
-- **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشات مع بعض، و`Ctrl+Alt+أعلى/أسفل`.
+- **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشات مع بعض، و`Ctrl+Alt+Up/Down`.
 - **البطاريات على شريط المهام:** بطارية الماوس والسماعة في أقصى اليسار، وتضغط عليها تطلع لك بطاقة بالتفاصيل بخمسة أشكال تختار منها. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
 - **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. على تقويم أم القرى وبدون إنترنت، والبطاقة لها ثلاثة أشكال.
 - **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة، والعدّاد بالثواني على شريط المهام. لما تخلص الجولة يطلع لك إشعار فيه أزرار: تاخذ الاستراحة أو تزيد 5 دقايق. ضغطة تبدأ وتوقف مؤقتًا، وكلك يمين ينهيه، وضغطة مطوّلة تفتح لك التحكم كامل. تشغّله من الإعدادات > Pomodoro.
@@ -242,7 +242,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **التكاملات (اختيارية):** من الإعدادات تقدر تفعّل Sonar وVoicemeeter وOBS وTranslucentTB وWallpaper Engine وApollo بزر، والبرنامج يوريك أيها مثبت عندك.
 
-**الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في open-meteo.com إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
+**الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في `open-meteo.com` إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
 
 كل هذا وهو ياخذ **تقريبًا 40 ميقا رام (20 منها خاصة فيه) و0.2 إلى 0.3٪ من نواة معالج وحدة** بعد ما يستقر، حسب قياس 10 دقايق على جهازي بنسخة 1.5.2. يعني ذاكرة أقل بـ **93٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض. أول 4 دقايق بعد التشغيل ياخذ أكثر (8 إلى 11٪ من نواة).
 
