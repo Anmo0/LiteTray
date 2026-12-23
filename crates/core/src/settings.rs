@@ -428,12 +428,19 @@ impl Settings {
             }
         }
         flush(sec, &mut s);
-        // Before 1.4 the strip showed only devices picked in tray_batteries, out of the three built-in
+        // Before 1.4 the strip showed only devices picked in tray_batteries, out of the built-in
         // ones. Keep that choice: the built-ins that weren't picked stay hidden.
         if let (false, Some(picked)) = (saw_hidden, legacy_tray) {
             if !picked.is_empty() {
-                s.tray_hidden = ["viper", "nova7", "dongle"].iter().filter(|k| !picked.iter().any(|p| p == *k)).map(|k| k.to_string()).collect();
+                s.tray_hidden = ["viper", "nova7"].iter().filter(|k| !picked.iter().any(|p| p == *k)).map(|k| k.to_string()).collect();
             }
+        }
+        // The GAMING DONGLE left the battery list (owner, 2026-12-22: it has no battery to read).
+        // Its "on" only meant plugged in, so a headset switch set to it never fired.
+        s.tray_hidden.retain(|k| k != REMOVED_DONGLE);
+        if s.headset_key == REMOVED_DONGLE {
+            s.headset_key.clear();
+            s.headset_name.clear();
         }
         // A settings file from before integrations existed belongs to the owner's own install,
         // which used Sonar, Voicemeeter and OBS: keep them on so nothing changes for it.
@@ -445,6 +452,9 @@ impl Settings {
         s
     }
 }
+
+/// The key the GAMING DONGLE had in the battery list.
+const REMOVED_DONGLE: &str = "dongle";
 
 fn list(v: &str) -> Vec<String> {
     v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
@@ -512,7 +522,7 @@ mod tests {
                 },
             ],
             monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
-            tray_hidden: vec!["dongle".into()],
+            tray_hidden: vec!["nova7".into()],
             layout_fix: false,
             keep_translucenttb: false,
             keep_wallpaper: false,
@@ -598,10 +608,25 @@ mod tests {
         assert!(!Settings::from_text("[general]\nfirst_run_done = false\n").sonar);
     }
     #[test]
+    fn a_saved_gaming_dongle_is_dropped() {
+        // Up to 1.5 the battery list had the GAMING DONGLE (no battery to read, always "on").
+        // A headset switch set to it goes back to "pick a headset"; the rest stays.
+        let s = Settings::from_text("[general]\ntray_hidden = dongle,nova7\nheadset_switch = true\nheadset_key = dongle\nheadset_name = GAMING DONGLE headset\nheadset_on = Sonar\nheadset_off = Monitor\n");
+        assert_eq!(s.tray_hidden, vec!["nova7".to_string()]);
+        assert_eq!((s.headset_key.as_str(), s.headset_name.as_str()), ("", ""));
+        assert!(s.headset_switch);
+        assert_eq!((s.headset_on.as_str(), s.headset_off.as_str()), ("Sonar", "Monitor"));
+        // Another headset's pick isn't touched.
+        let s = Settings::from_text("[general]\nheadset_switch = true\nheadset_key = nova7\nheadset_name = Arctis Nova 7\n");
+        assert_eq!((s.headset_key.as_str(), s.headset_name.as_str()), ("nova7", "Arctis Nova 7"));
+    }
+    #[test]
     fn old_tray_picks_become_hidden_built_ins() {
         // 1.3 picked strip devices out of the three built-ins: the unpicked ones stay off.
         let s = Settings::from_text("[general]\ntray_batteries = viper,nova7\n");
-        assert_eq!(s.tray_hidden, vec!["dongle".to_string()]);
+        assert!(s.tray_hidden.is_empty());
+        let s = Settings::from_text("[general]\ntray_batteries = viper\n");
+        assert_eq!(s.tray_hidden, vec!["nova7".to_string()]);
         // Nothing picked (every new install before 1.4): show every detected device.
         assert!(Settings::from_text("[general]\ntray_batteries = \n").tray_hidden.is_empty());
         // Once saved in the new form, the old key no longer matters.

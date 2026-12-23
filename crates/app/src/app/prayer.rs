@@ -146,7 +146,6 @@ impl App {
             c.set_title_text(if ar { "مواقيت الصلاة" } else { "Prayer Times" }.into());
             // Once the adhan has gone, count the time since it (owner, 2026-12-05: not "Now").
             let passed = now >= n.adhan;
-            c.set_passed(passed);
             c.set_progress(p::progress(now, &today, &n));
             c.set_adhan_label(match (ar, passed) {
                 (true, false) => "الأذان بعد",
@@ -163,10 +162,20 @@ impl App {
             c.set_city(if ar { city.ar.as_ref() } else { city.name.as_ref() }.into());
             let tomorrow = n.prayer == 0 && n.adhan >= 86_400;
             c.set_next_name(if tomorrow { if ar { format!("{name} غدًا") } else { format!("{name} (tomorrow)") } } else { name.to_string() }.into());
+            c.set_ring_name(name.into());
             let at = |secs: u32| p::clock_in(secs / 60, lang);
-            c.set_adhan_in(p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang).into());
+            c.set_ring_note(match (passed, tomorrow, ar) {
+                (true, _, _) => c.get_adhan_label(),
+                (_, true, true) => format!("غدًا {}", at(n.adhan)).into(),
+                (_, true, false) => format!("Tomorrow {}", at(n.adhan)).into(),
+                _ => format!("{} {}", c.get_col_adhan(), at(n.adhan)).into(),
+            });
+            let adhan_in = p::countdown_in(if passed { now - n.adhan } else { n.adhan - now }, lang);
+            let iqama_in = p::countdown_in(n.iqama.saturating_sub(now), lang);
+            c.set_widest(p::widest(&adhan_in, &iqama_in).into());
+            c.set_adhan_in(adhan_in.into());
             c.set_adhan_at(at(n.adhan).into());
-            c.set_iqama_in(p::countdown_in(n.iqama.saturating_sub(now), lang).into());
+            c.set_iqama_in(iqama_in.into());
             c.set_iqama_at(at(n.iqama).into());
             let mut k = 0;
             let rows: Vec<PrayerRow> = (0..6)

@@ -397,6 +397,13 @@ pub fn countdown_in(secs: u32, lang: Lang) -> String {
 }
 
 
+/// The longer of two countdowns with every digit a 0: the card sizes both by it, so they match
+/// and keep their size from one second to the next, whatever the digits.
+pub fn widest(a: &str, b: &str) -> String {
+    let longer = if b.chars().count() > a.chars().count() { b } else { a };
+    longer.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect()
+}
+
 /// Taskbar form: "1h 05m" / "1س 05د".
 pub fn short_in(secs: u32, lang: Lang) -> String {
     match lang {
@@ -797,6 +804,13 @@ mod tests {
         assert!(p > 0.0 && p < 1.0);
         // Before Fajr: from last night's Isha, so it is well along by 4 AM.
         assert!(at(240) > 0.7 && at(240) < 1.0);
+    }
+
+    #[test]
+    fn both_countdowns_are_sized_by_the_longer_one() {
+        assert_eq!(widest("54m 57s", "1h 14m 57s"), "0h 00m 00s");
+        assert_eq!(widest("12m 03s", "8m 57s"), "00m 00s");
+        assert_eq!(widest("9:52:16", "10:17:16"), "00:00:00");
     }
 
     #[test]
