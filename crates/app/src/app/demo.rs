@@ -35,11 +35,11 @@ impl App {
         use litetray_core::battery::Reading;
         let b = |k: &str, n: &str, kind, level| Status { key: k.into(), name: n.into(), kind, level };
         let l = |p, c| Level::Battery(Reading { percent: p, charging: c });
-        let v = vec![b("1", "Mouse", Kind::Mouse, l(82, false)), b("2", "Headset", Kind::Headset, l(64, true)), b("3", "Keyboard", Kind::Keyboard, l(8, false)), b("4", "USB headset", Kind::Headset, Level::Connected)];
+        let v = vec![b("1", "Mouse", Kind::Mouse, l(82, false)), b("2", "Headset", Kind::Headset, l(64, true)), b("3", "Keyboard", Kind::Keyboard, l(8, false))];
         self.low_armed = vec![("3".into(), false)];
         self.battery_last.clear();
         self.batteries = v;
-        self.settings.tray_hidden = vec!["3".into(), "4".into()];
+        self.settings.tray_hidden = vec!["3".into()];
         let s = &mut self.settings;
         (s.prayer, s.pomodoro, s.layout_fix, s.mic_mute, s.brightness_link) = (true, true, true, true, true);
         (s.sonar, s.voicemeeter, s.obs_sync, s.keep_translucenttb) = (false, true, true, true);
