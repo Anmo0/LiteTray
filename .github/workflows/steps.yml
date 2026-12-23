@@ -1,0 +1,17 @@
+# TEMPORARY BRANCH ONLY: tries the history steps in Git Bash on Windows, against local copies. Pushes nothing.
+name: Steps
+on:
+  push:
+    branches: [tmp/readme-shots]
+    paths: ['steps/**']
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - shell: cmd
+        run: '"C:\Program Files\Git\bin\bash.exe" --login steps/rewrite.sh'
+      - shell: cmd
+        run: '"C:\Program Files\Git\bin\bash.exe" --login steps/check.sh'
