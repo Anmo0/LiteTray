@@ -8,12 +8,15 @@ sidebar-batteries: window 362,73,1558,947 picture 328,39,1592,981
 sidebar-pomodoro: window 362,73,1558,947 picture 328,39,1592,981
 dpi100: 0
 max: -8,-8,1928,1040
+dpi125: 0
+menu-1: window 1113,303,1613,1008 picture 1083,273,1643,1038
+menu-2: window 1113,303,1613,1008 picture 1083,273,1643,1038
 dpi150: 0
 strip-en: strip 12,1008,497,1080
 strip-running-en: strip 12,1008,501,1080
-strip-en-click-363703: strip 12,1008,501,1080
-strip-en-click-364500: strip 12,1008,497,1080
-strip-en-skip-365281: strip 12,1008,492,1080
+strip-en-click-346484: strip 12,1008,501,1080
+strip-en-click-347328: strip 12,1008,497,1080
+strip-en-skip-348187: strip 12,1008,492,1080
 strip-stopped-en: strip 12,1008,537,1080
 strip-break-en: strip 12,1008,492,1080
 pomodoro notice 358,672,1561,924
@@ -27,12 +30,12 @@ battery-1: window 12,600,522,996 picture 0,570,552,1026
 battery-2: window 12,447,522,996 picture 0,417,552,1026
 battery-3: window 12,675,522,996 picture 0,645,552,1026
 battery-4: window 12,504,522,996 picture 0,474,552,1026
-flyout: window 981,0,1551,1038 picture 951,0,1581,1068
+flyout: window 951,150,1551,996 picture 921,120,1581,1026
 strip-ar: strip 12,1008,522,1080
 strip-running-ar: strip 12,1008,522,1080
-strip-ar-click-439031: strip 12,1008,522,1080
-strip-ar-click-439890: strip 12,1008,522,1080
-strip-ar-skip-440750: strip 12,1008,509,1080
+strip-ar-click-422218: strip 12,1008,522,1080
+strip-ar-click-423000: strip 12,1008,522,1080
+strip-ar-skip-423796: strip 12,1008,509,1080
 strip-stopped-ar: strip 12,1008,520,1080
 strip-break-ar: strip 12,1008,509,1080
 pomodoro notice 443,672,1476,924
