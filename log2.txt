@@ -1,0 +1,12 @@
+﻿1920x1080: 0
+screen 1920 x 1080
+1.5.8, timer off: 0.2 wakes/s, 0 ms CPU in 12 s, 5.1 MB
+new, timer off: 3.2 wakes/s, 0 ms CPU in 12 s, 4.6 MB
+notice e2-new: 619,808,1301,976 front= / 
+new, on and waiting: 18.2 wakes/s, 0 ms CPU in 12 s, 4.6 MB
+new, running: 4.7 wakes/s, 0 ms CPU in 12 s, 4.6 MB
+open True
+new, running with the controls open: 4.2 wakes/s, 0 ms CPU in 12 s, 5.9 MB
+new, running, controls closed again: 4.3 wakes/s, 0 ms CPU in 12 s, 5.9 MB
+found 'Notifications No new notifications (Do not disturb on)' ControlType.Button
+pressed
