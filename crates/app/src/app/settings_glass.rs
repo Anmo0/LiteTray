@@ -8,8 +8,9 @@
 //! transparency effects are off, and can't bend anything. Closing Settings ends all of it.
 
 use crate::*;
-use litetray::behind::Lens;
+use litetray::behind;
 use litetray_core::glass::{self, Scene};
+use litetray_core::placement::cells_on;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use windows::Win32::Foundation::{COLORREF, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_CLOAKED, DWMWA_TEXT_COLOR, DWMWINDOWATTRIBUTE};
@@ -63,6 +64,7 @@ impl App {
             if let Some(w) = &self.settings_win {
                 w.global::<Prefs>().set_glass(Default::default());
             }
+            self.settings_closed();
         } else if unsafe { GetForegroundWindow() }.0 as isize == g.hwnd {
             self.ask_glass(false, false);
         }
@@ -187,20 +189,26 @@ impl Desk {
         (x0, y0, f(r.right - self.at.left + more + CELL - 1, self.w), f(r.bottom - self.at.top + more + CELL - 1, self.h))
     }
 
-    /// Photographs the desktop again; true when it has changed. What the window covers comes
-    /// through the lens, or stays as it was last seen without one. Settings is never hidden from
-    /// anyone else's screenshots or recordings.
-    fn look(&mut self, hwnd: HWND, lens: Option<&Lens>) -> bool {
+    /// Photographs the desktop again; true when it has changed. What the window covers is looked
+    /// at `through` it, or stays as it was last seen. Settings is never hidden from anyone else's
+    /// screenshots or recordings.
+    fn look(&mut self, hwnd: HWND, through: bool) -> bool {
         let under = self.cells(whole(hwnd), 24);
         let mut changed = 0;
         if let Some(px) = osd::grab(self.at, CELL) {
             changed += self.renew((0, 0, self.w, self.h), &px, under);
         }
-        let (x0, y0, x1, y1) = under;
-        let part = RECT { left: self.at.left + x0 * CELL, top: self.at.top + y0 * CELL, right: self.at.left + x1 * CELL, bottom: self.at.top + y1 * CELL };
-        if let Some(px) = lens.and_then(|l| l.look(part, CELL, hwnd)) {
-            changed += self.renew(under, &px, (0, 0, 0, 0));
+        if through {
+            // One monitor at a time: see `cells_on`.
+            let on: Vec<_> = ddc::displays().iter().filter_map(|(_, _, m)| cells_on(under, (self.at.left, self.at.top), CELL, (m.left, m.top, m.right, m.bottom))).collect();
+            let at = |c: &(i32, i32, i32, i32)| RECT { left: self.at.left + c.0 * CELL, top: self.at.top + c.1 * CELL, right: self.at.left + c.2 * CELL, bottom: self.at.top + c.3 * CELL };
+            let looks = behind::look(hwnd, CELL, &on.iter().map(at).collect::<Vec<_>>());
+            paths::log(&format!("settings glass: looked, {} of {} parts", looks.iter().flatten().count(), on.len()));
+            for (part, px) in on.iter().zip(looks) {
+                changed += px.map_or(0, |px| self.renew(*part, &px, (0, 0, 0, 0)));
+            }
         }
+        let (x0, y0, x1, y1) = under;
         // A blinking cursor isn't worth painting for.
         changed * 2000 > ((x1 - x0) * (y1 - y0)) as usize
     }
@@ -233,7 +241,7 @@ impl Desk {
 
 /// A number for the windows that stand behind this one: which, where, and what they are called
 /// (a browser's title changes with its page).
-fn behind(hwnd: HWND) -> u64 {
+fn stage_of(hwnd: HWND) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut sum = DefaultHasher::new();
     let mut next = unsafe { GetWindow(hwnd, GW_HWNDNEXT) };
@@ -311,19 +319,16 @@ fn work(rx: Receiver<Ask>) {
             }
             desk = Desk::new();
             changed = true;
-            stage = behind(hwnd);
+            stage = stage_of(hwnd);
             seen = Instant::now();
         } else if let Some(d) = &mut desk {
-            let now = behind(hwnd);
+            let now = stage_of(hwnd);
             if now != stage || ask.look && seen.elapsed() > Duration::from_millis(1500) {
-                // The lens brings Direct3D into memory, so it lives for this one picture.
-                let lens = Lens::new();
-                changed = d.look(hwnd, lens.as_ref());
-                paths::log(&format!("settings glass: looked, lens {}", lens.is_some()));
+                changed = d.look(hwnd, true);
                 (stage, seen) = (now, Instant::now());
             } else if settled {
                 // What the window has just uncovered can be read off the screen.
-                changed = d.look(hwnd, None);
+                changed = d.look(hwnd, false);
             }
         }
         let same = ask.dark == last.dark && ask.panes == last.panes && ask.scale == last.scale && !ask.moved;

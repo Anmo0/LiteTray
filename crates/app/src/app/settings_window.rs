@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// How long Settings stays in memory after it was closed.
+const KEEP_CLOSED: Duration = Duration::from_secs(120);
+
 impl App {
     /// (id, display name) for the device pickers: active outputs, plus any missing device a
     /// setup still uses (setups are never deleted because a device is missing).
@@ -143,6 +146,9 @@ impl App {
             let Ok(w) = SettingsWindow::new() else { return };
             wire_settings(&w);
             follow(&w);
+            if let Some((_, page)) = self.settings_left {
+                w.global::<Prefs>().set_page(page);
+            }
             self.settings_win = Some(w);
         }
         let was_open = self.settings_win.as_ref().is_some_and(|w| w.window().is_visible());
@@ -161,6 +167,21 @@ impl App {
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
+    }
+
+    /// Settings was closed. It is kept a while, so opening it again is instant, and then given
+    /// back: most days it isn't opened at all, and it is the largest thing in memory.
+    pub(crate) fn settings_closed(&mut self) {
+        let Some(w) = &self.settings_win else { return };
+        self.settings_left = Some((Instant::now(), w.global::<Prefs>().get_page()));
+        slint::Timer::single_shot(KEEP_CLOSED + Duration::from_secs(1), || with_app(|a| {
+            // Opened, or opened and closed again, in the meantime: then it isn't time yet.
+            let due = a.settings_left.is_some_and(|(at, _)| at.elapsed() >= KEEP_CLOSED);
+            if due && a.settings_win.as_ref().is_some_and(|w| !w.window().is_visible()) {
+                a.settings_win = None;
+                paths::log("settings: given back");
+            }
+        }));
     }
 
     /// Puts the window in its look.

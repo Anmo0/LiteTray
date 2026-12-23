@@ -50,6 +50,17 @@ pub fn beside_taskbar(size: (i32, i32), at: (i32, i32), monitor: Rect, work: Rec
     }
 }
 
+/// The cells of `area` (cells of `cell` pixels, counted from the screen point `origin`) that lie
+/// wholly on `monitor`, or None when there are none. A picture of the screen is taken one monitor
+/// at a time: Windows' magnification.dll reads outside its memory, and ends the process, when a
+/// part reaches over a monitor's edge.
+pub fn cells_on(area: Rect, origin: (i32, i32), cell: i32, monitor: Rect) -> Option<Rect> {
+    let up = |v: i32| (v + cell - 1).div_euclid(cell);
+    let (l, t) = (area.0.max(up(monitor.0 - origin.0)), area.1.max(up(monitor.1 - origin.1)));
+    let (r, b) = (area.2.min((monitor.2 - origin.0).div_euclid(cell)), area.3.min((monitor.3 - origin.1).div_euclid(cell)));
+    (l < r && t < b).then_some((l, t, r, b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +127,18 @@ mod tests {
         // A side screen at -1920,200 (1920x1080) with an auto-hidden 48 px taskbar.
         let mon = (-1920, 200, 0, 1280);
         assert_eq!(popup_bottom(1280, mon, Some((-1920, 1278, 0, 1326))), 1232);
+    }
+
+    #[test]
+    fn a_picture_stays_on_one_monitor() {
+        // Settings maximized on the owner's main screen and a margin around it: the part
+        // (-32, 0) to (2560, 1424), which crashed magnification.dll.
+        let (origin, area) = ((-1920, 0), (472, 0, 1120, 356));
+        let (main, side) = ((0, 0, 2560, 1440), (-1920, 200, 0, 1280));
+        assert_eq!(cells_on(area, origin, 4, main), Some((480, 0, 1120, 356)));
+        assert_eq!(cells_on(area, origin, 4, side), Some((472, 50, 480, 320)));
+        assert_eq!(cells_on((500, 0, 600, 100), origin, 4, side), None, "nothing of it there");
+        // A monitor that starts or ends inside a cell gives only its whole cells.
+        assert_eq!(cells_on((0, 0, 100, 100), (0, 0), 4, (6, 3, 205, 203)), Some((2, 1, 51, 50)));
     }
 }

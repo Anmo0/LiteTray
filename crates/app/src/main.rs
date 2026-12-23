@@ -93,6 +93,8 @@ struct App {
     menu: Option<app::MenuGlass>,
     menu_apps: Vec<String>,
     settings_win: Option<SettingsWindow>,
+    /// When Settings was closed, and the page it showed then.
+    settings_left: Option<(Instant, i32)>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
     /// Where the board's tiles lie in it: x, y, width, height.
@@ -256,6 +258,11 @@ fn main() {
     if std::env::args().any(|a| a == "--wallpaper-snapshot") {
         std::process::exit(litetray::wallpaper::snapshot());
     }
+    // Child process: what lies behind the Settings window, for its glass (see behind).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == litetray::behind::ARG) {
+        std::process::exit(litetray::behind::child(&args[1..]));
+    }
     // The UI thread is a COM STA: ShellExecute (and winit's OLE use) need it.
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
@@ -330,6 +337,7 @@ fn main() {
         menu: None,
         menu_apps: Vec::new(),
         settings_win: None,
+        settings_left: None,
         glass: None,
         board_tiles: Default::default(),
         status: String::new(),
