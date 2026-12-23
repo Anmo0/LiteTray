@@ -25,6 +25,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          git config user.name ci; git config user.email ci@localhost
           git add -f shots
-          git -c user.name=ci -c user.email=ci@localhost commit -qm "shots [skip ci]"
+          git commit -qm "shots [skip ci]"
           git pull -q --rebase origin tmp/readme-shots; git push -q origin HEAD:tmp/readme-shots
