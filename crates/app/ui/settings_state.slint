@@ -132,6 +132,9 @@ export global Prefs {
     // 0 = Arabic, 1 = English.
     in-out property <int> prayer-lang;
     callback prayer-lang-changed(int);
+    // LiteTray's notice when a prayer's time comes.
+    in-out property <bool> prayer-notice;
+    callback prayer-notice-toggled(bool);
     // Prayer card look: 0 = Classic, 1 = Timeline, 2 = Mihrab.
     in-out property <int> prayer-style;
     callback prayer-style-changed(int);
