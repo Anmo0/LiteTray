@@ -7,12 +7,13 @@ sidebar-general: window 362,73,1558,947 picture 328,39,1592,981
 sidebar-batteries: window 362,73,1558,947 picture 328,39,1592,981
 sidebar-pomodoro: window 362,73,1558,947 picture 328,39,1592,981
 dpi100: 0
+max: -8,-8,1928,1040
 dpi150: 0
 strip-en: strip 12,1008,497,1080
 strip-running-en: strip 12,1008,501,1080
-strip-en-click-328625: strip 12,1008,501,1080
-strip-en-click-329421: strip 12,1008,497,1080
-strip-en-skip-330203: strip 12,1008,492,1080
+strip-en-click-363703: strip 12,1008,501,1080
+strip-en-click-364500: strip 12,1008,497,1080
+strip-en-skip-365281: strip 12,1008,492,1080
 strip-stopped-en: strip 12,1008,537,1080
 strip-break-en: strip 12,1008,492,1080
 pomodoro notice 358,672,1561,924
@@ -29,9 +30,9 @@ battery-4: window 12,504,522,996 picture 0,474,552,1026
 flyout: window 981,0,1551,1038 picture 951,0,1581,1068
 strip-ar: strip 12,1008,522,1080
 strip-running-ar: strip 12,1008,522,1080
-strip-ar-click-404468: strip 12,1008,522,1080
-strip-ar-click-405343: strip 12,1008,522,1080
-strip-ar-skip-406140: strip 12,1008,509,1080
+strip-ar-click-439031: strip 12,1008,522,1080
+strip-ar-click-439890: strip 12,1008,522,1080
+strip-ar-skip-440750: strip 12,1008,509,1080
 strip-stopped-ar: strip 12,1008,520,1080
 strip-break-ar: strip 12,1008,509,1080
 pomodoro notice 443,672,1476,924
