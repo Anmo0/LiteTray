@@ -18,6 +18,11 @@ Everything here works with plain Windows: no other app needed. This page follows
 
 <p align="center"><img src="docs/promo/replaces.png" alt="What LiteTray does: sound setups, app volume, brightness, batteries, prayer times, Pomodoro, layout fix, looks and integrations" width="100%"></p>
 
+### The panel
+Click the tray icon for what you change during the day, in the same glass as Settings: the volume and where the sound goes, a slider for each app, brightness, batteries and Keep Awake. The apps that play now stand first, as many as fit, and *All apps* opens the rest. Press the name of a part (Sound, Display, Batteries) to open its page in Settings; `Esc` goes back or closes.
+
+<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries and Keep Awake" width="440"></p>
+
 ### Sound
 - **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes a setup for each of your real outputs (up to four, when there are at least two), so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists each setup on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
 - **Pin Release** (under *More options for each setup*). A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
@@ -26,7 +31,7 @@ Everything here works with plain Windows: no other app needed. This page follows
   - **With SteelSeries Sonar** (the Sonar integration on, and Sonar lists the headset): LiteTray moves Sonar's output instead, since Windows plays to Sonar and Sonar picks the real device. On: Sonar goes to the headset. Off: Sonar goes back to where it played before, or to your speakers or monitor, never to another headset or dongle that isn't worn, and outputs that play in another room (like Steam's streaming speakers) come last. No setups are needed then, so Settings hides the two setup pickers.
   - **Keep Sonar's devices in your order** (Settings → Sound, with the Sonar integration on; off until you turn it on). Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray remembers your order for its outputs and microphones and puts it back.
   - **Using SteelSeries GG already?** Its own *Backup device switch* (GG → Settings → Sonar) does the same for SteelSeries headsets: put the headset first and your monitor or speakers next in its priority list and turn on the switch for when the wireless headset turns off. Use one of the two, not both.
-- **Per-app volume** with each app's icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
+- **Per-app volume** with each app's own name and icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
 
 ### Monitors
 - **Brightness over DDC/CI** for each external monitor, with per-monitor min/max calibration, an optional link that moves all monitors together, and `Ctrl+Alt+Up/Down` for ±10%.
@@ -42,7 +47,7 @@ Everything here works with plain Windows: no other app needed. This page follows
   - **SteelSeries:** Arctis 1, 7, 7+, 7P, 7X, 9, Pro, Nova 3P, Nova 5, Nova 7 (all versions) and Nova Pro Wireless.
   - **HyperX:** Cloud II Wireless and Cloud Alpha Wireless. **Corsair:** Void, HS70, HS75 and HS80 wireless.
   - Only read requests are sent. The protocol facts come from Solaar (Logitech), OpenRazer (Razer) and HeadsetControl (headsets); the code is LiteTray's own. Only the Viper V3 Pro and Arctis Nova 7 are tested on hardware so far: if your device reads wrong, open an issue.
-  - A "GAMING DONGLE" headset shows as connected (it has no battery report).
+  - A headset whose dongle sends no battery level (such as "GAMING DONGLE", USB 0124:0C21) isn't in the battery list; it stays a sound output.
 - **A device LiteTray doesn't know yet:** Settings → Batteries → **Let your AI add it** copies a ready prompt with this PC's device list. Paste it into an AI that can work on your PC (Codex, Claude Code, Antigravity and the like). It finds the device's battery protocol and writes `%APPDATA%\LiteTray\batteries.ini`, a short file that says which request to send and where the level is in the reply. LiteTray reads it when the battery flyout opens, and the Batteries page shows any line it couldn't read. The prompt tells the AI to send read requests only. Or press **Save list** there and attach the list to an [issue](../../issues).
 - Every detected device shows on the taskbar; hide one in Settings → **Batteries**. Settings lists only the devices this PC has.
 
@@ -227,6 +232,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **[حمّل آخر نسخة](../../releases/latest)**، حط `litetray.exe` في مجلد تقدر تكتب فيه، وشغّله. ما يحتاج تثبيت.
 
+- **كل شي من أيقونة وحدة:** اضغط على الأيقونة جنب الساعة وتطلع لك لوحة فيها الصوت وصوت كل برنامج (الشغّال الحين أول) والسطوع والبطاريات وإبقاء الجهاز صاحي. وتضغط على اسم القسم تنفتح صفحته في الإعدادات.
 - **الصوت بزر واحد:** `Ctrl+Alt+S` يبدّل بين السماعة والسبيكر وغيرها. من أول تشغيل يجهّز لك إعداد لكل مخرج صوت حقيقي عندك (لين أربعة).
 - **الصوت يتبع السماعة (اختياري):** تشغّل السماعة ويتحول الصوت لها، وتطفيها ويرجع. ياخذ ثانيتين إلى ثلاث مع سماعات SteelSeries وHyperX وCorsair وRazer اللاسلكية، وأطول شوي مع البلوتوث وLogitech. مع السونار ينقل مخرج السونار نفسه. تفعّله من الإعدادات > Sound > **Follow the headset**. ولو تستخدم ميزة "Backup device switch" في SteelSeries GG، شغّل وحدة منهم بس.
 - **كتم المايك بزر (اختياري):** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
