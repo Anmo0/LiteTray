@@ -90,7 +90,7 @@ foreach($lang in 'en','ar'){
   foreach($k in 0..2){ Cmd "pstyle=$k"; Cmd "pcard=$h"; Start-Sleep 1; Around "prayer-$lang-$k" (Win 'LiteTray Prayer Times') 30; if($k -eq 0){ $r=Rect (Win 'LiteTray Prayer Times'); Shot "corner-prayer-$lang" 0 ([math]::Max(0,$r.t-30)) 1000 ($SH-[math]::Max(0,$r.t-30)) }; Cmd "pcard=$h" }
   if($lang -eq 'en'){
     foreach($k in 0..4){ Cmd "bstyle=$k"; Cmd "card=$h"; Start-Sleep 1; Around "battery-$k" (Win 'LiteTray Batteries') 30; if($k -eq 0){ $r=Rect (Win 'LiteTray Batteries'); Shot 'corner-battery' 0 ([math]::Max(0,$r.t-30)) 1000 ($SH-[math]::Max(0,$r.t-30)) }; Cmd "card=$h" }
-    foreach($k in 0..4){ foreach($w in 'bright','sound','mic'){ Cmd "style=$k"; Cmd "$w=1"; Shot "notice-$k-$w" ($SW/2-420) ($SH-560) 840 480 } }
+    foreach($k in 0..4){ foreach($w in 'bright','sound','mic'){ Cmd "style=$k"; Cmd "$w=1"; Shot "notice-$k-$w" ($SW/2-420) ($SH-560) 840 480 }; foreach($l in 'ar','en'){ Cmd "adhan=$l"; Shot "adhan-$k-$l" ($SW/2-420) ($SH-560) 840 480 } }
     Cmd 'flyout=1'; Start-Sleep 1; Around 'flyout' (Win 'LiteTray') 30
   }
   Stop-Process $p -Force; Start-Sleep 1

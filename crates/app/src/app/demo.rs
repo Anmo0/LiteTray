@@ -92,6 +92,7 @@ impl App {
                 "style" => self.settings.notice_style = n as u32,
                 "bright" => self.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, "Brightness 60%").value("60%", Some(60)), 9000),
                 "sound" => self.show_notice(&Notice::new(device_glyph(batteries::Kind::Headset), notice::BLUE, "Headset").detail("Sound setup"), 9000),
+                "adhan" => { use litetray_core::prayer as p; let l = p::Lang::from_code(v); self.show_notice(&Notice::new(glyph::MOSQUE, notice::GOLD, &p::call_text(3, l)).detail(&p::clock_in(924, l)), 9000) }
                 "mic" => self.show_notice(&Notice::new(glyph::MIC_OFF, notice::RED, "Microphone muted"), 9000),
                 "lang2" => { self.settings.prayer_lang = v.into(); self.prayer_item = None; self.pomodoro_item = None; self.tick_prayer(); self.tick_pomodoro(); }
                 "left" => {
