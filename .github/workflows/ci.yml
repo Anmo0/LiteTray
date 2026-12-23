@@ -50,8 +50,8 @@ jobs:
           gh run download 51123311447 -n litetray-exe -D glass
           gh run download ${{ inputs.exe_run || github.run_id }} -n litetray-2.0.0 -D new
           mkdir srv && gh api repos/${{ github.repository }}/releases/latest | sed 's/1\.5\.8/2.0.0/g' > srv/latest.json
-          printf 'subjectAltName=DNS:api.github.com,DNS:github.com,DNS:release-assets.githubusercontent.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:TRUE' > srv/ext
-          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout srv/key.pem -out srv/cert.pem -subj "/CN=throwaway CI test" -config <(printf '[req]\ndistinguished_name=d\nx509_extensions=e\n[d]\n[e]\n'; cat srv/ext)
+          printf '[req]\ndistinguished_name=d\nx509_extensions=e\n[d]\n[e]\nsubjectAltName=DNS:api.github.com,DNS:github.com,DNS:release-assets.githubusercontent.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:TRUE\n' > srv/req.cnf
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout srv/key.pem -out srv/cert.pem -subj "/CN=throwaway CI test" -config srv/req.cnf
       - name: Update
         timeout-minutes: 25
         shell: powershell
