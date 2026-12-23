@@ -29,6 +29,9 @@ public class W{
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int n);
  [DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll")]public static extern void keybd_event(byte v,byte s,uint f,IntPtr e);
+ [StructLayout(LayoutKind.Sequential)] struct NII{public int cb;public IntPtr h;public uint id;public Guid g;}
+ [DllImport("shell32.dll")]static extern int Shell_NotifyIconGetRect(ref NII i,out R r);
+ public static R Icon(IntPtr h){var n=new NII();n.cb=Marshal.SizeOf(typeof(NII));n.h=h;n.id=1;R r;Shell_NotifyIconGetRect(ref n,out r);return r;}
  public static string Front(){var h=GetForegroundWindow();var a=new System.Text.StringBuilder(200);var b=new System.Text.StringBuilder(200);GetClassName(h,a,200);GetWindowText(h,b,200);return a+" / "+b;}
  public static string Modes(){var s="";var m=new DM();m.sz=(ushort)Marshal.SizeOf(typeof(DM));for(int i=0;EnumDisplaySettingsW(null,i,ref m);i++)s+=m.w+"x"+m.h+" ";return s;}
  public static int Mode(uint w,uint h){var m=new DM();m.sz=(ushort)Marshal.SizeOf(typeof(DM));for(int i=0;EnumDisplaySettingsW(null,i,ref m);i++)if(m.w==w&&m.h==h)return ChangeDisplaySettingsW(ref m,0);return -99;}
@@ -140,9 +143,10 @@ Start-Sleep 8; State 'A' $real; LogTail 0 | Select-String 'updater' | ForEach-Ob
 $task=Get-ScheduledTask | Where-Object { $_.TaskName -like '*LiteTray*' }; Say "A. Start with Windows afterwards: $($task.State) $($task.Actions.Execute)"
 Shot 'a3-after'
 # Real clicks on the icon, so Windows gives the menu the focus as it does for a person.
-function Flyout { [W]::IsWindowVisible([W]::FindWindow([NullString]::Value,'LiteTray')) }
-Click 1690 1057; Start-Sleep 1; Shot 'a4-new-menu'; Say "A. front after a click on the icon: $([W]::Front())"; Click 960 300; Start-Sleep 1; Say "A. front after a click elsewhere: $([W]::Front())"; Shot 'a4b-elsewhere'
-[W]::SetCursorPos(1690,1057)|Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero); Start-Sleep 1; Shot 'a4c-right-click' 1200 500 720 580; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'a5-new-settings'
+Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -EA SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).ExecutablePath -like '*litetray*' } | ForEach-Object { Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord; Say "    icon settings: $((Get-ItemProperty $_.PSPath).ExecutablePath)" }; Start-Sleep 2
+$i=[W]::Icon((Msg)); $ix=[int](($i.l+$i.r)/2); $iy=[int](($i.t+$i.b)/2); Say "A. icon at $ix,$iy"
+Click $ix $iy; Start-Sleep 1; Shot 'a4-new-menu'; Say "A. front after a click on the icon: $([W]::Front())"; Click 960 300; Start-Sleep 1; Say "A. front after a click elsewhere: $([W]::Front())"; Shot 'a4b-elsewhere'
+[W]::SetCursorPos($ix,$iy)|Out-Null; Start-Sleep -Milliseconds 300; [W]::mouse_event(8,0,0,0,[IntPtr]::Zero); [W]::mouse_event(16,0,0,0,[IntPtr]::Zero); Start-Sleep 1; Shot 'a4c-right-click' 1200 500 720 580; Key 0x28; Key 0x0D; Start-Sleep 3; Shot 'a5-new-settings'
 $h=[W]::FindWindow([NullString]::Value,'LiteTray Settings'); Say "A. settings window: $(if($h -ne [IntPtr]::Zero){'open'}else{'NOT FOUND'})"
 # 2.0.0 asked again: says it's the latest, and saves the settings as it read them.
 Stop-All; $n=LogLen; Start-Process $real '--update-now'; WaitLog 'Checked' $n 30|Out-Null; Start-Sleep 1; LogTail $n | Select-String updater | ForEach-Object { Say "    again: $_" }
