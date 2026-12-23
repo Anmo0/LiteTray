@@ -36,7 +36,7 @@ Everything here works with plain Windows: no other app needed.
   - **SteelSeries:** Arctis 1, 7, 7+, 7P, 7X, 9, Pro, Nova 3P, Nova 5, Nova 7 (all versions) and Nova Pro Wireless.
   - **HyperX:** Cloud II Wireless and Cloud Alpha Wireless. **Corsair:** Void, HS70, HS75 and HS80 wireless.
   - Only read requests are sent. The protocol facts come from Solaar (Logitech), OpenRazer (Razer) and HeadsetControl (headsets); the code is LiteTray's own. Only the Viper V3 Pro and Arctis Nova 7 are tested on hardware so far: if your device reads wrong, open an issue.
-  - A "GAMING DONGLE" headset shows as connected (it has no battery report).
+  - A headset whose dongle sends no battery level (such as "GAMING DONGLE", USB 0124:0C21) isn't in the battery list; it stays a sound output.
 - **A device LiteTray doesn't know yet:** Settings → Batteries → **Let your AI add a device** copies a ready prompt with this PC's device list. Paste it into an AI that can work on your PC (Codex, Claude Code, Antigravity and the like). It finds the device's battery protocol and writes `%APPDATA%\LiteTray\batteries.ini`, a short file that says which request to send and where the level is in the reply. LiteTray reads it when the battery flyout opens, and the Batteries page shows any line it couldn't read. The prompt tells the AI to send read requests only.
 - Every detected device shows on the taskbar; hide one in Settings → **Batteries**. Settings lists only the devices this PC has.
 
