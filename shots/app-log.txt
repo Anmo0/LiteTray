@@ -18,25 +18,25 @@ start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: screen read at 20 ms, painted at 54, open at 78
-menu: screen read at 22 ms, painted at 55, open at 74
+menu: screen read at 27 ms, painted at 61, open at 84
+menu: screen read at 15 ms, painted at 48, open at 132
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-pomodoro Click -> Paused { phase: Focus, left_ms: 1111198 } Nothing
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060082900 } Nothing
-pomodoro Skip -> Running { phase: Break, ends_ms: 1798059272605 } Nothing
+pomodoro Click -> Paused { phase: Focus, left_ms: 1111197 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063350016 } Nothing
+pomodoro Skip -> Running { phase: Break, ends_ms: 1798062539621 } Nothing
 pomodoro Stop -> Ready Stopped
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060474210 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063741328 } Nothing
 pomodoro ended: Focus
 pomodoro Stop -> Ready Finished
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060479662 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063746894 } Nothing
 updater UpToDate
-updater Checked { at: 1798059023 }
-menu: screen read at 33 ms, painted at 81, open at 108
+updater Checked { at: 1798062290 }
+menu: screen read at 35 ms, painted at 83, open at 108
 start: tray
 start: hotkeys
 start: monitors
@@ -44,10 +44,10 @@ start: audio refresh
 start: event loop
 open_settings
 pomodoro Click -> Paused { phase: Focus, left_ms: 1111198 } Nothing
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060158622 } Nothing
-pomodoro Skip -> Running { phase: Break, ends_ms: 1798059348227 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063435043 } Nothing
+pomodoro Skip -> Running { phase: Break, ends_ms: 1798062624647 } Nothing
 pomodoro Stop -> Ready Stopped
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060549832 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063826250 } Nothing
 pomodoro ended: Focus
 pomodoro Stop -> Ready Finished
-pomodoro Click -> Running { phase: Focus, ends_ms: 1798060555281 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798063831692 } Nothing
