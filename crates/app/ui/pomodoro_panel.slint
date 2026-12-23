@@ -1,0 +1,214 @@
+// The Pomodoro's controls, opened with a long press on its counter on the taskbar: where the
+// round is, what can be done with it now, and how long the next ones are.
+//
+// The round is drawn as one line, the focus and then its break, as long as they really are, so a
+// change of length or a few added minutes show at once. In Arabic everything runs from the right.
+import { Palette } from "std-widgets.slint";
+import { Tone, Glyph, Press } from "settings_parts.slint";
+import "../fonts/litetray_arabic.ttf";
+
+export struct PomodoroWords {
+    title: string, detail: string,
+    main: string, skip: string, restart: string, stop: string,
+    focus: string, focus-note: string, rest: string, rest-note: string,
+    focus-length: string, rest-length: string,
+    settings: string, less: string, more: string,
+}
+
+component PanelText inherits Text {
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A round button with a sign in it: minutes more or less.
+component Sign inherits Press {
+    in property <string> icon;
+    in property <string> number;
+    in property <length> size: 32px;
+    width: root.number == "" ? root.size : 56px;
+    height: root.size;
+    ring: self.height / 2;
+    opacity: root.enabled ? 1 : 0.4;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: Palette.foreground.with-alpha(root.has-hover ? 0.16 : 0.09);
+        Glyph { x: root.number == "" ? 0px : 10px; width: root.number == "" ? root.width : 16px; height: 100%; text: root.icon; font-size: 12px; }
+        if root.number != "": Text { x: 28px; width: 18px; height: 100%; text: root.number; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; font-family: "Segoe UI Variable Text"; }
+    }
+}
+
+// Skip, restart and stop: an icon over its name.
+component Act inherits Press {
+    in property <string> icon;
+    height: 54px;
+    ring: 8px;
+    opacity: root.enabled ? 1 : 0.38;
+    Rectangle {
+        border-radius: 8px;
+        background: Palette.foreground.with-alpha(root.has-hover ? 0.14 : 0.07);
+        Glyph { y: 9px; width: 100%; height: 16px; text: root.icon; font-size: 15px; }
+        PanelText { y: 28px; width: 100%; height: 20px; text: root.label; font-size: 13px; horizontal-alignment: center; }
+    }
+}
+
+component Length inherits Rectangle {
+    in property <bool> rtl;
+    in property <string> title;
+    in property <string> note;
+    in property <string> value;
+    in property <string> less;
+    in property <string> more;
+    in property <bool> can-less;
+    in property <bool> can-more;
+    callback step(int);
+    height: 44px;
+    PanelText { x: root.rtl ? 150px : 0px; width: root.width - 150px; y: root.note == "" ? 0px : 3px; height: root.note == "" ? root.height : 20px; text: root.title; font-size: 14px; horizontal-alignment: root.rtl ? right : left; }
+    if root.note != "": PanelText { x: root.rtl ? 150px : 0px; width: root.width - 150px; y: 23px; height: 17px; text: root.note; font-size: 12px; color: Tone.dim; horizontal-alignment: root.rtl ? right : left; }
+    // Less stands on the reading side, more after it.
+    Sign { x: root.rtl ? 144px - self.width : root.width - 144px; y: 6px; icon: "\u{E738}"; label: root.title + ", " + root.less; enabled: root.can-less; clicked => { root.step(-1); } }
+    PanelText { x: root.rtl ? 34px : root.width - 110px; width: 76px; height: 100%; text: root.value; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+    Sign { x: root.rtl ? 0px : root.width - self.width; y: 6px; icon: "\u{E710}"; label: root.title + ", " + root.more; enabled: root.can-more; clicked => { root.step(1); } }
+}
+
+export component PomodoroPanel inherits Window {
+    title: "LiteTray Pomodoro";
+    no-frame: true;
+    always-on-top: true;
+    width: 340px;
+    height: 414px;
+    // A shade off the usual window, like Windows' own flyouts, so it stands out on a dark screen.
+    background: root.dark ? #2a2a2a : #f9f9f9;
+    // Windows' theme when it opened. A window that is hidden while the theme changes misses it.
+    in property <bool> dark: true;
+    changed dark => { root.dress(); }
+    init => { root.dress(); }
+    function dress() { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    default-font-family: root.rtl ? "LiteTray Arabic" : "Segoe UI Variable Text";
+    in property <bool> rtl;
+    in property <PomodoroWords> words;
+    // 0 waiting, 1 running, 2 paused.
+    in property <int> state;
+    // 0 nothing, 1 focus, 2 break; and how the round before went: 1 finished, 2 stopped.
+    in property <int> phase;
+    in property <int> last;
+    in property <string> time;
+    // The focus's share of the round, and how far along the round is, both 0 to 1.
+    in property <float> share: 0.8;
+    in property <float> at;
+    in property <bool> can-take;
+    in property <int> focus-min: 25;
+    in property <int> rest-min: 5;
+    out property <float> wide: root.width / 1px;
+    out property <float> high: root.height / 1px;
+    callback main();
+    callback skip();
+    callback restart();
+    callback stop();
+    callback add(int);
+    // The new lengths, focus and break.
+    callback lengths(int, int);
+    callback settings();
+    callback dismiss();
+
+    property <length> inner: root.width - 32px;
+    pure function from(x: length, w: length) -> length { return root.rtl ? root.inner - x - w : x; }
+    property <color> tint: root.phase == 1 ? Tone.red : (root.phase == 2 || root.last == 1 ? Tone.green : Tone.dim);
+
+    Rectangle { border-radius: 8px; border-width: 1px; border-color: root.dark ? #ffffff24 : #0000001f; }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            if (e.text == Key.Return || e.text == Key.Space) { root.main(); return accept; }
+            if (e.text == "+" || e.text == "=") { root.add(1); return accept; }
+            if (e.text == "-") { root.add(-1); return accept; }
+            return reject;
+        }
+        Rectangle {
+            x: 16px;
+            width: root.inner;
+
+            // ---- Now ----
+            Glyph {
+                x: root.from(0px, 20px); y: 16px; width: 20px; height: 22px;
+                font-size: 16px;
+                color: root.tint;
+                text: root.state == 2 ? "\u{E769}" : (root.phase == 2 ? "\u{EC32}" : (root.phase == 0 && root.last == 1 ? "\u{E73E}" : (root.phase == 0 && root.last == 2 ? "\u{E71A}" : "\u{E916}")));
+            }
+            PanelText { x: root.from(28px, 280px); y: 16px; width: 280px; height: 22px; text: root.words.title; font-size: 15px; font-weight: 600; horizontal-alignment: root.rtl ? right : left; accessible-role: text; accessible-label: root.words.title + ", " + root.time; }
+            Text {
+                x: root.from(0px, 180px); y: 42px; width: 180px; height: 50px;
+                text: root.time;
+                font-size: 40px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: root.rtl ? right : left;
+                color: root.state == 1 ? Tone.ink : Tone.dim;
+            }
+            Sign { x: root.from(root.inner - 120px, 56px); y: 50px; size: 34px; icon: "\u{E738}"; number: "5"; label: root.words.less; enabled: root.can-take; clicked => { root.add(-1); } }
+            Sign { x: root.from(root.inner - 56px, 56px); y: 50px; size: 34px; icon: "\u{E710}"; number: "5"; label: root.words.more; enabled: root.state != 0; clicked => { root.add(1); } }
+
+            // The round: the focus, a small gap, its break.
+            property <length> line: root.inner - 4px;
+            for part in [{ from: 0.0, to: root.share, tint: Tone.red, gap: 0px }, { from: root.share, to: 1.0, tint: Tone.green, gap: 4px }]: Rectangle {
+                property <length> w: (part.to - part.from) * parent.line;
+                property <length> done: clamp((root.at - part.from) / max(0.001, part.to - part.from), 0, 1) * self.w;
+                x: root.from(part.from * parent.line + part.gap, self.w);
+                y: 102px;
+                width: self.w;
+                height: 8px;
+                border-radius: 4px;
+                background: part.tint.with-alpha(0.26);
+                clip: true;
+                Rectangle { x: root.rtl ? parent.width - self.width : 0px; width: parent.done; height: 100%; background: part.tint; }
+            }
+            PanelText { x: 0px; y: 116px; width: 100%; height: 18px; text: root.words.detail; font-size: 12px; color: Tone.dim; horizontal-alignment: root.rtl ? right : left; }
+
+            // ---- What to do with it ----
+            Press {
+                y: 144px; width: 100%; height: 40px;
+                ring: 8px;
+                label: root.words.main;
+                clicked => { root.main(); }
+                Rectangle {
+                    border-radius: 8px;
+                    background: parent.has-hover ? Tone.accent.brighter(0.08) : Tone.accent;
+                    Glyph { x: root.rtl ? parent.width / 2 + go.width / 2 + 2px : parent.width / 2 - go.width / 2 - 18px; width: 16px; height: 100%; font-size: 13px; color: Palette.accent-foreground; text: root.state == 1 ? "\u{E769}" : "\u{E768}"; }
+                    go := Text { x: (parent.width - self.width) / 2 + (root.rtl ? -10px : 10px); width: self.preferred-width; height: 100%; text: root.words.main; font-size: 14px; font-weight: 600; vertical-alignment: center; color: Palette.accent-foreground; }
+                }
+            }
+            property <length> third: (root.inner - 16px) / 3;
+            Act { x: root.from(0px, parent.third); y: 192px; width: parent.third; icon: root.rtl ? "\u{E892}" : "\u{E893}"; label: root.words.skip; enabled: root.state != 0; clicked => { root.skip(); } }
+            Act { x: root.from(parent.third + 8px, parent.third); y: 192px; width: parent.third; icon: "\u{E72C}"; label: root.words.restart; enabled: root.state != 0; clicked => { root.restart(); } }
+            Act { x: root.from(parent.third * 2 + 16px, parent.third); y: 192px; width: parent.third; icon: "\u{E71A}"; label: root.words.stop; enabled: root.state != 0; clicked => { root.stop(); } }
+
+            // ---- The rounds to come ----
+            Rectangle { x: -16px; y: 260px; width: root.width; height: 1px; background: Tone.rule; }
+            Length {
+                y: 266px; width: 100%; rtl: root.rtl;
+                title: root.words.focus; note: root.words.focus-note; value: root.words.focus-length; less: root.words.less; more: root.words.more;
+                can-less: root.focus-min > 5; can-more: root.focus-min < 180;
+                step(d) => { root.lengths(clamp(d > 0 ? floor(root.focus-min / 5) * 5 + 5 : ceil(root.focus-min / 5) * 5 - 5, 5, 180), root.rest-min); }
+            }
+            Length {
+                y: 310px; width: 100%; rtl: root.rtl;
+                title: root.words.rest; note: root.words.rest-note; value: root.words.rest-length; less: root.words.less; more: root.words.more;
+                can-less: root.rest-min > 1; can-more: root.rest-min < 60;
+                step(d) => { root.lengths(root.focus-min, root.rest-min + d); }
+            }
+            Rectangle { x: -16px; y: 360px; width: root.width; height: 1px; background: Tone.rule; }
+            Press {
+                x: -8px; y: 367px; width: root.inner + 16px; height: 40px;
+                ring: 6px;
+                label: root.words.settings;
+                clicked => { root.settings(); }
+                Rectangle {
+                    border-radius: 6px;
+                    background: parent.has-hover ? Tone.hover : transparent;
+                    Glyph { x: root.rtl ? parent.width - 28px : 8px; width: 20px; height: 100%; text: "\u{E713}"; font-size: 15px; color: Tone.dim; }
+                    PanelText { x: root.rtl ? 36px : 36px; width: parent.width - 72px; height: 100%; text: root.words.settings; font-size: 14px; horizontal-alignment: root.rtl ? right : left; }
+                }
+            }
+        }
+    }
+}

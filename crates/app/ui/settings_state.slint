@@ -150,6 +150,8 @@ export global Prefs {
     callback pomodoro-click();
     callback pomodoro-stop();
     callback pomodoro-minutes-changed(int, int);
+    in-out property <bool> pomodoro-sound;
+    callback pomodoro-sound-toggled(bool);
 
     // ---- Keyboard ----
     in-out property <bool> layout-fix;

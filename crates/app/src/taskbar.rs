@@ -3,7 +3,8 @@
 //! percentage, like Windows' own battery readout; then the next prayer and the time left to
 //! it; then, when it's on, the Pomodoro timer. Each group is a button with its own hover
 //! highlight: a click opens the battery card or the prayer card above the strip that was
-//! clicked, or starts/pauses the Pomodoro, and a right-click on the Pomodoro stops it. Each item
+//! clicked, or starts/pauses the Pomodoro; a right-click on the Pomodoro stops it, and holding the left
+//! button down on it opens its controls. Each item
 //! carries its own text size, so the countdowns can be drawn larger than the battery levels.
 //!
 //! Each strip is a layered child of its taskbar window, so it hides with the taskbar (a
@@ -43,6 +44,8 @@ pub struct Item {
     /// Text size in px at 100% scaling: TEXT_PX for the batteries, larger for countdowns
     /// (drawn semibold when larger, so they read at a glance).
     pub text_px: u8,
+    /// Numbers alone ("24:59") in the Arabic countdowns' face too, to match them.
+    pub arabic: bool,
 }
 
 pub const GROUP_BATTERIES: u8 = 0;
@@ -50,6 +53,12 @@ pub const GROUP_PRAYER: u8 = 1;
 pub const GROUP_POMODORO: u8 = 2;
 /// Added to the group in a click's lParam when it was the right button.
 pub const RIGHT_CLICK: isize = 0x100;
+/// Added when the left button was held down; the middle of the group, in pixels from the strip's
+/// left edge, is in the bits from 16 up.
+pub const LONG_PRESS: isize = 0x200;
+/// How long the button is held for that. Longer than a slow click, short enough not to wait for.
+pub const LONG_PRESS_MS: u32 = 500;
+const TIMER_HOLD: usize = 1;
 /// The battery percentages' text size (like Windows' own clock).
 pub const TEXT_PX: u8 = 12;
 /// `device` value that draws a minaret (Segoe Fluent Icons has none) instead of a glyph.
@@ -128,6 +137,8 @@ struct One {
     hwnd: HWND,
     /// The group under the mouse: one highlight behind all of its items.
     hover: Option<u8>,
+    /// The left button is down on this group, and nothing has come of it yet.
+    pressed: Option<u8>,
     /// (group, left, right) of each group as last drawn, for hover and clicks.
     ranges: Vec<(u8, i32, i32)>,
     /// The taskbar's scale and height it was drawn for.
@@ -164,6 +175,9 @@ struct State {
     icon_fonts: Vec<(i32, HFONT)>,
     /// (dpi, text px, the Arabic face at `OVER` times that size).
     arabic_fonts: Vec<(i32, u8, HFONT)>,
+    /// Arabic texts as drawn, for (dpi, text px, light): the Pomodoro counts every second, and the
+    /// prayer countdown beside it needn't be drawn again for that.
+    pictures: Vec<((i32, u8, bool, String), std::rc::Rc<Drawn>)>,
     /// The taskbar is light, so what is on it is drawn dark.
     light: bool,
 }
@@ -172,6 +186,17 @@ struct State {
 /// letters that stay clear at 12 to 18 px, and digits that are all equally wide, so the text
 /// stands still while it counts down.
 static ARABIC_FONT: &[u8] = include_bytes!("../fonts/litetray_arabic.ttf");
+
+/// The name of that face for GDI, loaded on first use. Private to this process, and gone with it.
+pub fn arabic_face() -> PCWSTR {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| unsafe {
+        let count = 0u32;
+        let _ = AddFontMemResourceEx(ARABIC_FONT.as_ptr() as _, ARABIC_FONT.len() as u32, None, &count);
+    });
+    w!("LiteTray Arabic")
+}
+
 /// Height of its digits, as a share of the text size.
 const ARABIC_DIGITS: f32 = 0.698;
 /// Arabic text is drawn this many times larger and averaged down: every edge comes out smooth,
@@ -191,12 +216,7 @@ unsafe fn arabic_font(st: &mut State, dpi: i32, px: u8) -> HFONT {
     if let Some(&(_, _, f)) = st.arabic_fonts.iter().find(|f| f.0 == dpi && f.1 == px) {
         return f;
     }
-    if st.arabic_fonts.is_empty() {
-        // Private to this process, and gone with it.
-        let count = 0u32;
-        let _ = AddFontMemResourceEx(ARABIC_FONT.as_ptr() as _, ARABIC_FONT.len() as u32, None, &count);
-    }
-    let f = CreateFontW(-(px as i32 * dpi * OVER / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, w!("LiteTray Arabic"));
+    let f = CreateFontW(-(px as i32 * dpi * OVER / 96), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, arabic_face());
     st.arabic_fonts.push((dpi, px, f));
     f
 }
@@ -336,7 +356,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), light: light_taskbar() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), light: light_taskbar() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -420,7 +440,7 @@ unsafe fn ensure(st: &mut State) -> bool {
             continue;
         }
         if let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w!("LiteTrayStrip"), w!("LiteTray batteries"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, Some(p), None, Some(st.hinst), None) {
-            st.strips.push(One { parent: p, hwnd: h, hover: None, ranges: Vec::new(), drawn: (0, 0) });
+            st.strips.push(One { parent: p, hwnd: h, hover: None, pressed: None, ranges: Vec::new(), drawn: (0, 0) });
             created = true;
         }
     }
@@ -456,14 +476,22 @@ unsafe fn render(st: &mut State, idx: usize) {
     // Arabic texts are drawn first: they are pictures of their own by the time they are placed.
     let light = st.light;
     let items = st.items.clone();
-    let arabic: Vec<Option<Drawn>> = items
+    let arabic: Vec<Option<std::rc::Rc<Drawn>>> = items
         .iter()
         .map(|it| {
-            let pieces = arabic_pieces(&it.text)?;
+            let pieces = arabic_pieces(&it.text).or_else(|| it.arabic.then(|| vec![Piece { text: it.text.clone(), gap: 0.0 }]))?;
+            let key = (dpi, it.text_px, light, it.text.clone());
+            if let Some((_, d)) = st.pictures.iter().find(|p| p.0 == key) {
+                return Some(d.clone());
+            }
             let font = arabic_font(st, dpi, it.text_px);
-            draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)
+            let d = std::rc::Rc::new(draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)?);
+            st.pictures.push((key, d.clone()));
+            Some(d)
         })
         .collect();
+    // Only what is on the taskbars now is worth keeping.
+    st.pictures.retain(|(k, _)| items.iter().any(|i| i.text == k.3));
     let font_for = |px: u8| text_fonts.iter().find(|f| f.0 == px).map(|f| f.1).unwrap_or_default();
     let one = &st.strips[idx];
     let s = |v: i32| v * dpi / 96;
@@ -514,6 +542,8 @@ unsafe fn render(st: &mut State, idx: usize) {
         width += pad_of(last.0);
         last.2 = width;
     }
+    // Held down it is brighter, like a taskbar button.
+    let glow = if one.pressed.is_some() && one.pressed == one.hover { 38.0 } else { 21.0 };
     let hover = one.hover.and_then(|g| ranges.iter().find(|r| r.0 == g)).map(|r| (r.1, r.2));
 
     // White glyphs/text on black; luminance becomes alpha, coloured per part.
@@ -619,7 +649,7 @@ unsafe fn render(st: &mut State, idx: usize) {
             let (mut oa, mut or, mut og, mut ob) = (a, r * a / 255, g * a / 255, b * a / 255);
             if hover.is_some() {
                 // White at ~8% under the glyphs (premultiplied "over").
-                let bc = (bg_cover(x, y) * 21.0) as u32 * (255 - a) / 255;
+                let bc = (bg_cover(x, y) * glow) as u32 * (255 - a) / 255;
                 oa += bc;
                 or += bc;
                 og += bc;
@@ -654,6 +684,11 @@ unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
     }
     let was = st.strips[i].hover;
     st.strips[i].hover = g;
+    // Off the group the press comes to nothing.
+    if st.strips[i].pressed != g {
+        st.strips[i].pressed = None;
+        let _ = KillTimer(Some(hwnd), TIMER_HOLD);
+    }
     if was.is_none() {
         let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
         let _ = TrackMouseEvent(&mut tme);
@@ -663,13 +698,46 @@ unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
 
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_LBUTTONUP => {
+        // A click is told when the button comes up; on the Pomodoro it may turn out a long press.
+        WM_LBUTTONDOWN => {
+            let x = (lp.0 & 0xFFFF) as i16 as i32;
+            set_hover(hwnd, Some(x));
             #[allow(static_mut_refs)]
-            if let Some(st) = STATE.as_ref() {
+            if let Some(i) = STATE.as_ref().and_then(|st| st.strips.iter().position(|o| o.hwnd == hwnd)) {
+                let st = STATE.as_mut().unwrap();
+                st.strips[i].pressed = st.strips[i].group_at(x);
+                if st.strips[i].pressed == Some(GROUP_POMODORO) {
+                    SetTimer(Some(hwnd), TIMER_HOLD, LONG_PRESS_MS, None);
+                }
+                render(st, i);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wp.0 == TIMER_HOLD => {
+            let _ = KillTimer(Some(hwnd), TIMER_HOLD);
+            #[allow(static_mut_refs)]
+            if let Some(st) = STATE.as_mut() {
+                if let Some(o) = st.strips.iter_mut().find(|o| o.hwnd == hwnd) {
+                    // Letting go afterwards is no click.
+                    let held = o.pressed.take();
+                    if let Some((g, l, r)) = held.and_then(|h| o.ranges.iter().find(|r| r.0 == h)) {
+                        let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(*g as isize | LONG_PRESS | ((l + r) as isize / 2) << 16));
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            let _ = KillTimer(Some(hwnd), TIMER_HOLD);
+            #[allow(static_mut_refs)]
+            if let Some(st) = STATE.as_mut() {
                 let x = (lp.0 & 0xFFFF) as i16 as i32;
-                let g = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.group_at(x));
-                if let Some(g) = g {
-                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize));
+                if let Some(i) = st.strips.iter().position(|o| o.hwnd == hwnd) {
+                    let pressed = st.strips[i].pressed.take();
+                    if let Some(g) = pressed.filter(|g| st.strips[i].group_at(x) == Some(*g)) {
+                        let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize));
+                    }
+                    render(st, i);
                 }
             }
             LRESULT(0)

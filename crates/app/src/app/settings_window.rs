@@ -56,6 +56,7 @@ impl App {
         p.set_pomodoro(self.settings.pomodoro);
         p.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
         p.set_pomodoro_break(self.settings.pomodoro_break as i32);
+        p.set_pomodoro_sound(self.settings.pomodoro_sound);
         p.set_counter_size(litetray_core::settings::COUNTER_SIZES.iter().position(|s| *s == self.settings.counter_size).unwrap_or(1) as i32);
         p.set_prayer_style(self.settings.prayer_style as i32);
         p.set_prayer_lang(if litetray_core::prayer::Lang::from_code(&self.settings.prayer_lang) == litetray_core::prayer::Lang::En { 1 } else { 0 });
@@ -190,7 +191,7 @@ impl App {
     /// What each page is doing now, for the sidebar, the board and the pages' own panels. Only
     /// while Settings is open; it rides on updates that happen anyway.
     pub(crate) fn update_live(&self) {
-        use litetray_core::pomodoro::{Phase, State};
+        use litetray_core::pomodoro::{Last, Phase, State};
         use litetray_core::prayer as p;
         let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.global::<Prefs>().get_live().row_count() == 0) else { return };
         let out = w.global::<Prefs>();
@@ -252,12 +253,19 @@ impl App {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let left = format!("{} min", self.pomodoro.left_secs(now, s.pomodoro_focus).div_ceil(60));
         let (state, tone, detail, line) = match self.pomodoro.state {
-            State::Ready => (0, 0, "Ready when you are".to_string(), "Ready".to_string()),
-            State::Paused { .. } => (2, 0, "Paused".to_string(), format!("Paused, {left} left")),
+            State::Ready => match self.pomodoro.last {
+                Last::Nothing => (0, 0, "Ready when you are".to_string(), "Ready".to_string()),
+                Last::Finished => (0, 1, "Round finished".to_string(), "Round finished".to_string()),
+                Last::Stopped => (0, 0, "Round stopped before the end".to_string(), "Stopped".to_string()),
+            },
+            State::Paused { phase, .. } => {
+                let what = if phase == Phase::Focus { "Focus paused" } else { "Break paused" };
+                (2, 0, what.to_string(), format!("{what}, {left} left"))
+            }
             State::Running { phase: Phase::Focus, .. } => (1, 3, format!("Focus, then a {}-minute break", s.pomodoro_break), format!("Focus, {left} left")),
             State::Running { phase: Phase::Break, .. } => (1, 1, "Break".to_string(), format!("Break, {left} left")),
         };
-        let done = self.pomodoro.progress(now, s.pomodoro_focus, s.pomodoro_break);
+        let done = self.pomodoro.progress(now);
         out.set_pomodoro_time(left.as_str().into());
         out.set_pomodoro_detail(detail.into());
         out.set_pomodoro_tone(tone);
