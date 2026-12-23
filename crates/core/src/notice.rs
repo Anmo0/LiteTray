@@ -16,6 +16,8 @@ pub const BLUE: u32 = 0x60CDFF;
 pub const RED: u32 = 0xFF6B6B;
 pub const AMBER: u32 = 0xFFC95C;
 pub const GREEN: u32 = 0x6CCB5F;
+/// A prayer's: the gold of its card.
+pub const GOLD: u32 = 0xE2BD55;
 
 /// Segoe Fluent Icons.
 pub mod glyph {
@@ -31,6 +33,8 @@ pub mod glyph {
     pub const KEYBOARD: char = '\u{E765}';
     pub const DONE: char = '\u{E73E}';
     pub const CLOSE: char = '\u{E711}';
+    /// Not in the font: the app draws a minaret for it.
+    pub const MINARET: char = '\0';
 }
 
 #[derive(Clone, Debug, PartialEq)]

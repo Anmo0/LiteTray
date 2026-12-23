@@ -26,10 +26,14 @@ const TIMER_HIDE: usize = 7;
 pub const SHORT_MS: u32 = 2500;
 /// One that asks for something (charge the mouse, take a break) stays longer.
 pub const LONG_MS: u32 = 6000;
+/// A prayer's time has come (owner, 2026-12-24: 3 seconds).
+pub const PRAYER_MS: u32 = 3000;
 static mut TEXT: Vec<u16> = Vec::new();
 /// Font height and side padding in pixels, for the monitor's DPI (set by `show`).
 static mut FONT_PX: i32 = 42;
 static mut PAD_PX: i32 = 48;
+/// The notice is a prayer's: a gold minaret stands where the blue dot is.
+static mut PRAYER: bool = false;
 
 const BG: COLORREF = COLORREF(0x00202020);
 const BORDER: COLORREF = COLORREF(0x006A6A6A);
@@ -54,14 +58,26 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let old_brush = SelectObject(hdc, bg.into());
             let old_pen = SelectObject(hdc, pen.into());
             let _ = RoundRect(hdc, 0, 0, rc.right, rc.bottom, rc.bottom, rc.bottom);
-            // The accent dot.
-            let dot = font_px / 2;
+            // The accent dot, or the minaret.
+            let dot = mark_px(font_px, PRAYER);
             let acc = CreateSolidBrush(ACCENT);
             let null_pen = GetStockObject(NULL_PEN);
             SelectObject(hdc, acc.into());
             SelectObject(hdc, null_pen);
             let cy = rc.bottom / 2;
-            let _ = Ellipse(hdc, pad, cy - dot / 2, pad + dot, cy + dot / 2 + 1);
+            if PRAYER {
+                let h = dot * 18 / 13;
+                if let Ok(mut dib) = Dib::new(dot, h) {
+                    let mix = |a: u32, b: u32, g: u8| (a * (255 - g as u32) + b * g as u32) / 255;
+                    for (p, g) in dib.px().iter_mut().zip(crate::taskbar::minaret(dot, h)) {
+                        *p = [16, 8, 0].iter().map(|s| mix(BG.0 >> s & 255, notice::GOLD >> s & 255, g) << s).sum();
+                    }
+                    let _ = GdiFlush();
+                    let _ = BitBlt(hdc, pad, cy - h / 2, dot, h, Some(dib.hdc), 0, 0, SRCCOPY);
+                }
+            } else {
+                let _ = Ellipse(hdc, pad, cy - dot / 2, pad + dot, cy + dot / 2 + 1);
+            }
             SelectObject(hdc, old_brush);
             SelectObject(hdc, old_pen);
             let _ = DeleteObject(bg.into());
@@ -105,6 +121,11 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
 
 const NEWLINE: u16 = b'\n' as u16;
 
+/// Width of the mark before the text.
+fn mark_px(font_px: i32, prayer: bool) -> i32 {
+    if prayer { font_px * 7 / 8 } else { font_px / 2 }
+}
+
 /// `text` split at the space that makes its two lines closest in width (None = no space).
 fn two_lines(text: &[u16], width: impl Fn(&[u16]) -> i32) -> Option<(Vec<u16>, i32)> {
     let widest = |i: usize| width(&text[..i]).max(width(&text[i + 1..]));
@@ -142,7 +163,7 @@ impl Osd {
     pub fn show(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) {
         if style == 0 {
             close_painted();
-            self.show_classic(&n.text, monitor, dpi, ms);
+            self.show_classic(n, monitor, dpi, ms);
             return;
         }
         unsafe {
@@ -150,7 +171,7 @@ impl Osd {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
         if show_painted(n, style, monitor, dpi, ms, false).is_err() {
-            self.show_classic(&n.text, monitor, dpi, ms);
+            self.show_classic(n, monitor, dpi, ms);
         }
     }
 
@@ -174,10 +195,11 @@ impl Osd {
         }
     }
 
-    /// The pill: `text` near the bottom centre of `monitor` (work-area coordinates), as wide as
+    /// The pill: the notice's text near the bottom centre of `monitor` (work-area coordinates), as wide as
     /// the text needs (up to most of the monitor). Always the same height: long text gets two
     /// lines in a smaller font instead.
-    fn show_classic(&self, text: &str, monitor: RECT, dpi: u32, ms: u32) {
+    fn show_classic(&self, n: &Notice, monitor: RECT, dpi: u32, ms: u32) {
+        let (text, prayer) = (n.text.as_str(), n.glyph == notice::glyph::MINARET);
         let scale = |v: i32| v * dpi as i32 / 96;
         let (mut font_px, pad, h) = (scale(42), scale(48), scale(112));
         let mut wide: Vec<u16> = text.encode_utf16().collect();
@@ -199,7 +221,7 @@ impl Osd {
                 (font_px, wide, text_w) = (small, t, w);
             }
         }
-        let dot = font_px / 2;
+        let dot = mark_px(font_px, prayer);
         let max_w = (monitor.right - monitor.left) * 3 / 4;
         let w = (pad + dot + pad / 2 + text_w + pad).clamp(scale(320), max_w);
         let x = monitor.left + (monitor.right - monitor.left - w) / 2;
@@ -208,6 +230,7 @@ impl Osd {
             TEXT = wide;
             FONT_PX = font_px;
             PAD_PX = pad;
+            PRAYER = prayer;
             let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
             let _ = SetWindowRgn(self.hwnd, Some(rgn), false);
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -575,6 +598,10 @@ fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows:
 
 /// Draws a text white on black; how bright each pixel gets is how much the text covers it.
 fn text_mask(face: Face, px: i32, text: &str, max_w: i32, max_lines: i32) -> Mask {
+    if face == Face::Icon && text.starts_with(notice::glyph::MINARET) {
+        let (w, h) = (px * 5 / 6, px * 15 / 13);
+        return Mask { w, h, line_h: h, a: crate::taskbar::minaret(w, h) };
+    }
     let arabic = face != Face::Icon && notice::is_rtl(text);
     let (name, weight) = match face {
         // The countdowns' own Arabic face; Segoe UI Variable has no Arabic.
