@@ -57,6 +57,8 @@ pub struct Settings {
     /// Look of the prayer card, an index into PRAYER_STYLES (owner, 2026-12-15: classic,
     /// timeline and mihrab, picked in Settings).
     pub prayer_style: u32,
+    /// A notice on the screen when a prayer's time comes.
+    pub prayer_notice: bool,
     /// Look for a newer release on GitHub every few days.
     pub check_updates: bool,
     /// When the last update check ran (Unix seconds; 0 = never).
@@ -142,6 +144,7 @@ impl Default for Settings {
             prayer_lang: "ar".into(),
             iqama: crate::prayer::DEFAULT_IQAMA,
             prayer_style: 0,
+            prayer_notice: true,
             check_updates: true,
             last_update_check: 0,
             beta_updates: false,
@@ -200,7 +203,7 @@ impl Settings {
         o += &format!("apollo = {}\n", self.apollo);
         let iq: Vec<String> = self.iqama.iter().map(u32::to_string).collect();
         o += &format!("prayer = {}\nprayer_city = {}\nprayer_lang = {}\niqama = {}\n", self.prayer, self.prayer_city, self.prayer_lang, iq.join(","));
-        o += &format!("prayer_style = {}\n", PRAYER_STYLES[(self.prayer_style as usize).min(PRAYER_STYLES.len() - 1)]);
+        o += &format!("prayer_style = {}\nprayer_notice = {}\n", PRAYER_STYLES[(self.prayer_style as usize).min(PRAYER_STYLES.len() - 1)], self.prayer_notice);
         o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
         o += &format!("beta_updates = {}\n", self.beta_updates);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
@@ -318,6 +321,7 @@ impl Settings {
                     "prayer" => s.prayer = v != "false",
                     "prayer_city" if !v.is_empty() => s.prayer_city = v,
                     "prayer_lang" if !v.is_empty() => s.prayer_lang = v,
+                    "prayer_notice" => s.prayer_notice = v != "false",
                     "prayer_style" => {
                         if let Some(i) = PRAYER_STYLES.iter().position(|n| *n == v) {
                             s.prayer_style = i as u32;
@@ -535,6 +539,7 @@ mod tests {
             prayer_lang: "en".into(),
             iqama: [20, 15, 15, 5, 15],
             prayer_style: 2,
+            prayer_notice: false,
             check_updates: false,
             last_update_check: 1_796_000_000,
             beta_updates: true,
