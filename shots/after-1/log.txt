@@ -25,10 +25,10 @@ ar-1-short: window 12,530,512,1008 picture 2,520,522,1018
 ar-1-hour: window 12,530,512,1008 picture 2,520,522,1018
 ar-1-since: window 12,530,512,1008 picture 2,520,522,1018
 ar-1-tomorrow: window 12,530,512,1008 picture 2,520,522,1018
-ar-2-short: window 12,455,487,1008 picture 2,445,497,1018
-ar-2-hour: window 12,455,487,1008 picture 2,445,497,1018
-ar-2-since: window 12,455,487,1008 picture 2,445,497,1018
-ar-2-tomorrow: window 12,455,487,1008 picture 2,445,497,1018
+ar-2-short: window 12,429,487,1008 picture 2,419,497,1018
+ar-2-hour: window 12,429,487,1008 picture 2,419,497,1018
+ar-2-since: window 12,429,487,1008 picture 2,419,497,1018
+ar-2-tomorrow: window 12,429,487,1008 picture 2,419,497,1018
 ar-0-hour-light: window 12,70,537,1008 picture 2,60,547,1018
 ar-1-hour-light: window 12,530,512,1008 picture 2,520,522,1018
-ar-2-hour-light: window 12,455,487,1008 picture 2,445,497,1018
+ar-2-hour-light: window 12,429,487,1008 picture 2,419,497,1018
