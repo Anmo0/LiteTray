@@ -452,6 +452,13 @@ pub fn light_apps() -> bool {
     r.is_err() || v == 1
 }
 
+/// "Transparency effects" are on in Windows (Settings > Personalization > Colors).
+pub fn transparency() -> bool {
+    let (mut v, mut n) = (1u32, 4u32);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("EnableTransparency"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as _), Some(&mut n)) };
+    r.is_err() || v == 1
+}
+
 /// The PC's current offset from UTC in hours, daylight saving included.
 pub fn utc_offset_hours() -> f64 {
     use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
@@ -463,9 +470,14 @@ pub fn utc_offset_hours() -> f64 {
 }
 
 /// Windows' own reminder sound, from the user's sound scheme (silent if they have none there).
+/// Twice: it is one soft second, easily lost under music or a talk.
 pub fn reminder_sound() {
-    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
-    unsafe {
-        let _ = PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
-    }
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_NODEFAULT};
+    std::thread::spawn(|| {
+        for _ in 0..2 {
+            if !unsafe { PlaySoundW(w!("Notification.Reminder"), None, SND_ALIAS | SND_NODEFAULT) }.as_bool() {
+                crate::paths::log("reminder sound: Windows couldn't play it");
+            }
+        }
+    });
 }

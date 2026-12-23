@@ -24,6 +24,7 @@ pub mod wallpaper;
 pub mod appicon;
 pub mod net;
 pub mod updater;
+pub mod live_glass;
 pub mod apollo;
 pub mod usage;
 pub mod mic;
