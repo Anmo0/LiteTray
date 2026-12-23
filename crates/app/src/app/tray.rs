@@ -38,7 +38,7 @@ impl App {
         self.show_notice(&if let Some(s) = sub { n.detail(s) } else { n }, osd::SHORT_MS);
     }
 
-    /// Battery, Pomodoro and update messages: a Windows notification, or an on-screen notice
+    /// Battery and update messages: a Windows notification, or an on-screen notice
     /// when that is chosen in Settings.
     pub(crate) fn alert(&self, n: Notice, title: &str, text: &str, icon: impl FnOnce() -> Option<HICON>) {
         if self.settings.notice_all && self.osd.is_some() {
@@ -50,13 +50,19 @@ impl App {
 
     pub(crate) fn show_notice(&self, n: &Notice, ms: u32) {
         let Some(osd) = &self.osd else { return };
+        let (work, dpi) = self.notice_place();
+        osd.show(n, self.settings.notice_style, work, dpi, ms);
+    }
+
+    /// The work area and scale of the notice monitor.
+    pub(crate) fn notice_place(&self) -> (RECT, u32) {
         let target = ddc::displays().into_iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).as_deref() == Some(self.settings.notice_monitor.as_str()));
         let h = match target {
             Some((h, _, _)) => h,
             None => unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) },
         };
         let (_, work, dpi) = monitor_info(h);
-        osd.show(n, self.settings.notice_style, work, dpi, ms);
+        (work, dpi)
     }
 
 
@@ -160,6 +166,10 @@ impl App {
             self.fix_suspended = full;
             paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
             self.register_fix_hotkeys();
+            // The Pomodoro counts by the second only while its counter can be seen.
+            if self.pomodoro.is_running() {
+                self.tick_pomodoro();
+            }
         } else if !self.fix_status.is_empty() && !full {
             // A shortcut was taken (radd running): claim it once the other app lets go.
             self.register_fix_hotkeys();
@@ -340,6 +350,7 @@ impl App {
                 if self.pomodoro.phase().is_some() {
                     let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_STOP, w!("Stop Pomodoro"));
                 }
+                let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_PANEL, w!("Pomodoro controls"));
             }
             if let Some(r) = &self.update {
                 let label = windows::core::HSTRING::from(format!("Update to {}", r.version));
@@ -363,8 +374,9 @@ impl App {
                 MENU_EXIT => self.exit(),
                 MENU_UPDATE => self.install_update(),
                 MENU_MIC => self.toggle_mic(),
-                MENU_POMODORO => self.pomodoro_click(),
-                MENU_POMODORO_STOP => self.pomodoro_stop(),
+                MENU_POMODORO => self.pomodoro_do(Do::Click),
+                MENU_POMODORO_STOP => self.pomodoro_do(Do::Stop),
+                MENU_POMODORO_PANEL => self.toggle_pomodoro_panel(None),
                 MENU_RESTART_EXPLORER => {
                     self.ttb_stuck = false;
                     sys::restart_explorer();

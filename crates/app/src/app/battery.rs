@@ -204,6 +204,7 @@ impl App {
                     tint: battery_tint(r.percent as u32, r.charging, self.settings.low_battery),
                     group: taskbar::GROUP_BATTERIES,
                     text_px: taskbar::TEXT_PX,
+                    arabic: false,
                 }),
                 _ => None,
             })

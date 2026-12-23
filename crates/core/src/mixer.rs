@@ -23,6 +23,8 @@ pub struct AppRow {
     pub name: String,
     pub volume: f32,
     pub muted: bool,
+    /// Sound comes from it right now.
+    pub playing: bool,
 }
 
 /// Audio plumbing that must never get a slider: Sonar's own streams to the headset and the
@@ -39,11 +41,11 @@ pub fn rows(raw: &[RawSession]) -> Vec<AppRow> {
         match out.iter_mut().find(|(r, _)| r.name.eq_ignore_ascii_case(&s.name)) {
             Some((r, active)) => {
                 if s.active && !*active {
-                    *r = AppRow { pid: s.pid, name: r.name.clone(), volume: s.volume, muted: s.muted };
+                    *r = AppRow { pid: s.pid, name: r.name.clone(), volume: s.volume, muted: s.muted, playing: true };
                     *active = true;
                 }
             }
-            None => out.push((AppRow { pid: s.pid, name: s.name.clone(), volume: s.volume, muted: s.muted }, s.active)),
+            None => out.push((AppRow { pid: s.pid, name: s.name.clone(), volume: s.volume, muted: s.muted, playing: s.active }, s.active)),
         }
     }
     let mut v: Vec<AppRow> = out.into_iter().map(|(r, _)| r).collect();
@@ -67,6 +69,47 @@ pub fn app_name(exe: &str, has_voice_engine: bool) -> String {
     } else {
         exe.to_string()
     }
+}
+
+/// The menu's order: what plays now, then what has a volume of its own, then the rest, each by
+/// name as they come. Apps already in `before` keep their place there (nothing jumps while the
+/// menu is open); new ones follow.
+pub fn order(rows: &[AppRow], before: &[String]) -> Vec<String> {
+    let mut v: Vec<&AppRow> = rows.iter().collect();
+    v.sort_by_key(|r| (before.iter().position(|n| *n == r.name).unwrap_or(usize::MAX), !r.playing, r.volume > 0.995));
+    v.into_iter().map(|r| r.name.clone()).collect()
+}
+
+/// What an app is called on screen. `described` is the name its exe gives itself (what Task
+/// Manager shows), often better than the file's: "obs64" is "OBS Studio".
+pub fn label(exe: &str, described: &str) -> String {
+    let known = match exe.to_ascii_lowercase().as_str() {
+        "msedgewebview2" => "Web page in an app",
+        "steamwebhelper" => "Steam web pages",
+        "obs-browser-page" => "OBS browser source",
+        "obs64" | "obs32" => "OBS Studio",
+        "discord_media" => "Discord media",
+        "explorer" => "File Explorer",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.into();
+    }
+    // LiteTray's own names: "System sounds", "Discord call".
+    if exe.contains(' ') {
+        return exe.into();
+    }
+    let d = described.split(['\u{ae}', '\u{2122}']).collect::<String>();
+    let d = d.trim();
+    let low = d.to_lowercase();
+    let says_something = !d.is_empty() && d.chars().count() <= 28 && !low.ends_with(".exe") && !["application", "app", "electron", "launcher", "client", "java(tm) platform se binary"].contains(&low.as_str());
+    let name = if says_something { d } else { exe.trim_end_matches(".Root") };
+    // "brave" reads as a word, "Brave" as a name.
+    if name.chars().any(char::is_uppercase) {
+        return name.into();
+    }
+    let mut c = name.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -100,6 +143,30 @@ mod tests {
         let raw = [s(25948, "Discord sounds", false, 1.0), s(52504, "Discord call", true, 0.6)];
         assert_eq!(pids_for(&raw, 52504), [52504], "the call slider leaves the sounds alone");
         assert_eq!(rows(&raw).len(), 2);
+    }
+
+    #[test]
+    fn labels_read_as_names() {
+        assert_eq!(label("brave", "Brave Browser"), "Brave Browser");
+        assert_eq!(label("brave", ""), "Brave");
+        assert_eq!(label("ego", "ego"), "Ego");
+        assert_eq!(label("Muse.Root", ""), "Muse");
+        assert_eq!(label("steamwebhelper", "Steam Client WebHelper"), "Steam web pages");
+        assert_eq!(label("obs64", "OBS Studio"), "OBS Studio");
+        assert_eq!(label("System sounds", "Volume Mixer"), "System sounds");
+        assert_eq!(label("Discord call", "Discord"), "Discord call");
+        assert_eq!(label("game", "Application"), "Game");
+        assert_eq!(label("tool", "A very long description of what this tool does"), "Tool");
+    }
+
+    #[test]
+    fn the_menu_starts_with_what_plays_and_keeps_its_order() {
+        let raw = [s(1, "ant", false, 1.0), s(2, "bee", false, 0.5), s(3, "cat", true, 1.0), s(4, "dog", true, 1.0)];
+        let first = order(&rows(&raw), &[]);
+        assert_eq!(first, ["cat", "dog", "bee", "ant"]);
+        // The cat stops, the ant starts, a new app comes: nothing moves, the new one is last.
+        let raw = [s(1, "ant", true, 1.0), s(2, "bee", false, 1.0), s(3, "cat", false, 1.0), s(4, "dog", true, 1.0), s(5, "ape", true, 1.0)];
+        assert_eq!(order(&rows(&raw), &first), ["cat", "dog", "bee", "ant", "ape"]);
     }
 
     #[test]
