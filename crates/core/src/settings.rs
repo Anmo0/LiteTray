@@ -87,7 +87,7 @@ pub struct Settings {
     pub battery_style: u32,
     /// Look of LiteTray's on-screen notices, an index into notice::STYLES.
     pub notice_style: u32,
-    /// Battery, Pomodoro and update messages as on-screen notices too, instead of Windows
+    /// Battery and update messages as on-screen notices too, instead of Windows
     /// notifications (which stay in the notification center).
     pub notice_all: bool,
     /// Look of the Settings window, an index into SETTINGS_STYLES (owner, 2026-12-22: every
@@ -100,6 +100,8 @@ pub struct Settings {
     /// Minutes of a Pomodoro focus and of its break.
     pub pomodoro_focus: u32,
     pub pomodoro_break: u32,
+    /// A sound when a focus or a break ends (its on-screen notice shows either way).
+    pub pomodoro_sound: bool,
     /// Text size (px at 100% scaling) of the prayer and Pomodoro countdowns on the taskbar
     /// (owner, 2026-12-12: larger than the battery percentages). See COUNTER_SIZES.
     pub counter_size: u32,
@@ -162,6 +164,7 @@ impl Default for Settings {
             pomodoro: false,
             pomodoro_focus: crate::pomodoro::DEFAULT_FOCUS_MIN,
             pomodoro_break: crate::pomodoro::DEFAULT_BREAK_MIN,
+            pomodoro_sound: false,
             counter_size: DEFAULT_COUNTER_SIZE,
         }
     }
@@ -222,7 +225,7 @@ impl Settings {
         o += &format!("notice_all = {}\n", self.notice_all);
         o += &format!("settings_style = {}\n", SETTINGS_STYLES[(self.settings_style as usize).min(SETTINGS_STYLES.len() - 1)]);
         o += &format!("low_battery = {}\n", self.low_battery);
-        o += &format!("pomodoro = {}\npomodoro_focus = {}\npomodoro_break = {}\n", self.pomodoro, self.pomodoro_focus, self.pomodoro_break);
+        o += &format!("pomodoro = {}\npomodoro_focus = {}\npomodoro_break = {}\npomodoro_sound = {}\n", self.pomodoro, self.pomodoro_focus, self.pomodoro_break, self.pomodoro_sound);
         o += &format!("counter_size = {}\n", self.counter_size);
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
@@ -363,6 +366,7 @@ impl Settings {
                         }
                     }
                     "pomodoro" => s.pomodoro = v == "true",
+                    "pomodoro_sound" => s.pomodoro_sound = v == "true",
                     "pomodoro_focus" => {
                         if let Ok(n) = v.parse::<u32>() {
                             s.pomodoro_focus = n.clamp(1, crate::pomodoro::MAX_FOCUS_MIN);
@@ -555,6 +559,7 @@ mod tests {
             pomodoro: true,
             pomodoro_focus: 50,
             pomodoro_break: 10,
+            pomodoro_sound: true,
             counter_size: 18,
         }
     }
@@ -608,6 +613,7 @@ mod tests {
         let d = Settings::default();
         assert_eq!(d.low_battery, 10, "alert at 10% by default");
         assert!(!d.pomodoro, "the timer is off until turned on");
+        assert!(!d.pomodoro_sound, "silent until asked for");
         assert_eq!((d.pomodoro_focus, d.pomodoro_break), (25, 5));
         assert_eq!(d.counter_size, 15, "countdowns larger than the battery text");
         let s = Settings::from_text("[general]\nlow_battery = 90\npomodoro_focus = 0\npomodoro_break = 500\ncounter_size = 13\n");

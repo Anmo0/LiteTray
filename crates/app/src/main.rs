@@ -47,6 +47,7 @@ const MENU_UPDATE: usize = 5;
 const MENU_MIC: usize = 6;
 const MENU_POMODORO: usize = 7;
 const MENU_POMODORO_STOP: usize = 8;
+const MENU_POMODORO_PANEL: usize = 9;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
 /// Segoe Fluent Icons MicOff, drawn red on the tray icon while the microphone is muted.
 const MIC_OFF: char = '\u{EC54}';
@@ -170,6 +171,13 @@ struct App {
     pomodoro: litetray_core::pomodoro::Pomodoro,
     pomodoro_item: Option<taskbar::Item>,
     pomodoro_timer: slint::Timer,
+    /// The readout's sign and the minutes left when Settings last heard of them.
+    pomodoro_minute: Option<(char, u32)>,
+    /// Its controls (made when first opened) and the point on the taskbar they open at.
+    pomodoro_panel: Option<PomodoroPanel>,
+    pomodoro_hwnd: Option<HWND>,
+    pomodoro_hidden_at: Instant,
+    pomodoro_anchor: POINT,
 }
 
 thread_local! {
@@ -220,12 +228,16 @@ fn monitor_info(h: windows::Win32::Graphics::Gdi::HMONITOR) -> (RECT, RECT, u32)
 fn popup_work(anchor: &RECT) -> RECT {
     let mon = unsafe { MonitorFromRect(anchor, MONITOR_DEFAULTTONEAREST) };
     let (screen, mut work, _) = monitor_info(mon);
-    let bar = taskbar::taskbars().into_iter().filter(|h| unsafe { MonitorFromWindow(*h, MONITOR_DEFAULTTONEAREST) } == mon).find_map(|h| {
+    work.bottom = litetray_core::placement::popup_bottom(work.bottom, (screen.left, screen.top, screen.right, screen.bottom), taskbar_rect(mon));
+    work
+}
+
+/// The taskbar window of a monitor: left, top, right, bottom.
+fn taskbar_rect(mon: windows::Win32::Graphics::Gdi::HMONITOR) -> Option<litetray_core::placement::Rect> {
+    taskbar::taskbars().into_iter().filter(|h| unsafe { MonitorFromWindow(*h, MONITOR_DEFAULTTONEAREST) } == mon).find_map(|h| {
         let mut r = RECT::default();
         unsafe { GetWindowRect(h, &mut r) }.ok().map(|_| (r.left, r.top, r.right, r.bottom))
-    });
-    work.bottom = litetray_core::placement::popup_bottom(work.bottom, (screen.left, screen.top, screen.right, screen.bottom), bar);
-    work
+    })
 }
 
 /// Opens a URI (e.g. ms-settings:) on a short-lived thread with its own COM apartment.
@@ -267,7 +279,8 @@ fn main() {
     // styles on every show (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at
     // creation instead: Windows never gives owned windows a taskbar button. They are the first
     // three Slint windows created (flyout here, then the prayer and battery cards in App below);
-    // Settings, created later on demand, stays a normal window.
+    // the Pomodoro's controls, made on demand, say so with NEXT_IS_POPUP. Settings, created later
+    // on demand too, stays a normal window.
     {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static CREATED: AtomicUsize = AtomicUsize::new(0);
@@ -276,7 +289,7 @@ fn main() {
         let _ = slint::BackendSelector::new()
             .with_winit_window_attributes_hook(move |a| {
                 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
-                if CREATED.fetch_add(1, Ordering::Relaxed) < POPUP_WINDOWS {
+                if CREATED.fetch_add(1, Ordering::Relaxed) < POPUP_WINDOWS || NEXT_IS_POPUP.swap(false, Ordering::Relaxed) {
                     a.with_owner_window(owner)
                 } else {
                     a
@@ -381,6 +394,11 @@ fn main() {
         pomodoro: Default::default(),
         pomodoro_item: None,
         pomodoro_timer: slint::Timer::default(),
+        pomodoro_minute: None,
+        pomodoro_panel: None,
+        pomodoro_hwnd: None,
+        pomodoro_hidden_at: Instant::now() - Duration::from_secs(1),
+        pomodoro_anchor: POINT::default(),
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
