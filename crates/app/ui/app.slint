@@ -328,12 +328,13 @@ component TimelineRing inherits Rectangle {
 // One prayer in the mihrab card's grid.
 component MihrabTile inherits Rectangle {
     in property <PrayerRow> r;
-    height: 76px;
+    // Taller where the Arabic face has tall lines (Amiri).
+    height: max(76px, lines.preferred-height + 8px);
     border-radius: 8px;
     background: r.next ? #d4af3726 : #ffffff08;
     border-width: 1px;
     border-color: r.next ? Islamic.gold : #d4af3722;
-    VerticalLayout {
+    lines := VerticalLayout {
         alignment: center;
         Text { text: r.name; font-size: 15px; font-weight: r.next ? 700 : 400; color: r.next ? Islamic.gold : (r.past ? #f3ead377 : Islamic.ivory); horizontal-alignment: center; }
         Text { text: r.adhan; font-size: 17px; color: r.past ? #f3ead377 : Islamic.ivory; horizontal-alignment: center; }
@@ -383,7 +384,7 @@ export component PrayerCard inherits Window {
     big := Fit { text: root.widest; size: 36px; room: 166px; }
     ringed := Fit { text: root.widest; size: 26px; room: 124px; }
     beside := Fit { text: root.widest; size: 28px; room: 172px; }
-    arched := Fit { text: root.widest; size: 26px; room: 132px; }
+    arched := Fit { text: root.widest; size: 26px; room: 120px; }
     named := Fit { text: root.next-name; size: 36px; room: 215px; }
     noted := Fit { text: root.ring-note; size: 14px; weight: 400; room: 104px; }
 
