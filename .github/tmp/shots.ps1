@@ -66,35 +66,12 @@ $log+="dpi: $([W]::Dpi([int]$scale))"; Start-Sleep 3; Theme 0; Back 'wall'; Park
 function Note { foreach($c in 'LiteTrayNotice','LiteTrayOsd'){ $h=[W]::FindWindow($c,[NullString]::Value); if($h -ne [IntPtr]::Zero -and [W]::IsWindowVisible($h)){ return $h } }; [IntPtr]::Zero }
 # Waits for a notice; returns ms until it showed, or -1.
 function WaitNote($ms){ $w=[Diagnostics.Stopwatch]::StartNew(); while($w.ElapsedMilliseconds -lt $ms){ if((Note) -ne [IntPtr]::Zero){ return $w.ElapsedMilliseconds }; Start-Sleep -Milliseconds 15 }; -1 }
-$eve=@('053257','121957','152357','174457','191457')
-foreach($lang in 'en','ar'){
-  $p=Go $lang; if($lang -eq 'en'){ $s=Win 'LiteTray Settings'; Cmd 'look=0 page=4'; Start-Sleep 1; Around 'settings-prayer' $s 20 }; Cmd 'close=1'; Park
-  foreach($k in 0..4){ Cmd "style=$k"; Cmd "clock=$($eve[$k])"; $a=WaitNote 6000; $f=[W]::Front(); $w=[Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 1200
-    $r=Rect (Note); Shot "notice-$lang-$k" ([math]::Max(0,($r.l+$r.r)/2-520)) ([math]::Max(0,$r.t-60)) 1040 ([math]::Min($SH,$r.b+60)-[math]::Max(0,$r.t-60))
-    while((Note) -ne [IntPtr]::Zero -and $w.ElapsedMilliseconds -lt 9000){ Start-Sleep -Milliseconds 15 }; $log+="$lang look ${k}: after $a ms, on screen $($w.ElapsedMilliseconds) ms, focus '$f' -> '$([W]::Front())'" }
-  Theme 1; Cmd "style=1"; Cmd "clock=152357"; WaitNote 6000|Out-Null; Start-Sleep 1; $r=Rect (Note); Shot "notice-$lang-1-light" ($SW/2-520) ([math]::Max(0,$r.t-60)) 1040 300; Theme 0
-  Stop-Process -Id $p.Id -Force; Start-Sleep 1
-}
-if($scale -eq 1){
-  # Over a full-screen window that is on top of everything, as a borderless game is.
-  $p=Go 'ar'; Cmd 'close=1'; Cmd 'style=0'
-  $fs=Start-Process powershell -ArgumentList '-WindowStyle','Hidden','-Command',"Add-Type -AssemblyName System.Windows.Forms; `$f=New-Object Windows.Forms.Form; `$f.FormBorderStyle='None'; `$f.WindowState='Maximized'; `$f.TopMost=`$true; `$f.BackColor='DarkSlateBlue'; `$f.Text='game'; [Windows.Forms.Application]::Run(`$f)" -PassThru; Start-Sleep 4
-  Cmd "clock=152357"; $a=WaitNote 6000; Start-Sleep 1; Shot 'fullscreen'; $log+="full screen: after $a ms, front '$([W]::Front())'"; Stop-Process -Id $fs.Id -Force; Start-Sleep 5
-  # Once: the card open (a wake a second) through the whole minute and the next.
-  Cmd "clock=174458"; Cmd "pcard=$((StripH).ToInt32())"; $n=0; $was=$false; $w=[Diagnostics.Stopwatch]::StartNew(); while($w.ElapsedMilliseconds -lt 100000){ $on=(Note) -ne [IntPtr]::Zero; if($on -and !$was){ $n++ }; $was=$on; Start-Sleep -Milliseconds 100 }; $log+="shown $n time(s) in 100 s with the card open"
-  Stop-Process -Id $p.Id -Force; Start-Sleep 1
-  # The real clock, no sample data.
-  Remove-Item Env:LITETRAY_DEMO; Ini 'ar'; $p0=[DateTime]::UtcNow; $sw=[Diagnostics.Stopwatch]::StartNew(); $day=$p0.Date
-  function Clock($h,$m,$s){ Set-Date ([DateTime]::SpecifyKind($day.AddHours($h).AddMinutes($m).AddSeconds($s),'Utc').ToLocalTime())|Out-Null }
-  Stop-Service w32time,vmictimesync -Force -EA SilentlyContinue; $log+="time services: $((Get-Service w32time,vmictimesync -EA SilentlyContinue|ForEach-Object{"$($_.Name) $($_.Status)"}) -join ", ")"
-  Clock 12 20 0; $p=Start-Process $exe -PassThru; Start-Sleep 8
-  Clock 12 23 40; $a=WaitNote 90000; $log+="real clock: said after $a ms, at $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) UTC (Asr is 12:24 UTC)"; Start-Sleep 5
-  Clock 12 23 50; $a=WaitNote 75000; $log+="clock set back over it: $a (-1 = not said again), now $([DateTime]::UtcNow.ToString('HH:mm:ss'))"
-  Clock 14 45 20; $a=WaitNote 5000; $log+="clock jumps to 20 s after Maghrib: said after $a ms"; Start-Sleep 5
-  Clock 16 25 0; $a=WaitNote 65000; $log+="clock jumps to 10 min after Isha: $a (-1 = nothing said late)"
-  Set-Date ($p0.Add($sw.Elapsed).ToLocalTime())|Out-Null
-  Stop-Process -Id $p.Id -Force; $log+=(Select-String -Path "$d\log.txt" -Pattern 'said at' | ForEach-Object Line)
-}
-if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 30) }
+
+$p=Go 'ar'; $s=Win 'LiteTray Settings'; Cmd 'look=0 page=4'; Start-Sleep 1; $r=Rect $s; $log+="settings $($r.l),$($r.t),$($r.r),$($r.b)"
+function Press($x,$y){ [W]::SetCursorPos($x,$y)|Out-Null; Start-Sleep -Milliseconds 200; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+$x=$r.l+878; $y=$r.t+571
+Press $x $y; Around 'switch-off' $s 10; Cmd 'clock=152357'; $log+="switched off: $(WaitNote 8000) (-1 = nothing)"
+Press $x $y; Around 'switch-on' $s 10; Cmd 'clock=174457'; $log+="switched on again: after $(WaitNote 8000) ms"
+Stop-Process -Id $p.Id -Force
 $log | Set-Content "$out\log.txt" -Encoding utf8
 exit 0

@@ -25,7 +25,7 @@ jobs:
         with: { name: "exe-${{ matrix.variant }}", path: target/release/litetray.exe }
   shots:
     needs: build
-    strategy: { fail-fast: false, matrix: { variant: [notice], scale: [0, 1, 2] } }
+    strategy: { fail-fast: false, matrix: { variant: [notice], scale: [0] } }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
