@@ -89,6 +89,9 @@ struct App {
     flyout: Flyout,
     flyout_hwnd: Option<HWND>,
     flyout_hidden_at: Instant,
+    /// Its glass while it is open, and the order of its apps.
+    menu: Option<app::MenuGlass>,
+    menu_apps: Vec<String>,
     settings_win: Option<SettingsWindow>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
@@ -324,6 +327,8 @@ fn main() {
         flyout,
         flyout_hwnd: None,
         flyout_hidden_at: Instant::now() - Duration::from_secs(1),
+        menu: None,
+        menu_apps: Vec::new(),
         settings_win: None,
         glass: None,
         board_tiles: Default::default(),

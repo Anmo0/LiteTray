@@ -32,6 +32,7 @@ impl App {
         match ev {
             Event::Snapshot(s) => {
                 self.snap = s;
+                self.order_apps();
                 if let Some(i) = matching_setup(&self.settings.setups, &self.state()) {
                     self.current = Some(i);
                 }
@@ -253,7 +254,6 @@ impl App {
             }
             _ => {}
         }
-        let rows_changed = self.sonar.as_ref().map(|s| s.outputs.len()) != s.as_ref().map(|s| s.outputs.len());
         let mut s = if self.settings.sonar { s } else { None };
         // The headset switch moved Sonar's output.
         if let Some(name) = s.as_mut().and_then(|s| s.moved.take()) {
@@ -271,11 +271,6 @@ impl App {
         // The headset switch's part of Settings depends on whether Sonar lists the headset.
         if self.sonar_has_headset() != had_headset {
             self.update_settings_window();
-        }
-        // The Sonar row arrives after the flyout opened: once it has grown, move it back up
-        // so it doesn't run past the taskbar.
-        if rows_changed && self.flyout.window().is_visible() {
-            slint::Timer::single_shot(Duration::from_millis(40), || with_app(|a| a.place_flyout()));
         }
     }
 

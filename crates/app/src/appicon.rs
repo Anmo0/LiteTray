@@ -19,6 +19,38 @@ pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// The name an exe gives itself (its FileDescription, what Task Manager shows).
+pub fn exe_description(path: &str) -> Option<String> {
+    use windows::core::w;
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    unsafe {
+        let file = HSTRING::from(path);
+        let size = GetFileVersionInfoSizeW(&file, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, None, size, data.as_mut_ptr() as _).ok()?;
+        let find = |what: &HSTRING| {
+            let (mut p, mut n) = (std::ptr::null_mut::<core::ffi::c_void>(), 0u32);
+            (VerQueryValueW(data.as_ptr() as _, what, &mut p, &mut n).as_bool() && !p.is_null() && n > 0).then_some((p, n as usize))
+        };
+        // The language and code page the exe says it has, then the usual ones.
+        let mut tables = Vec::new();
+        if let Some((p, n)) = find(&HSTRING::from_wide(w!("\\VarFileInfo\\Translation").as_wide())).filter(|x| x.1 >= 4) {
+            let t = std::slice::from_raw_parts(p as *const [u16; 2], n / 4);
+            tables.extend(t.iter().map(|t| std::ptr::read_unaligned(t)).map(|t| format!("{:04x}{:04x}", t[0], t[1])));
+        }
+        tables.extend(["040904b0".to_string(), "040904e4".to_string()]);
+        tables.iter().find_map(|t| {
+            let (p, n) = find(&HSTRING::from(format!(r"\StringFileInfo\{t}\FileDescription")))?;
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p as *const u16, n));
+            let s = s.trim_end_matches('\0').trim().to_string();
+            (!s.is_empty()).then_some(s)
+        })
+    }
+}
+
 /// 32-bit top-down pixels of a DIB section, un-premultiplied into RGBA.
 unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     let mut info = BITMAP::default();
@@ -67,5 +99,15 @@ pub fn accent() -> u32 {
     match unsafe { windows::Win32::Graphics::Dwm::DwmGetColorizationColor(&mut c, &mut opaque) } {
         Ok(()) if c & 0xFFFFFF != 0 => c & 0xFFFFFF,
         _ => 0x0078D4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_exe_says_its_name() {
+        let root = std::env::var("SystemRoot").unwrap();
+        assert_eq!(super::exe_description(&format!(r"{root}\explorer.exe")).as_deref(), Some("Windows Explorer"));
+        assert_eq!(super::exe_description(r"C:\not\there.exe"), None);
     }
 }

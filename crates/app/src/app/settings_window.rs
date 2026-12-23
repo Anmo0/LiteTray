@@ -131,7 +131,7 @@ impl App {
         p.set_usage_status(self.usage_status.as_str().into());
         p.set_notice_style(self.settings.notice_style as i32);
         p.set_notice_all(self.settings.notice_all);
-        p.set_version(format!("Version {}", env!("LT_VERSION")).into());
+        p.set_version(format!("Version {}", demo::version()).into());
         self.update_live();
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
@@ -294,7 +294,7 @@ impl App {
         let live = vec![
             match &self.update {
                 Some(u) => info(&format!("Version {} is ready", u.version), 1, -1.0),
-                None => plain(&format!("Version {}", env!("LT_VERSION"))),
+                None => plain(&format!("Version {}", demo::version())),
             },
             info(&output, 0, self.master()),
             first.map_or(plain(""), |m| info(&format!("{}%", m.level), 0, m.level as f32 / 100.0)),

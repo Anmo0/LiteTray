@@ -11,19 +11,22 @@ pub(crate) fn now() -> std::time::SystemTime {
     UNIX_EPOCH + Duration::from_secs(day * 86_400 + 11 * 3600 + 49 * 60) + t.duration_since(s).unwrap_or_default()
 }
 pub(crate) fn on() -> bool { std::env::var_os("LITETRAY_DEMO").is_some() }
+/// The release the pictures are for.
+pub(crate) fn version() -> &'static str { if on() { "2.0.0" } else { env!("LT_VERSION") } }
 fn dir() -> std::path::PathBuf { std::env::var_os("LITETRAY_DEMO").unwrap().into() }
 impl App {
     pub(crate) fn demo_start(&mut self) {
         let dev = |i: &str, n: &str| litetray::audio::Device { id: i.into(), name: n.into() };
         let names = [("Browser", 0.7), ("Discord call", 1.0), ("Discord sounds", 0.4), ("Game", 0.9), ("Music", 0.55)];
-        let mut sessions: Vec<_> = names.iter().enumerate().map(|(i, (n, v))| litetray::audio::AppSession { pid: 100 + i as u32, name: (*n).into(), volume: *v, muted: false }).collect();
-        sessions.push(litetray::audio::AppSession { pid: 1, name: "System sounds".into(), volume: 0.6, muted: false });
+        let mut sessions: Vec<_> = names.iter().enumerate().map(|(i, (n, v))| litetray::audio::AppSession { pid: 100 + i as u32, name: (*n).into(), volume: *v, muted: false, playing: ["Music", "Discord call"].contains(n) }).collect();
+        sessions.push(litetray::audio::AppSession { pid: 1, name: "System sounds".into(), volume: 0.6, muted: false, playing: false });
         self.snap = Snapshot { outputs: vec![dev("a", "Headset (Wireless)"), dev("b", "Speakers (USB Audio)"), dev("c", "Monitor (HDMI)")], default_output: "a".into(), comms_output: "a".into(), master: 0.64, sessions };
         let r = |i: &str, n: &str| DeviceRef { id: i.into(), name: n.into() };
         self.settings.setups = vec![
             SoundSetup { name: "Headset".into(), default_output: r("a", "Headset (Wireless)"), comms_output: r("a", "Headset (Wireless)"), pins: PinPolicy::Keep },
             SoundSetup { name: "Speakers".into(), default_output: r("b", "Speakers (USB Audio)"), comms_output: r("b", "Speakers (USB Audio)"), pins: PinPolicy::Keep },
         ];
+        self.order_apps();
         self.current = Some(0);
         self.monitors.clear();
         for (e, n) in [("AAA", "Main monitor"), ("BBB", "Side monitor")] {

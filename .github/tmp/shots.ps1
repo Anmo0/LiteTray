@@ -74,6 +74,10 @@ $log+="dpi100: $([W]::Dpi(0))"; Start-Sleep 3; Stop-Process $p -Force; Back 'wal
 [W]::ShowWindow($s,3)|Out-Null; [W]::SetWindowPos($s,[IntPtr](-1),0,0,0,0,3)|Out-Null; Park; Start-Sleep 3; $r=Rect $s; $log+="max: $($r.L),$($r.T),$($r.R),$($r.B)"; Shot 'board-max'
 Cmd 'look=0 page=1'; Start-Sleep 1; Shot 'sidebar-max'
 Stop-Process $p -Force; Start-Sleep 1
+# ---- The menu, at 125 % ----
+$log+="dpi125: $([W]::Dpi(1))"; Start-Sleep 3; Back 'wall'; $p=Go 'en'; Cmd 'close=1'; Park; Start-Sleep 1
+foreach($k in 1,2){ Cmd 'flyout=1'; Start-Sleep 1; Around "menu-$k" (Win 'LiteTray') 30; Shot "menu-corner-$k" ($SW-900) 0 900 $SH; Cmd 'flyout=1'; Start-Sleep 1 }
+Stop-Process $p -Force; Start-Sleep 1
 # ---- Cards, notices and the taskbar, at 150 % ----
 $log+="dpi150: $([W]::Dpi(2))"; Start-Sleep 3; Back 'wall'; Park
 foreach($lang in 'en','ar'){

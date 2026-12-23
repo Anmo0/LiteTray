@@ -8,27 +8,37 @@ use crate::*;
 pub(crate) struct IconCache {
     paths: RefCell<std::collections::HashMap<u32, Option<String>>>,
     images: RefCell<std::collections::HashMap<String, slint::Image>>,
+    names: RefCell<std::collections::HashMap<String, String>>,
 }
 
 impl IconCache {
-    pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
-        if demo::on() && name != "System sounds" {
-            let f = std::path::Path::new(".github/tmp/icons").join(format!("{}.rgba", name.replace(' ', "_")));
-            return std::fs::read(f).map(|b| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&b, 32, 32))).unwrap_or_default();
-        }
-        let path = self
-            .paths
+    fn path(&self, pid: u32, name: &str) -> Option<String> {
+        if demo::on() && name != "System sounds" { return None; }
+        self.paths
             .borrow_mut()
             .entry(pid)
             .or_insert_with(|| {
                 if name == "System sounds" {
                     std::env::var("SystemRoot").ok().map(|r| format!(r"{r}\System32\SndVol.exe"))
                 } else {
-                    litetray::audio::exe_path(pid)
+                    litetray::audio::exe_path(litetray::audio::app_process(pid))
                 }
             })
-            .clone();
-        let Some(path) = path else { return slint::Image::default() };
+            .clone()
+    }
+
+    /// What the app is called on screen (`mixer::label`).
+    pub(crate) fn label(&self, pid: u32, name: &str) -> String {
+        let described = self.path(pid, name).map(|p| self.names.borrow_mut().entry(p).or_insert_with_key(|p| litetray::appicon::exe_description(p).unwrap_or_default()).clone());
+        litetray_core::mixer::label(name, &described.unwrap_or_default())
+    }
+
+    pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
+        if demo::on() && name != "System sounds" {
+            let f = std::path::Path::new(".github/tmp/icons").join(format!("{}.rgba", name.replace(' ', "_")));
+            return std::fs::read(f).map(|b| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&b, 32, 32))).unwrap_or_default();
+        }
+        let Some(path) = self.path(pid, name) else { return slint::Image::default() };
         self.images
             .borrow_mut()
             .entry(path.clone())
@@ -66,44 +76,6 @@ pub(crate) fn battery_tint(percent: u32, charging: bool, low: u8) -> u32 {
     } else {
         0xFFFFFF
     }
-}
-/// Wraps chips into lines that fit the flyout (380 px wide, 16 px padding each side), so no
-/// chip runs into the window edge where it can't be clicked. Widths are measured with the
-/// chip's font (Segoe UI 13 px) plus its 12 px padding each side and 1 px border.
-pub(crate) fn chip_rows(chips: Vec<SetupChip>) -> ModelRc<ChipRow> {
-    const AVAILABLE: i32 = 380 - 2 * 16;
-    const SPACING: i32 = 6;
-    let width = |text: &str| -> i32 {
-        unsafe {
-            use windows::Win32::Graphics::Gdi::*;
-            let dc = CreateCompatibleDC(None);
-            let font = CreateFontW(-13, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, 0, w!("Segoe UI"));
-            let old = SelectObject(dc, font.into());
-            let w: Vec<u16> = text.encode_utf16().collect();
-            let mut sz = windows::Win32::Foundation::SIZE::default();
-            let _ = GetTextExtentPoint32W(dc, &w, &mut sz);
-            SelectObject(dc, old);
-            let _ = DeleteObject(font.into());
-            let _ = DeleteDC(dc);
-            sz.cx + 2 * 12 + 2 + 4 // text, padding, border, a little slack
-        }
-    };
-    let mut rows: Vec<Vec<SetupChip>> = Vec::new();
-    let mut used = 0;
-    for c in chips {
-        let w = width(c.name.as_str());
-        match rows.last_mut() {
-            Some(row) if used + SPACING + w <= AVAILABLE => {
-                used += SPACING + w;
-                row.push(c);
-            }
-            _ => {
-                used = w;
-                rows.push(vec![c]);
-            }
-        }
-    }
-    ModelRc::new(VecModel::from(rows.into_iter().map(|r| ChipRow { chips: ModelRc::new(VecModel::from(r)) }).collect::<Vec<_>>()))
 }
 /// Updates a model's rows in place: replacing a model rebuilds its rows, and a slider being
 /// dragged would be destroyed mid-drag (Link made every drag step do that).

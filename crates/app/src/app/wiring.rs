@@ -16,6 +16,13 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     f.on_link_toggled(|on| with_app(move |a| a.link_monitors(on)));
     f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
     f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
+    f.on_settings(|page| with_app(move |a| a.settings_from_menu(page)));
+    f.on_list(|on| with_app(move |a| {
+        a.flyout.set_listing(on);
+        a.shape_menu();
+    }));
+    f.on_leave(|| with_app(|a| a.hide_menu()));
+    f.on_shaped(|| with_app(|a| a.shape_menu()));
 }
 
 pub(crate) fn wire_settings(win: &SettingsWindow) {

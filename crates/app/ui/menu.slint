@@ -1,0 +1,356 @@
+// The menu that opens from the tray icon: a handful of glass panes on one grid.
+//
+// What the hand goes to first stands first: the volume, where the sound goes, then the apps that
+// play. LiteTray paints the glass before the window shows (app/menu_glass.rs), so everything's
+// place is worked out here from plain numbers, without waiting for a layout.
+import { ScrollView, Palette } from "std-widgets.slint";
+import { AppRow, MonitorRow, BoardBattery } from "settings_state.slint";
+import { Tone, Glyph, Value, Small, Press, Toggle, Rule, Follow, SliderLine, Gauge, Ring, IconButton } from "settings_parts.slint";
+
+export struct Choice { name: string, active: bool }
+/// Where a pane lies in the window.
+export struct Spot { x: length, y: length, w: length, h: length }
+
+global Fit {
+    out property <length> edge: 10px;
+    out property <length> gap: 10px;
+    out property <length> pad: 16px;
+    out property <length> head: 38px;
+    out property <length> line: 34px;
+    // Lines of buttons, with the space above them.
+    public pure function buttons(n: int, cols: int) -> length {
+        return n == 0 ? 0px : 10px + ceil(n / cols) * 38px - 6px;
+    }
+}
+
+component Pane inherits Rectangle {
+    in property <Spot> at;
+    in property <bool> painted;
+    x: root.at.x;
+    y: root.at.y;
+    width: root.at.w;
+    height: root.at.h;
+    background: root.painted ? transparent : Tone.card;
+    border-radius: 14px;
+    border-width: root.painted ? 0px : 1px;
+    border-color: Tone.line;
+}
+
+// The name of a pane; pressing it opens that page of Settings.
+component Head inherits Rectangle {
+    in property <length> across;
+    in property <string> icon;
+    in property <string> text;
+    in property <string> about;
+    callback open;
+    x: Fit.pad;
+    y: 5px;
+    width: root.across - 2 * Fit.pad;
+    height: 32px;
+    link := Press {
+        x: -8px;
+        width: row.preferred-width;
+        label: root.text + " settings";
+        ring: 6px;
+        border-radius: 6px;
+        background: self.has-hover ? Tone.hover : transparent;
+        clicked => { root.open(); }
+        row := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 10px;
+            Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
+            Text { text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+            Glyph { text: "\u{E76C}"; font-size: 10px; color: Tone.faint; }
+        }
+    }
+    if root.about != "": Text {
+        x: link.width;
+        width: parent.width - link.width;
+        height: 100%;
+        text: root.about;
+        font-size: 12px;
+        color: Tone.dim;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+}
+
+// Buttons of one width in lines, the one in use marked. `loud` fills it with the accent.
+component Choices inherits Rectangle {
+    in property <[Choice]> all;
+    in property <int> cols: 2;
+    in property <bool> loud;
+    callback picked(int);
+    property <length> w: (root.width - (root.cols - 1) * 6px) / root.cols;
+    for c[i] in root.all: Press {
+        x: mod(i, root.cols) * (root.w + 6px);
+        y: floor(i / root.cols) * 38px;
+        // A last one on its own takes what's left of its line.
+        width: i == root.all.length - 1 ? root.width - self.x : root.w;
+        height: 32px;
+        ring: 7px;
+        label: c.name;
+        border-radius: 7px;
+        background: c.active && root.loud ? Tone.accent : Palette.foreground.with-alpha(c.active ? (Tone.dark ? 0.20 : 0.14) : (self.has-hover ? 0.11 : 0.055));
+        clicked => { root.picked(i); }
+        property <brush> ink: c.active && root.loud ? Palette.accent-foreground : (c.active ? Tone.ink : Tone.dim);
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+            alignment: root.loud ? center : stretch;
+            Text { text: c.name; font-size: 13px; font-weight: c.active ? 600 : 400; color: ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            if c.active && !root.loud: Glyph { text: "\u{E73E}"; font-size: 12px; color: Tone.accent; }
+        }
+    }
+}
+
+// A level that matters most in its pane: the number large, the slider beside it.
+component Main inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    callback moved(float);
+    height: 34px;
+    Value { x: 0; width: 74px; height: 100%; text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; }
+    Follow { x: 82px; width: parent.width - 82px; height: 100%; value: root.value; label: root.label; moved(v) => { root.moved(v); } }
+}
+
+component AppLine inherits SliderLine {
+    in property <AppRow> app;
+    picture: app.icon;
+    name: app.name;
+    name-width: 112px;
+    ink: app.playing ? Tone.ink : Tone.dim;
+    value: app.volume * 100;
+}
+
+// One thing to turn on or off; the whole tile works, not only its switch.
+component Quick inherits Pane {
+    in property <string> icon;
+    in property <string> text;
+    in-out property <bool> on;
+    property <bool> tall: self.height > 48px;
+    callback toggled(bool);
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; root.toggled(root.on); } }
+    Rectangle { border-radius: 14px; background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent; }
+    Glyph { x: 14px; y: root.tall ? 11px : 0px; width: 18px; height: root.tall ? 20px : root.height; text: root.icon; font-size: 16px; color: root.on ? Tone.accent : Tone.dim; }
+    Text { x: root.tall ? 14px : 42px; y: root.tall ? root.height - 29px : 0px; height: root.tall ? 18px : root.height; width: root.width - self.x - (root.tall ? 14px : 62px); text: root.text; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    Toggle { x: root.width - self.width - 12px; y: root.tall ? 11px : (root.height - self.height) / 2; width: 40px; height: 20px; label: root.text; checked <=> root.on; toggled => { root.toggled(self.checked); } }
+}
+
+component BatteryCell inherits Rectangle {
+    in property <BoardBattery> b;
+    property <string> note: b.level < 0 ? "Connected" : (b.charging ? "Charging" : (b.low ? "Low" : ""));
+    property <length> size: 58px;
+    if b.level < 0: Ring { x: (root.width - self.width) / 2; y: 0; size: root.size; value: 0; }
+    Gauge { x: (root.width - self.width) / 2; y: 0; b: b; size: root.size; number: true; }
+    Text { y: 61px; width: 100%; height: 15px; text: b.name; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    Text { y: 76px; width: 100%; height: 14px; text: root.note; font-size: 11px; color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+}
+
+export component Flyout inherits Window {
+    title: "LiteTray";
+    no-frame: true;
+    always-on-top: true;
+    width: 400px;
+    background: Palette.background;
+    default-font-family: "Segoe UI Variable Text";
+
+    // ---- What it shows ----
+    in property <[Choice]> setups;
+    /// Sonar's real outputs (headset, monitor speaker, dongle); empty when Sonar isn't running.
+    in property <[Choice]> outputs;
+    in property <string> output-name;
+    in property <float> master;
+    /// Every app with a volume, those that play now first.
+    in property <[AppRow]> apps;
+    in property <[MonitorRow]> monitors;
+    /// The first of them that answers: what one slider for all shows.
+    in property <int> lead;
+    in-out property <bool> link;
+    in-out property <bool> keep-awake;
+    /// The Apollo integration is on: show its switch.
+    in property <bool> apollo-shown;
+    in-out property <bool> apollo;
+    in property <[BoardBattery]> batteries;
+    in property <string> status;
+
+    callback setup-clicked(int);
+    callback sonar-output-clicked(int);
+    callback master-moved(float);
+    callback app-moved(int, float);
+    callback monitor-moved(int, int);
+    callback link-toggled(bool);
+    callback keep-awake-toggled(bool);
+    callback apollo-toggled(bool);
+    /// Opens a page of Settings (numbers as in Prefs.page).
+    callback settings(int);
+    /// All apps (true) or back to the menu.
+    callback list(bool);
+    callback leave();
+    /// A pane moved or the menu changed its height: the glass has to be painted again.
+    callback shaped();
+
+    // ---- The glass and the room there is ----
+    in property <image> glass;
+    in property <bool> glass-dark;
+    /// The height the screen has for the menu.
+    in property <length> room: 900px;
+    /// The list of all apps instead of the menu.
+    in property <bool> listing;
+    out property <bool> dark: Tone.dark;
+    property <bool> painted: root.glass.width > 0 && root.glass-dark == root.dark;
+
+    // ---- Where everything lies ----
+    property <length> inner: root.width - 2 * Fit.edge;
+    property <int> setup-cols: root.setups.length < 4 ? max(1, root.setups.length) : (root.setups.length == 4 ? 2 : 3);
+    property <length> setups-h: Fit.buttons(root.setups.length, root.setup-cols);
+    property <length> outputs-h: Fit.buttons(root.outputs.length, 2);
+    property <length> status-h: root.status == "" ? 0px : 40px;
+    // Sound without its apps.
+    property <length> sound-top: Fit.head + 34px + root.setups-h + root.outputs-h + root.status-h;
+    property <bool> one-level: root.monitors.length == 1 || (root.link && root.monitors.length > 1);
+    property <length> display-h: Fit.head + (root.one-level ? 34px : max(1, root.monitors.length) * Fit.line) + 10px;
+    // Up to three batteries share a line with the switches.
+    property <int> cells: root.batteries.length;
+    property <bool> beside: root.cells > 0 && root.cells < 4;
+    property <int> cell-cols: root.beside ? root.cells : min(5, max(1, root.cells));
+    property <length> batteries-h: root.cells == 0 ? 0px : Fit.head + ceil(root.cells / root.cell-cols) * 94px + 6px;
+    property <length> quick-w: root.beside ? 128px : (root.apollo-shown ? (root.inner - Fit.gap) / 2 : root.inner);
+    property <length> quick-h: root.beside ? (root.apollo-shown ? (root.batteries-h - Fit.gap) / 2 : root.batteries-h) : 46px;
+    property <length> below: root.display-h + Fit.gap + (root.cells > 0 ? root.batteries-h : 0px) + (root.beside ? 0px : 46px + (root.cells > 0 ? Fit.gap : 0px));
+    // The apps get what's left: all of them when they're few, otherwise the first four at most
+    // and a way to the rest.
+    property <length> left-over: root.room - 2 * Fit.edge - root.sound-top - Fit.gap - root.below - 15px;
+    property <int> fits: floor((root.left-over - 7px) / Fit.line);
+    property <bool> all-shown: root.apps.length <= min(5, root.fits);
+    property <int> shown: root.all-shown ? root.apps.length : clamp(floor((root.left-over - 38px) / Fit.line), 1, 4);
+    property <length> sound-h: root.sound-top + (root.apps.length == 0 ? 14px : 15px + root.shown * Fit.line + (root.all-shown ? 7px : 38px));
+    property <length> content: 2 * Fit.edge + root.sound-h + Fit.gap + root.below;
+    // Whole pixels at every scaling Windows offers, so the glass fits it exactly.
+    out property <length> tall: ceil(min(root.content, root.room) / 4px) * 4px;
+
+    property <Spot> sound-at: { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.sound-h };
+    property <Spot> display-at: { x: Fit.edge, y: root.sound-at.y + root.sound-h + Fit.gap, w: root.inner, h: root.display-h };
+    property <length> low: root.display-at.y + root.display-h + Fit.gap;
+    property <Spot> batteries-at: { x: Fit.edge, y: root.low, w: root.beside ? root.inner - root.quick-w - Fit.gap : root.inner, h: root.batteries-h };
+    property <length> quick-y: root.beside || root.cells == 0 ? root.low : root.low + root.batteries-h + Fit.gap;
+    property <Spot> awake-at: { x: Fit.edge + (root.beside ? root.inner - root.quick-w : 0px), y: root.quick-y, w: root.quick-w, h: root.quick-h };
+    property <Spot> apollo-at: { x: root.beside ? root.awake-at.x : Fit.edge + root.quick-w + Fit.gap, y: root.beside ? root.quick-y + root.quick-h + Fit.gap : root.quick-y, w: root.apollo-shown ? root.quick-w : 0px, h: root.quick-h };
+    property <Spot> list-at: { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.tall - 2 * Fit.edge };
+    // For the painter; one without a width isn't there. A menu taller than the screen scrolls.
+    out property <[Spot]> spots: root.listing ? [root.list-at] : [root.sound-at, root.display-at, root.batteries-at, root.awake-at, root.apollo-at];
+    out property <length> scrolled: root.listing ? 0px : page.content-y;
+    property <length> shape: root.tall + 1.37 * root.sound-h + 3.1 * root.display-h + 5.3 * root.batteries-h + 7.7 * root.quick-w + 11.9 * root.quick-h + 13.1 * root.scrolled + (root.apollo-shown ? 0.5px : 0px);
+    changed shape => { root.shaped(); }
+    changed dark => { root.shaped(); }
+
+    height: root.tall;
+    if root.painted: Image { width: 100%; height: 100%; source: root.glass; image-fit: fill; }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (root.listing) { root.list(false); } else { root.leave(); } return accept; }
+            return reject;
+        }
+    }
+
+    page := Flickable {
+        visible: !root.listing;
+        width: 100%;
+        height: 100%;
+        content-height: root.content;
+        interactive: root.content > root.tall;
+
+        Pane {
+            at: root.sound-at;
+            painted: root.painted;
+            Head { across: root.inner; icon: "\u{E767}"; text: "Sound"; about: root.output-name; open => { root.settings(1); } }
+            Main { x: Fit.pad; y: Fit.head; width: parent.width - 2 * Fit.pad; value: root.master * 100; label: root.output-name; moved(v) => { root.master-moved(v / 100); } }
+            Choices { x: Fit.pad; y: Fit.head + 44px; width: parent.width - 2 * Fit.pad; height: root.setups-h; all: root.setups; cols: root.setup-cols; loud: true; picked(i) => { root.setup-clicked(i); } }
+            Choices { x: Fit.pad; y: Fit.head + 44px + root.setups-h; width: parent.width - 2 * Fit.pad; height: root.outputs-h; all: root.outputs; picked(i) => { root.sonar-output-clicked(i); } }
+            if root.status != "": Text { x: Fit.pad; y: root.sound-top - 36px; width: parent.width - 2 * Fit.pad; height: 34px; text: root.status; font-size: 12px; wrap: word-wrap; overflow: elide; vertical-alignment: center; color: Tone.dark ? #ffc46b : #8a5300; }
+            if root.apps.length > 0: Rule { x: Fit.pad; y: root.sound-top + 11px; width: parent.width - 2 * Fit.pad; }
+            for a[i] in root.apps: Rectangle {
+                visible: i < root.shown;
+                x: Fit.pad; y: root.sound-top + 15px + min(i, root.shown) * Fit.line;
+                width: parent.width - 2 * Fit.pad; height: self.visible ? Fit.line : 0px;
+                if i < root.shown: AppLine { width: 100%; y: 1px; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } }
+            }
+            if !root.all-shown: Press {
+                x: 8px; y: parent.height - 38px; width: parent.width - 16px; height: 32px;
+                label: "All " + root.apps.length + " apps";
+                ring: 7px;
+                border-radius: 7px;
+                background: self.has-hover ? Tone.hover : transparent;
+                clicked => { root.list(true); }
+                Text { x: 36px; height: 100%; text: "All " + root.apps.length + " apps"; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+                Glyph { x: parent.width - 26px; width: 18px; height: 100%; text: "\u{E76C}"; font-size: 11px; color: Tone.faint; }
+            }
+        }
+
+        Pane {
+            at: root.display-at;
+            painted: root.painted;
+            Head {
+                across: root.inner;
+                icon: "\u{E706}"; text: "Display";
+                about: root.monitors.length == 1 ? root.monitors[0].name : "";
+                open => { root.settings(2); }
+                if root.monitors.length > 1: HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: self.preferred-width;
+                    spacing: 10px;
+                    Text { text: "Together"; font-size: 12px; color: Tone.dim; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Toggle { label: "Move all monitors together"; checked <=> root.link; toggled => { root.link-toggled(self.checked); } } }
+                }
+            }
+            if root.one-level: Main { x: Fit.pad; y: Fit.head; width: parent.width - 2 * Fit.pad; label: "Brightness"; value: root.monitors[root.lead].level; moved(v) => { root.monitor-moved(root.lead, round(v)); } }
+            if !root.one-level: VerticalLayout {
+                x: Fit.pad; y: Fit.head + 1px; width: parent.width - 2 * Fit.pad;
+                alignment: start;
+                spacing: 2px;
+                for m[i] in root.monitors: SliderLine { icon: "\u{E7F4}"; name: m.name; name-width: 112px; value: m.level; moved(v) => { root.monitor-moved(i, round(v)); } }
+                if root.monitors.length == 0: Small { height: 32px; text: "No monitor answers brightness control."; }
+            }
+        }
+
+        if root.cells > 0: Pane {
+            at: root.batteries-at;
+            painted: root.painted;
+            Head { across: root.batteries-at.w; icon: "\u{E83F}"; text: "Batteries"; open => { root.settings(3); } }
+            for b[i] in root.batteries: BatteryCell {
+                property <length> w: (parent.width - 16px) / root.cell-cols;
+                x: 8px + mod(i, root.cell-cols) * self.w;
+                y: Fit.head + 4px + floor(i / root.cell-cols) * 94px;
+                width: self.w;
+                height: 90px;
+                b: b;
+            }
+        }
+        Quick { at: root.awake-at; painted: root.painted; icon: "\u{EC32}"; text: "Keep awake"; on <=> root.keep-awake; toggled(v) => { root.keep-awake-toggled(v); } }
+        if root.apollo-shown: Quick { at: root.apollo-at; painted: root.painted; icon: "\u{E7FC}"; text: "Apollo"; on <=> root.apollo; toggled(v) => { root.apollo-toggled(v); } }
+    }
+
+    if root.listing: Pane {
+        at: root.list-at;
+        painted: root.painted;
+        HorizontalLayout {
+            x: 8px; y: 5px; height: 32px; width: parent.width - 16px;
+            spacing: 6px;
+            IconButton { label: "Back"; icon: "\u{E72B}"; clicked => { root.list(false); } }
+            Text { text: "Apps"; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        }
+        ScrollView {
+            y: 44px; width: 100%; height: parent.height - 52px;
+            // The lines spread out over the room there is.
+            property <length> pitch: clamp(self.height / max(1, root.apps.length), Fit.line, 42px);
+            content-height: root.apps.length * self.pitch;
+            for a[i] in root.apps: AppLine { x: Fit.pad; y: i * parent.pitch + (parent.pitch - 32px) / 2; width: root.inner - 2 * Fit.pad; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } }
+        }
+    }
+}
