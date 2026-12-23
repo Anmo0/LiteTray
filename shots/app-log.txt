@@ -12,44 +12,27 @@ start: monitors
 start: audio refresh
 start: event loop
 open_settings
-layout fix hotkeys released (full-screen app)
+pomodoro Click -> Paused { phase: Focus, left_ms: 1111198 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798057573173 } Nothing
+pomodoro Skip -> Running { phase: Break, ends_ms: 1798056762778 } Nothing
+pomodoro Stop -> Ready Stopped
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798057964384 } Nothing
 pomodoro ended: Focus
 pomodoro Stop -> Ready Finished
-pomodoro Click -> Running { phase: Focus, ends_ms: 1797973053316 } Nothing
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798057969811 } Nothing
+updater UpToDate
+updater Checked { at: 1798056514 }
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-layout fix hotkeys released (full-screen app)
+pomodoro Click -> Paused { phase: Focus, left_ms: 1111198 } Nothing
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798057648332 } Nothing
+pomodoro Skip -> Running { phase: Break, ends_ms: 1798056837937 } Nothing
+pomodoro Stop -> Ready Stopped
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798058039542 } Nothing
 pomodoro ended: Focus
 pomodoro Stop -> Ready Finished
-pomodoro Click -> Running { phase: Focus, ends_ms: 1797973125273 } Nothing
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
-layout fix hotkeys back
-layout fix hotkeys released (full-screen app)
+pomodoro Click -> Running { phase: Focus, ends_ms: 1798058044962 } Nothing
