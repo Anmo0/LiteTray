@@ -175,7 +175,7 @@ export component GeneralPage inherits Columns {
                 Divider { }
                 Row {
                     title: "Use it for every message";
-                    description: "Battery, Pomodoro and updates too, instead of Windows notifications.";
+                    description: "Battery and updates too, instead of Windows notifications.";
                     Toggle { label: "Use it for every message"; checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
                 }
                 Divider { }
@@ -681,7 +681,15 @@ export component PomodoroPage inherits VerticalLayout {
                 Card {
                     Row { title: "Click the timer"; description: "Starts, pauses or resumes a focus."; }
                     Divider { }
-                    Row { title: "Right-click the timer"; description: "Stops it. A message says when a focus or a break is over."; }
+                    Row { title: "Right-click the timer"; description: "Stops it."; }
+                    Divider { }
+                    Row { title: "Hold the timer down"; description: "Opens its controls: skip, restart, minutes and lengths."; }
+                    Divider { }
+                    Row {
+                        title: "Sound at the end";
+                        description: "With the message that a focus or a break is over.";
+                        Toggle { label: "Sound at the end"; checked <=> Prefs.pomodoro-sound; toggled => { Prefs.pomodoro-sound-toggled(self.checked); } }
+                    }
                 }
             }
         }

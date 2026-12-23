@@ -5,6 +5,10 @@ use crate::*;
 pub(crate) const POPUP_FLYOUT: usize = 1;
 pub(crate) const POPUP_CARD: usize = 2;
 pub(crate) const POPUP_PRAYER: usize = 3;
+pub(crate) const POPUP_POMODORO: usize = 4;
+/// The next Slint window created is a popup too (the Pomodoro's controls, made when first opened).
+/// Its creation takes the mark off: Slint creates it some time after its first show().
+pub(crate) static NEXT_IS_POPUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// How many Slint windows are created at startup as popups (flyout, prayer card, battery card).
 pub(crate) const POPUP_WINDOWS: usize = 3;
 
@@ -35,6 +39,9 @@ pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WP
             } else if which == POPUP_CARD {
                 a.card_hidden_at = Instant::now();
                 let _ = a.card.hide();
+            } else if which == POPUP_POMODORO {
+                a.pomodoro_hidden_at = Instant::now();
+                a.hide_pomodoro_panel();
             } else {
                 a.flyout_hidden_at = Instant::now();
                 let _ = a.flyout.hide();
@@ -81,7 +88,8 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             if lp.0 as u8 == taskbar::GROUP_PRAYER {
                 with_app(move |a| a.toggle_prayer(strip));
             } else if lp.0 as u8 == taskbar::GROUP_POMODORO {
-                with_app(move |a| if right { a.pomodoro_stop() } else { a.pomodoro_click() });
+                let (held, x) = (lp.0 & taskbar::LONG_PRESS != 0, (lp.0 >> 16) as i32);
+                with_app(move |a| if held { a.toggle_pomodoro_panel(Some((strip, x))) } else { a.pomodoro_do(if right { Do::Stop } else { Do::Click }) });
             } else {
                 with_app(move |a| a.toggle_card(strip));
             }
