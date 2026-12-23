@@ -70,7 +70,8 @@ Cmd 'look=0 page=1'; Around 'sidebar-sound' $s 34
 Cmd 'page=0'; Around 'sidebar-general' $s 34
 Cmd 'page=3'; Around 'sidebar-batteries' $s 34
 Cmd 'page=5'; Around 'sidebar-pomodoro' $s 34
-Cmd 'look=1 page=-1'; $log+="dpi100: $([W]::Dpi(0))"; Start-Sleep 3; Back 'wall'; [W]::ShowWindow($s,6)|Out-Null; Start-Sleep 1; [W]::ShowWindow($s,3)|Out-Null; [W]::SetForegroundWindow($s)|Out-Null; Park; Start-Sleep 3; Shot 'board-max'
+$log+="dpi100: $([W]::Dpi(0))"; Start-Sleep 3; Stop-Process $p -Force; Back 'wall'; $p=Go 'en'; $s=Win 'LiteTray Settings'; Cmd 'look=1 page=-1'
+[W]::ShowWindow($s,3)|Out-Null; [W]::SetWindowPos($s,[IntPtr](-1),0,0,0,0,3)|Out-Null; Park; Start-Sleep 3; $r=Rect $s; $log+="max: $($r.L),$($r.T),$($r.R),$($r.B)"; Shot 'board-max'
 Cmd 'look=0 page=1'; Start-Sleep 1; Shot 'sidebar-max'
 Stop-Process $p -Force; Start-Sleep 1
 # ---- Cards, notices and the taskbar, at 150 % ----
