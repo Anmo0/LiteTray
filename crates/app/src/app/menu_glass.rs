@@ -28,6 +28,9 @@ pub(crate) struct MenuGlass {
     /// What the glass in it was painted for: size, theme, scale, panes.
     painted: Option<(i32, i32, bool, f32, Vec<(f32, f32, f32, f32, f32)>)>,
     since: Instant,
+    /// How long after the click the screen was read and the glass painted, for the log.
+    looked: Duration,
+    ready: Duration,
     /// The apps that play now are known, so they stand first.
     pub(crate) sorted: bool,
     shown: bool,
@@ -53,13 +56,17 @@ impl App {
         let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
         let scale = dpi.max(96) as f32 / 96.0;
         self.flyout.set_listing(false);
-        self.menu = Some(MenuGlass { desk: None, work, right: anchor.right, painted: None, since: Instant::now(), sorted: false, shown: false });
+        self.menu = Some(MenuGlass { desk: None, work, right: anchor.right, painted: None, since: Instant::now(), looked: Duration::ZERO, ready: Duration::ZERO, sorted: false, shown: false });
         let r = self.menu_place(scale);
         if let Some(m) = &mut self.menu {
-            // The column it stands in, to the top: it may still grow (Sonar's outputs, a device).
-            m.desk = Desk::part(RECT { left: r.left - 24, top: work.top, right: r.right + GAP, bottom: work.bottom });
+            // With room above it: it may still grow (Sonar's outputs, a device).
+            m.desk = Desk::part(RECT { left: r.left - 24, top: (r.top - 160).max(work.top), right: r.right + GAP, bottom: work.bottom });
+            m.looked = m.since.elapsed();
         }
         self.paint_menu(scale);
+        if let Some(m) = &mut self.menu {
+            m.ready = m.since.elapsed();
+        }
         // The very first time there is no window to hide yet, so it starts off the screen.
         match self.flyout_hwnd {
             Some(h) => attribute(h.0 as isize, DWMWA_CLOAK, 1),
@@ -125,7 +132,7 @@ impl App {
         if !m.shown && (ready || m.since.elapsed() >= PATIENCE) {
             m.shown = true;
             attribute(h.0 as isize, DWMWA_CLOAK, 0);
-            paths::log(&format!("menu: open after {} ms", m.since.elapsed().as_millis()));
+            paths::log(&format!("menu: screen read at {} ms, painted at {}, open at {}", m.looked.as_millis(), m.ready.as_millis(), m.since.elapsed().as_millis()));
         }
     }
 

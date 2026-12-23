@@ -101,3 +101,13 @@ pub fn accent() -> u32 {
         _ => 0x0078D4,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_exe_says_its_name() {
+        let root = std::env::var("SystemRoot").unwrap();
+        assert_eq!(super::exe_description(&format!(r"{root}\explorer.exe")).as_deref(), Some("Windows Explorer"));
+        assert_eq!(super::exe_description(r"C:\not\there.exe"), None);
+    }
+}

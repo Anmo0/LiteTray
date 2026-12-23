@@ -116,6 +116,12 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         // Windows turned light or dark: the strips change their ink.
         WM_SETTINGCHANGE if lp.0 != 0 && PCWSTR(lp.0 as _).as_wide() == w!("ImmersiveColorSet").as_wide() => {
             with_app(|a| a.strip.recheck());
+            // Windows doesn't tell hidden windows that have an owner, so the popups kept the old
+            // theme. Telling one of them is enough for all.
+            let popup = APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref()?.flyout_hwnd));
+            if let Some(h) = popup {
+                SendMessageW(h, msg, Some(wp), Some(lp));
+            }
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_POWERBROADCAST => {
