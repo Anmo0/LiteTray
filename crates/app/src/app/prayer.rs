@@ -116,7 +116,7 @@ impl App {
             return;
         }
         let city = p::city_from_setting(&self.settings.prayer_city, sys::utc_offset_hours());
-        let unix_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let unix_ms = demo::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let (y, m, d, now) = p::local(unix_ms / 1000, city.tz);
         // The readout changes only at the turn of a minute (each second while the card is
         // open), so sleep until then instead of waking every second.

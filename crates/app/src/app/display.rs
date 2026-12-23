@@ -37,6 +37,7 @@ impl App {
     }
 
     pub(crate) fn load_monitors(&mut self) {
+        if demo::on() { return; }
         self.monitors.clear();
         for m in ddc::monitors() {
             let name = ddc::friendly_name(&m.edid).unwrap_or_else(|| m.edid.clone());

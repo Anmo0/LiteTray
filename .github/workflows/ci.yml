@@ -1,34 +1,49 @@
-# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
+# TEMPORARY BRANCH ONLY, never merged: pictures of the prayer card on a real Windows desktop.
 name: CI
-
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
+    branches: [tmp/prayer-shots]
 permissions:
-  contents: read
-
+  contents: write
+env: { CARGO_PROFILE_RELEASE_LTO: "off", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16", CARGO_PROFILE_RELEASE_OPT_LEVEL: "1" }
 jobs:
   build:
+    strategy: { fail-fast: false, matrix: { variant: [before, after] } }
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
+        with: { fetch-depth: 0 }
+      - if: matrix.variant == 'before'
+        shell: bash
+        run: |
+          git checkout origin/main -- crates/app/ui crates/app/src/app/prayer.rs crates/core/src/prayer.rs
+          sed -i '/fn tick_prayer/,/fn toggle_prayer/ s/std::time::SystemTime::now()/demo::now()/' crates/app/src/app/prayer.rs
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      - name: Build
-        run: cargo build --release --locked -p litetray
-
+      - run: cargo build --release --locked -p litetray
       - uses: actions/upload-artifact@v7
-        with:
-          name: litetray-exe
-          path: target/release/litetray.exe
-          if-no-files-found: error
+        with: { name: "exe-${{ matrix.variant }}", path: target/release/litetray.exe }
+  shots:
+    needs: build
+    strategy: { fail-fast: false, matrix: { variant: [before, after], scale: [0, 1, 2, 4] } }
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: "exe-${{ matrix.variant }}", path: exe }
+      # The card's first choice of Arabic face, where installed.
+      - if: matrix.scale == 1 || matrix.scale == 4
+        shell: powershell
+        run: |
+          foreach($f in 'Amiri-Regular','Amiri-Bold'){ Invoke-WebRequest "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/$f.ttf" -OutFile "C:\Windows\Fonts\$f.ttf"; New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' -Name "$f (TrueType)" -Value "$f.ttf" -Force | Out-Null }
+          Add-Type 'using System.Runtime.InteropServices;public class F{[DllImport("gdi32.dll",CharSet=CharSet.Unicode)]public static extern int AddFontResourceW(string f);}'
+          foreach($f in 'Amiri-Regular','Amiri-Bold'){ [F]::AddFontResourceW("C:\Windows\Fonts\$f.ttf") }
+      - timeout-minutes: 9
+        shell: powershell
+        run: .github/tmp/shots.ps1 -scale ${{ matrix.scale }} -variant ${{ matrix.variant }} -exe exe\litetray.exe
+      - if: always()
+        shell: bash
+        run: |
+          git config user.name ci; git config user.email ci@localhost
+          git add -f shots; git commit -qm "shots [skip ci]"
+          for i in 1 2 3 4 5 6 7 8; do git pull -q --rebase origin tmp/prayer-shots && git push -q origin HEAD:tmp/prayer-shots && exit 0; sleep $((RANDOM % 8 + 2)); done; exit 1
