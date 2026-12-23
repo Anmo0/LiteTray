@@ -79,17 +79,17 @@ if($scale -eq 1){
   # Over a full-screen window that is on top of everything, as a borderless game is.
   $p=Go 'ar'; Cmd 'close=1'; Cmd 'style=0'
   $fs=Start-Process powershell -ArgumentList '-WindowStyle','Hidden','-Command',"Add-Type -AssemblyName System.Windows.Forms; `$f=New-Object Windows.Forms.Form; `$f.FormBorderStyle='None'; `$f.WindowState='Maximized'; `$f.TopMost=`$true; `$f.BackColor='DarkSlateBlue'; `$f.Text='game'; [Windows.Forms.Application]::Run(`$f)" -PassThru; Start-Sleep 4
-  Cmd "clock=152357"; $a=WaitNote 6000; Start-Sleep 1; Shot 'fullscreen'; $log+="full screen: after $a ms, front '$([W]::Front())'"; Stop-Process -Id $fs.Id -Force
+  Cmd "clock=152357"; $a=WaitNote 6000; Start-Sleep 1; Shot 'fullscreen'; $log+="full screen: after $a ms, front '$([W]::Front())'"; Stop-Process -Id $fs.Id -Force; Start-Sleep 5
   # Once: the card open (a wake a second) through the whole minute and the next.
   Cmd "clock=174458"; Cmd "pcard=$((StripH).ToInt32())"; $n=0; $was=$false; $w=[Diagnostics.Stopwatch]::StartNew(); while($w.ElapsedMilliseconds -lt 100000){ $on=(Note) -ne [IntPtr]::Zero; if($on -and !$was){ $n++ }; $was=$on; Start-Sleep -Milliseconds 100 }; $log+="shown $n time(s) in 100 s with the card open"
   Stop-Process -Id $p.Id -Force; Start-Sleep 1
   # The real clock, no sample data.
   Remove-Item Env:LITETRAY_DEMO; Ini 'ar'; $p0=[DateTime]::UtcNow; $sw=[Diagnostics.Stopwatch]::StartNew(); $day=$p0.Date
   function Clock($h,$m,$s){ Set-Date ([DateTime]::SpecifyKind($day.AddHours($h).AddMinutes($m).AddSeconds($s),'Utc').ToLocalTime())|Out-Null }
-  Stop-Service w32time -EA SilentlyContinue
+  Stop-Service w32time,vmictimesync -Force -EA SilentlyContinue; $log+="time services: $((Get-Service w32time,vmictimesync -EA SilentlyContinue|ForEach-Object{"$($_.Name) $($_.Status)"}) -join ", ")"
   Clock 12 20 0; $p=Start-Process $exe -PassThru; Start-Sleep 8
   Clock 12 23 40; $a=WaitNote 90000; $log+="real clock: said after $a ms, at $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) UTC (Asr is 12:24 UTC)"; Start-Sleep 5
-  Clock 12 23 50; $a=WaitNote 75000; $log+="clock set back over it: $a (-1 = not said again)"
+  Clock 12 23 50; $a=WaitNote 75000; $log+="clock set back over it: $a (-1 = not said again), now $([DateTime]::UtcNow.ToString('HH:mm:ss'))"
   Clock 14 45 20; $a=WaitNote 5000; $log+="clock jumps to 20 s after Maghrib: said after $a ms"; Start-Sleep 5
   Clock 16 25 0; $a=WaitNote 65000; $log+="clock jumps to 10 min after Isha: $a (-1 = nothing said late)"
   Set-Date ($p0.Add($sw.Elapsed).ToLocalTime())|Out-Null
