@@ -4,7 +4,7 @@
 
 **One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors, and fixes text typed in the wrong keyboard layout. Your mouse and headset batteries, the next prayer and a Pomodoro timer sit right on the taskbar. It updates itself with one click.
 
-It's written in Rust with native Windows APIs and stays out of the way: **about 40 MB of memory (20 MB of it its own) and 0.2-0.3% of one CPU core once it has settled**, [measured](#resource-use-compared) over 10 minutes of normal use on the owner's PC (v1.5.2).
+It's written in Rust with native Windows APIs and stays out of the way: **about 50 MB of memory in use (11 MB of it its own) and 0.1% of one CPU core**, [measured](#resource-use-compared) over 10 minutes on the owner's PC (the version after 2.0.0).
 
 **[Download the latest version](../../releases/latest)** · Windows 11, free, no installer · [How to install](#install)
 
@@ -78,8 +78,8 @@ Click the tray icon for what you change during the day, in the same glass as Set
 - **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front.
 
 ### Looks
-- **On-screen notices:** Classic (the dark pill, the default), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule, in Settings → General. The glass shows the screen behind the notice and bends it at the edges, light over a bright screen and dark over a dark one. It is painted from one small picture of the screen, taken when the notice opens. *Use it for every message* shows the battery and update messages this way too (the Pomodoro's and the prayer times' always are), instead of Windows notifications. *Show them on* picks the monitor.
-- **Settings window:** Live sidebar (the default: each page shows its current state) or Home board (every tool as a live tile). A larger window shows more instead of stretching: the board's tiles open up into app volumes, every monitor, all the prayer times and the timer, and pages stand in two columns. It is glass too: you see what lies behind the window, and it stops looking when you close it.
+- **On-screen notices:** LiteTray (the default, a pane like those of Settings), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule, in Settings → General. The glass is live: Windows blurs what is behind the notice and it changes as that changes. *Use it for every message* shows the battery and update messages this way too (the Pomodoro's and the prayer times' always are), instead of Windows notifications. *Show them on* picks the monitor.
+- **Settings window:** Live sidebar (the default: each page shows its current state) or Home board (every tool as a live tile). A larger window shows more instead of stretching: the board's tiles open up into app volumes, every monitor, all the prayer times and the timer, and pages stand in two columns. It is live glass too, and so is the menu. With Windows' transparency effects off, they are solid.
 - **Cards:** the battery card has five looks and the prayer card three, each picked on its own page.
 
 <p align="center"><img src="docs/images/notices.png" alt="The on-screen notices in their five looks" width="100%"></p>
@@ -115,27 +115,28 @@ These are LiteTray's real windows on a Windows test machine, filled with sample 
 
 ## Resource use compared
 
-LiteTray replaced three apps on the PC it was built for. Each was measured there while idle. LiteTray's numbers come from the 10-minute measurement below (v1.5.2), once it had settled.
+LiteTray replaced three apps on the PC it was built for. Each was measured there while idle. LiteTray's numbers are the highest of the 10-minute measurement below.
 
 | Replaced app | What it did | Built with | Processes | Memory | LiteTray, same kind of memory | Less memory |
 |---|---|---|---|---|---|---|
-| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB in use | 40 MB | **55%** |
-| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB in use | 40 MB | **91%** |
-| radd | Layout fix | WebView2 | 8 | 64 MB private | 20 MB | **69%** |
-| **All three** | | | **13-14** | **at least 596 MB** | **40 MB, 1 process** | **93%** |
+| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB in use | 52 MB | **41%** |
+| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB in use | 52 MB | **88%** |
+| radd | Layout fix | WebView2 | 8 | 64 MB private | 11 MB | **83%** |
+| **All three** | | | **13-14** | **at least 596 MB** | **52 MB, 1 process** | **91%** |
 
-The total uses radd's private memory, since its memory in use wasn't measured and can only be larger. In its first minutes LiteTray itself uses more, up to 58 MB.
+The total uses radd's private memory, since its memory in use wasn't measured and can only be larger.
 
-**Latest measurement** (v1.5.2, owner's PC with 16 cores, 13 December 2026, 10 minutes of normal use, with Settings → General → *Measure what LiteTray uses*). Later versions, with the new looks and the Pomodoro's seconds, haven't had this 10-minute measurement on a PC yet.
+**Latest measurement** (24 December 2026, owner's PC with 16 cores, about two minutes after start, windows closed, with the Sonar, prayer times, Pomodoro and battery features on):
 
-| | First 4 minutes | Minutes 5-10 |
+| | v2.0.0 (3 minutes) | The version after it (10 minutes) |
 |---|---|---|
-| CPU (of one core) | 8-11% | 0.2-0.3% |
-| Memory in use | 49-58 MB | 40-50 MB, settling at 40 MB |
-| Private memory | 17-20 MB | 20 MB, flat |
-| Handles / threads | 706-773 / 21-25 | 725-740 / 17-23 |
+| CPU (of one core) | 0.62% | **0.11%** |
+| Private memory | 11.4 MB | 10.5-10.7 MB |
+| Memory in use | 41 MB | 41-52 MB |
+| Handles / threads | 830-835 / 20 | 666-670 / 14-18 |
+| Private memory after Settings was opened and closed | 38 MB, for good | 12 MB after two minutes |
 
-Average CPU over the 10 minutes was 3.8% of one core (0.24% of the whole PC). Nothing kept growing: from first to last sample handles went down by 8 and GDI and USER objects moved by 1-2. The extra CPU in the first minutes after start is the one thing left to trim.
+What saves the CPU: one open connection to Sonar instead of a new one twice a second, and no more reading the list of all running programs every few seconds. Memory in use counts parts of Windows that LiteTray shares with other apps, and moves with them; private memory is its own. With Settings open and maximized it takes about 40 MB of its own.
 
 To measure it on your own PC, open Settings → General and press **Measure** beside *Measure what LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
@@ -221,7 +222,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" alt="Made with Slint" height="72"></picture></a>
 
-- **Glass:** the optics are adapted from [rust-glass](https://github.com/MasterKPG/rust-glass) by Mohammad Amara (MIT).
+- **Glass:** the light on its edges is adapted from [rust-glass](https://github.com/MasterKPG/rust-glass) by Mohammad Amara (MIT).
 - **Arabic countdown font:** cut down from [IBM Plex Sans Arabic](https://github.com/IBM/plex) and renamed "LiteTray Arabic" (SIL Open Font License 1.1).
 - **Saudi cities, towns and villages:** [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), shortened to names, places and sizes.
 - **City search elsewhere:** [Open-Meteo](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
@@ -244,7 +245,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 - **البطاريات على شريط المهام:** بطارية الماوس والسماعة في أقصى اليسار، وتضغط عليها تطلع لك بطاقة بالتفاصيل بخمسة أشكال تختار منها. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
 - **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. ولما يدخل الوقت يطلع لك إشعار لطيف 3 ثواني: «حان الآن وقت صلاة العصر»، وتوقفه من الإعدادات > Prayer times. على تقويم أم القرى وبدون إنترنت، والبطاقة لها ثلاثة أشكال.
 - **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة، والعدّاد بالثواني على شريط المهام. لما تخلص الجولة يطلع لك إشعار فيه أزرار: تاخذ الاستراحة أو تزيد 5 دقايق. ضغطة تبدأ وتوقف مؤقتًا، وكلك يمين ينهيه، وضغطة مطوّلة تفتح لك التحكم كامل. تشغّله من الإعدادات > Pomodoro.
-- **الشكل على ذوقك:** خمسة أشكال للإشعارات منها الزجاجي، وشكلين لنافذة الإعدادات، والنافذة نفسها زجاج يبيّن اللي وراها.
+- **الشكل على ذوقك:** خمسة أشكال للإشعارات منها الزجاجي، وشكلين لنافذة الإعدادات، والزجاج حي: اللي ورا النافذة يبان من خلالها ويتغيّر معها أول بأول.
 - **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
 - **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
 - **التحديث بضغطة زر:** كل 3 أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
@@ -253,7 +254,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في `open-meteo.com` إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
 
-كل هذا وهو ياخذ **تقريبًا 40 ميقا رام (20 منها خاصة فيه) و0.2 إلى 0.3٪ من نواة معالج وحدة** بعد ما يستقر، حسب قياس 10 دقايق على جهازي بنسخة 1.5.2. يعني ذاكرة أقل بـ **93٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض. أول 4 دقايق بعد التشغيل ياخذ أكثر (8 إلى 11٪ من نواة).
+كل هذا وهو ياخذ **تقريبًا 50 ميقا رام (11 منها خاصة فيه) و0.1٪ من نواة معالج وحدة**، حسب قياس 10 دقايق على جهازي بالنسخة اللي بعد 2.0.0. يعني ذاكرة أقل بـ **91٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض، ومعالج أقل بـ 5 مرات تقريبًا من 2.0.0.
 
 <p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
 

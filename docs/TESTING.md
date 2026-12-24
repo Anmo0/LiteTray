@@ -153,3 +153,13 @@ Average CPU 3.78% of one core (0.236% of the PC). Peak 57.7 MB in use, 20.3 MB p
 
 ## Headset switch with the Arctis Nova 7 and Sonar (2026-12-13)
 With Sonar on, the switch changed only the Windows default (a Sonar virtual device), so nothing moved (PR 16 now moves Sonar's output). Off then picked the first other Sonar output, "Headphones (GAMING DONGLE)", an unworn headset; PR 17 sends it to the speakers or monitor instead, the previous output first, outputs in another room ("Speakers (Steam Streaming Speakers)", the living room TV) last. The owner's goal (Nova 7 off → VG27AQ3A) works with SteelSeries GG's own Sonar *Backup device switch* (priority Nova 7, VG27AQ3A, Steam Streaming; "auto-switch when Nova Wireless headset is powered off" on), confirmed on the PC; LiteTray's switch stays optional and off there.
+
+## Live glass, the Settings crash and idle use (2026-12-24, after v2.0.0)
+| Check | Result |
+|---|---|
+| Crash with Settings maximized | v2.0.0: closed at the second look behind the window, 0xC0000005 in magnification.dll, part (-32,0)-(2560,1424), the same in all four earlier dumps. Now nothing reads the screen; ten changes behind a maximized window, minimized and restored: alive. |
+| Live glass | Settings, the menu and all glass notices over stripes that change colour while they stand: the glass follows, in front or not, and shows in screenshots. 40 changes and moves of Settings: under 20 ms of CPU. |
+| Pomodoro sound | A real 1-minute focus: the sound at 60.0 s and again at 62.0 s on the output's level meter. |
+| Idle, 10 minutes | 0.11% of one core, private 10.5-10.7 MB, in use 41-52 MB. v2.0.0 the same night: 0.62%, 11.4 MB, 41 MB (3 minutes). |
+| Settings maximized | 39.5 MB private; 12.4 MB two minutes after closing. |
+| Not checked | Light theme on screen (its readability is tested in `glass.rs` and `notice.rs`), and Windows with transparency effects off. |
