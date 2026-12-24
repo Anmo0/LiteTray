@@ -243,9 +243,25 @@ pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, s
     out
 }
 
+/// The pane of the Settings window's sidebar (settings_nav.slint) in a window of this size: x, y,
+/// width, height, corner radius. On the right when the window reads from there.
+pub fn sidebar(w: i32, h: i32, scale: f32, right: bool) -> (f32, f32, f32, f32, f32) {
+    let (gap, wide) = (8.0 * scale, 256.0 * scale);
+    (if right { w as f32 - gap - wide } else { gap }, gap, wide, h as f32 - 2.0 * gap, 20.0 * scale)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sidebars_glass_stays_at_its_edge_in_any_window() {
+        for (w, scale) in [(780, 1.0), (940, 1.0), (1920, 1.15), (2560, 1.5)] {
+            let (x, y, wide, tall, _) = sidebar(w, 660, scale, true);
+            assert!((w as f32 - (x + wide) - 8.0 * scale).abs() < 0.01 && y + tall < 660.0);
+            assert_eq!(sidebar(w, 660, scale, false).0, 8.0 * scale);
+        }
+    }
 
     #[test]
     fn the_field_is_a_distance_with_a_direction() {

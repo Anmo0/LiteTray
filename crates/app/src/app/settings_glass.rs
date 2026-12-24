@@ -18,7 +18,10 @@ struct Ask {
     dark: bool,
     solid: bool,
     scale: f32,
-    /// x, y, width, height, corner radius. A height of 0 reaches down to the same gap as above.
+    /// The sidebar's pane, and whether it stands on the right. Its place follows from the size the
+    /// window has when it is painted: Slint still reports the old one while a resize comes in.
+    sidebar: Option<bool>,
+    /// The board's: x, y, width, height, corner radius.
     panes: Vec<(f32, f32, f32, f32, f32)>,
 }
 
@@ -76,17 +79,13 @@ impl App {
         let scale = w.window().scale_factor();
         let s = scale;
         let p = w.global::<Prefs>();
-        // The same places as in settings_nav.slint and settings_board.slint.
+        let sidebar = (p.get_style() == 0).then(lang::arabic);
+        // The same places as in settings_board.slint.
         let panes = match (p.get_style(), p.get_page() < 0) {
-            // The sidebar, on the right in Arabic.
-            (0, _) => {
-                let x = if lang::arabic() { w.window().size().width as f32 - 264.0 * s } else { 8.0 * s };
-                vec![(x, 8.0 * s, 256.0 * s, 0.0, 20.0 * s)]
-            }
             (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
             _ => Vec::new(),
         };
-        let _ = g.tx.send(Ask { hwnd: g.hwnd, dark: w.get_dark(), solid: g.solid, scale, panes });
+        let _ = g.tx.send(Ask { hwnd: g.hwnd, dark: w.get_dark(), solid: g.solid, scale, sidebar, panes });
     }
 
     pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
@@ -167,7 +166,8 @@ fn work(rx: Receiver<Ask>) {
         if last == now {
             continue;
         }
-        let panes: Vec<_> = ask.panes.iter().map(|p| (p.0, p.1, p.2, if p.3 > 0.0 { p.3 } else { h as f32 - 2.0 * p.1 }, p.4)).collect();
+        let mut panes = ask.panes.clone();
+        panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.scale, right)));
         let px = glass::window(w, h, &panes, ask.dark, ask.solid, ask.scale);
         // The title bar can't be glass on every PC (Windows may colour it with the accent), so it
         // takes the glass's own tone (0x00BBGGRR).
