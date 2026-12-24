@@ -4,6 +4,7 @@
 //! (release new apps while released; re-pin pending apps after), so idle cost is zero.
 #![allow(non_snake_case)]
 
+use litetray_core::lang::{fill, tr};
 use crate::audio::{AppSession, Audio, Device};
 use crate::pin_release::PinRelease;
 use litetray_core::setup::{plan_switch, Action, AudioState, DefaultRole, SoundSetup};
@@ -124,12 +125,12 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
                 for action in plan_switch(&setup, &state, released) {
                     let r: std::result::Result<(), String> = match &action {
                         Action::ReleasePins => match pins.as_mut() {
-                            Some(p) => p.release_all().map(|_| ()).map_err(|e| format!("Couldn't save App Pins: {e}")),
-                            None => Err("App Pins can't be changed on this Windows build.".into()),
+                            Some(p) => p.release_all().map(|_| ()).map_err(|e| fill("Couldn't save App Pins: {}", &[&e])),
+                            None => Err(tr("App Pins can't be changed on this Windows build.").into()),
                         },
                         Action::SetDefault { role, device_id } => {
                             if !outputs.iter().any(|d| &d.id == device_id) {
-                                Err(format!("Output not found: {}", if *role == DefaultRole::Output { &setup.default_output.name } else { &setup.comms_output.name }))
+                                Err(fill("Output not found: {}", &[if *role == DefaultRole::Output { &setup.default_output.name } else { &setup.comms_output.name }]))
                             } else {
                                 let roles: &[ERole] = match role {
                                     DefaultRole::Output => &[eConsole, eMultimedia],
@@ -142,7 +143,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
                             }
                         }
                         Action::RestorePins => match pins.as_mut() {
-                            Some(p) => p.restore_all().map(|_| ()).map_err(|e| format!("Couldn't restore App Pins: {e}")),
+                            Some(p) => p.restore_all().map(|_| ()).map_err(|e| fill("Couldn't restore App Pins: {}", &[&e])),
                             None => Ok(()),
                         },
                     };

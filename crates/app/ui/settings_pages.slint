@@ -1,7 +1,9 @@
 // The pages of the Settings window, the same in every look. A page opens with what you'd most
 // often come for (its switch in the title, its controls in a panel) and goes on with the settings
 // in groups. Where there's room the groups stand in two columns.
-import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, Palette } from "std-widgets.slint";
+import { Dir } from "dir.slint";
+import { Drop } from "from_right.slint";
+import { Slider, Switch, Button, LineEdit, SpinBox, Palette } from "std-widgets.slint";
 import { Prefs } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, Shine, SliderLine, Follow, Keys, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Card, Divider, Row, GroupTitle, Note, PickRow, IconButton, Minutes, Level } from "settings_parts.slint";
 import { ShortcutList } from "settings_board.slint";
@@ -26,13 +28,13 @@ component Choice inherits Rectangle {
     callback selected();
     width: 200px;
     height: box.preferred-height;
-    box := ComboBox { width: 100%; model: root.model; selected => { root.current-index = self.current-index; root.selected(); } }
+    box := Drop { width: 100%; model: root.model; selected => { root.current-index = self.current-index; root.selected(); } }
     property <int> shown: box.current-index;
     function follow() { if box.current-index != root.current-index { box.current-index = root.current-index; } }
     init => { root.follow(); }
     changed current-index => { root.follow(); }
     changed shown => { root.follow(); }
-    if root.current-index < 0: Text { x: 12px; height: 100%; vertical-alignment: center; text: root.empty; font-size: 13px; color: Tone.dim; }
+    if root.current-index < 0: Text { horizontal-alignment: Dir.start; x: Dir.x(12px, self.width, parent.width); height: 100%; vertical-alignment: center; text: root.empty; font-size: 13px; color: Tone.dim; }
 }
 
 // Two stacks of groups, side by side or one after the other. Give `a` and `b` their heights.
@@ -46,7 +48,7 @@ component Stack inherits VerticalLayout {
     in property <length> after;
     in property <bool> second;
     width: Room.column;
-    x: root.second && Room.two ? Room.column + Room.gap : 0px;
+    x: Room.two && root.second != Dir.rtl ? Room.column + Room.gap : 0px;
     y: root.second && !Room.two ? root.after + Room.gap : 0px;
     spacing: 24px;
     alignment: start;
@@ -87,7 +89,7 @@ component Look inherits Rectangle {
         visible: !root.pictured;
         title: root.title;
         description: root.description;
-        ComboBox {
+        Drop {
             width: 160px;
             model: root.names;
             current-index: root.current;
@@ -100,15 +102,15 @@ component Look inherits Rectangle {
         padding: 18px;
         padding-top: 12px;
         spacing: 2px;
-        Text { text: root.title; font-size: 14px; }
-        Text { text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+        Text { horizontal-alignment: Dir.start; text: root.title; font-size: 14px; }
+        Text { horizontal-alignment: Dir.start; text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
         Rectangle { height: 10px; }
         VerticalLayout {
             spacing: 10px;
             for r in (root.pictured ? root.rows : 0): HorizontalLayout {
                 spacing: 10px;
-                alignment: start;
-                for c in min(root.columns, root.names.length - r * root.columns): Press {
+                alignment: Dir.lead;
+                for c in min(root.columns, root.names.length - r * root.columns): Press { layout-order: Dir.at(c);
                     property <int> i: r * root.columns + c;
                     property <bool> on: self.i == root.current;
                     label: root.names[self.i];
@@ -140,48 +142,59 @@ export component GeneralPage inherits Columns {
     b: other.preferred-height;
     first := Stack {
         Group {
-            title: "Start and taskbar";
+            // Named in both languages, so whoever can't read the one in use finds it.
+            title: "Language  ·  اللغة";
             Card {
                 Row {
-                    title: "Start with Windows";
-                    description: "LiteTray starts as soon as you sign in.";
-                    Toggle { label: "Start with Windows"; checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
-                }
-                Divider { }
-                Row {
-                    title: "Icons next to the clock";
-                    description: "Windows decides which ones stay in view.";
-                    Button { text: "Choose in Windows"; clicked => { Prefs.open-tray-settings(); } }
-                }
-                Divider { }
-                Row {
-                    title: "Countdown size";
-                    description: "The prayer and Pomodoro times on the taskbar.";
-                    ComboBox { width: 130px; model: ["Normal", "Large", "Larger"]; current-index <=> Prefs.counter-size; selected => { Prefs.counter-size-changed(self.current-index); } }
+                    title: @tr("LiteTray's language");
+                    description: @tr("Settings, the menu, messages and notices. Changes at once.");
+                    Drop { width: 130px; model: ["English", "العربية"]; current-index <=> Prefs.language; selected => { Prefs.language-changed(self.current-index); } }
                 }
             }
         }
         Group {
-            title: "Messages on the screen";
+            title: @tr("Start and taskbar");
+            Card {
+                Row {
+                    title: @tr("Start with Windows");
+                    description: @tr("LiteTray starts as soon as you sign in.");
+                    Toggle { label: @tr("Start with Windows"); checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
+                }
+                Divider { }
+                Row {
+                    title: @tr("Icons next to the clock");
+                    description: @tr("Windows decides which ones stay in view.");
+                    Button { text: @tr("Choose in Windows"); clicked => { Prefs.open-tray-settings(); } }
+                }
+                Divider { }
+                Row {
+                    title: @tr("Countdown size");
+                    description: @tr("The prayer and Pomodoro times on the taskbar.");
+                    Drop { width: 130px; model: [@tr("Normal"), @tr("Large"), @tr("Larger")]; current-index <=> Prefs.counter-size; selected => { Prefs.counter-size-changed(self.current-index); } }
+                }
+            }
+        }
+        Group {
+            title: @tr("Messages on the screen");
             Card {
                 Look {
-                    title: "Style";
-                    description: "Volume, microphone and brightness. Pick one to see it.";
-                    names: ["LiteTray", "Clear glass", "Colour glass", "Ring", "Capsule"];
+                    title: @tr("Style");
+                    description: @tr("Volume, microphone and brightness. Pick one to see it.");
+                    names: ["LiteTray", @tr("Clear glass"), @tr("Colour glass"), @tr("Ring"), @tr("Capsule")];
                     pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
                     current <=> Prefs.notice-style;
                     picked(i) => { Prefs.notice-style-changed(i); }
                 }
                 Divider { }
                 Row {
-                    title: "Use it for every message";
-                    description: "Battery and updates too, instead of Windows notifications.";
-                    Toggle { label: "Use it for every message"; checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
+                    title: @tr("Use it for every message");
+                    description: @tr("Battery and updates too, instead of Windows notifications.");
+                    Toggle { label: @tr("Use it for every message"); checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
                 }
                 Divider { }
                 Row {
-                    title: "Show them on";
-                    Choice { empty: "The main one"; model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
+                    title: @tr("Show them on");
+                    Choice { empty: @tr("The main one"); model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
                 }
             }
         }
@@ -190,12 +203,12 @@ export component GeneralPage inherits Columns {
         second: true;
         after: first.preferred-height;
         Group {
-            title: "This window";
+            title: @tr("This window");
             Card {
                 Look {
-                    title: "Look";
-                    description: "Both have the same settings.";
-                    names: ["Live sidebar", "Home board"];
+                    title: @tr("Look");
+                    description: @tr("Both have the same settings.");
+                    names: [@tr("Live sidebar"), @tr("Home board")];
                     shape: 0.66;
                     pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png")];
                     current: Prefs.style;
@@ -204,35 +217,35 @@ export component GeneralPage inherits Columns {
             }
         }
         Group {
-            title: "Updates";
+            title: @tr("Updates");
             Card {
                 Row {
-                    title: Prefs.update-version != "" ? "Version " + Prefs.update-version + " is ready" : Prefs.version;
+                    title: Prefs.update-version != "" ? @tr("Version {} is ready", Prefs.update-version) : Prefs.version;
                     description: Prefs.update-status;
-                    if Prefs.update-version == "": Button { text: "Check now"; clicked => { Prefs.check-now(); } }
-                    if Prefs.update-version != "": Button { text: "Update now"; primary: true; clicked => { Prefs.install-update(); } }
+                    if Prefs.update-version == "": Button { text: @tr("Check now"); clicked => { Prefs.check-now(); } }
+                    if Prefs.update-version != "": Button { layout-order: Dir.at(1); text: @tr("Update now"); primary: true; clicked => { Prefs.install-update(); } }
                 }
                 Divider { }
                 Row {
-                    title: "Check automatically";
-                    description: "Looks at GitHub for a new version every 3 days.";
-                    Toggle { label: "Check automatically"; checked <=> Prefs.check-updates; toggled => { Prefs.check-updates-toggled(self.checked); } }
+                    title: @tr("Check automatically");
+                    description: @tr("Looks at GitHub for a new version every 3 days.");
+                    Toggle { label: @tr("Check automatically"); checked <=> Prefs.check-updates; toggled => { Prefs.check-updates-toggled(self.checked); } }
                 }
                 Divider { }
                 Row {
-                    title: "Get test versions first";
-                    description: "Releases marked as pre-release on GitHub, before everyone else.";
-                    Toggle { label: "Get test versions first"; checked <=> Prefs.beta-updates; toggled => { Prefs.beta-updates-toggled(self.checked); } }
+                    title: @tr("Get test versions first");
+                    description: @tr("Releases marked as pre-release on GitHub, before everyone else.");
+                    Toggle { label: @tr("Get test versions first"); checked <=> Prefs.beta-updates; toggled => { Prefs.beta-updates-toggled(self.checked); } }
                 }
             }
         }
         Group {
-            title: "How light is it?";
+            title: @tr("How light is it?");
             Card {
                 Row {
-                    title: "Measure what LiteTray uses";
-                    description: Prefs.usage-status != "" ? Prefs.usage-status : "Records its CPU, memory and handles for 10 minutes in usage.txt. Nothing is sent anywhere.";
-                    Button { text: "Measure"; clicked => { Prefs.measure-usage(); } }
+                    title: @tr("Measure what LiteTray uses");
+                    description: Prefs.usage-status != "" ? Prefs.usage-status : @tr("Records its CPU, memory and handles for 10 minutes in usage.txt. Nothing is sent anywhere.");
+                    Button { text: @tr("Measure"); clicked => { Prefs.measure-usage(); } }
                 }
             }
         }
@@ -259,7 +272,7 @@ export component SoundPage inherits VerticalLayout {
                 Rectangle { vertical-stretch: 1; }
             }
             // With room for it, the volume of each app too.
-            if Room.two && Prefs.apps.length > 0: VerticalLayout {
+            if Room.two && Prefs.apps.length > 0: VerticalLayout { layout-order: Dir.at(1);
                 width: Room.column - 18px;
                 alignment: center;
                 for a[i] in Prefs.apps: VerticalLayout {
@@ -273,38 +286,38 @@ export component SoundPage inherits VerticalLayout {
         b: other.preferred-height;
         first := Stack {
             Group {
-                title: "Setups";
+                title: @tr("Setups");
                 Card {
                     for s[i] in Prefs.setups: VerticalLayout {
                     if i > 0: Divider { }
                     HorizontalLayout {
                         padding: 13px;
-                        padding-left: 18px;
-                        padding-right: 12px;
+                        padding-left: Dir.rtl ? 12px : 18px;
+                        padding-right: Dir.rtl ? 18px : 12px;
                         spacing: 8px;
                         LineEdit {
-                            horizontal-stretch: 2; min-width: 90px; preferred-width: 120px;
+                            horizontal-stretch: 2; min-width: 90px; preferred-width: 120px; horizontal-alignment: Dir.start;
                             text: s.name;
                             edited(t) => { Prefs.setup-changed(i, { name: t, default-index: s.default-index, comms-index: s.comms-index, release: s.release }); }
                         }
-                        ComboBox {
+                        Drop { layout-order: Dir.at(1);
                             horizontal-stretch: 3; min-width: 120px; preferred-width: 180px;
                             model: Prefs.devices;
                             current-index: s.default-index;
                             // With the details off the calls output isn't shown, so it follows the output.
                             selected => { Prefs.setup-changed(i, { name: s.name, default-index: self.current-index, comms-index: Prefs.sound-more ? s.comms-index : self.current-index, release: s.release }); }
                         }
-                        HorizontalLayout {
-                            IconButton { label: "Move up"; icon: "\u{E70E}"; enabled: i > 0; clicked => { Prefs.move-setup(i, i - 1); } }
-                            IconButton { label: "Move down"; icon: "\u{E70D}"; enabled: i < Prefs.setups.length - 1; clicked => { Prefs.move-setup(i, i + 1); } }
-                            IconButton { label: "Delete"; icon: "\u{E74D}"; clicked => { Prefs.delete-setup(i); } }
+                        HorizontalLayout { layout-order: Dir.at(2);
+                            IconButton { label: @tr("Move up"); icon: "\u{E70E}"; enabled: i > 0; clicked => { Prefs.move-setup(i, i - 1); } }
+                            IconButton { layout-order: Dir.at(1); label: @tr("Move down"); icon: "\u{E70D}"; enabled: i < Prefs.setups.length - 1; clicked => { Prefs.move-setup(i, i + 1); } }
+                            IconButton { layout-order: Dir.at(2); label: @tr("Delete"); icon: "\u{E74D}"; clicked => { Prefs.delete-setup(i); } }
                         }
                     }
                     if Prefs.sound-more: Divider { }
                     if Prefs.sound-more: Row {
-                        title: "Calls output";
-                        description: "Discord, Teams and calls. Usually the same.";
-                        ComboBox {
+                        title: @tr("Calls output");
+                        description: @tr("Discord, Teams and calls. Usually the same.");
+                        Drop {
                             width: 200px;
                             model: Prefs.devices;
                             current-index: s.comms-index;
@@ -313,30 +326,30 @@ export component SoundPage inherits VerticalLayout {
                     }
                     if Prefs.sound-more: Divider { }
                     if Prefs.sound-more: Row {
-                        title: "Pin Release";
-                        description: "Release apps pinned to one output, so every app follows this setup.";
-                        Toggle { label: "Pin Release"; checked: s.release; toggled => { Prefs.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); } }
+                        title: @tr("Pin Release");
+                        description: @tr("Release apps pinned to one output, so every app follows this setup.");
+                        Toggle { label: @tr("Pin Release"); checked: s.release; toggled => { Prefs.setup-changed(i, { name: s.name, default-index: s.default-index, comms-index: s.comms-index, release: self.checked }); } }
                     }
                 }
                     if Prefs.setups.length > 0: Divider { }
                     Row {
-                        title: Prefs.setups.length == 0 ? "No setups yet" : "Add another";
-                        description: Prefs.setups.length == 0 ? "A setup is where the sound goes. Pick your output in Windows, then add it." : "A setup is where the sound goes. This adds what Windows plays to now.";
-                        Button { text: "Add"; primary: Prefs.setups.length == 0; clicked => { Prefs.add-from-current(); } }
+                        title: Prefs.setups.length == 0 ? @tr("No setups yet") : @tr("Add another");
+                        description: Prefs.setups.length == 0 ? @tr("A setup is where the sound goes. Pick your output in Windows, then add it.") : @tr("A setup is where the sound goes. This adds what Windows plays to now.");
+                        Button { text: @tr("Add"); primary: Prefs.setups.length == 0; clicked => { Prefs.add-from-current(); } }
                     }
                 }
                 Card {
                     Row {
-                        title: "Hotkey for the next setup";
-                        description: Prefs.hotkey-status != "" ? Prefs.hotkey-status : "For example Ctrl+Alt+S or F13.";
+                        title: @tr("Hotkey for the next setup");
+                        description: Prefs.hotkey-status != "" ? Prefs.hotkey-status : @tr("For example Ctrl+Alt+S or F13.");
                         hk := LineEdit { width: 120px; text: Prefs.hotkey; accepted => { Prefs.apply-hotkey(self.text); } }
-                        Button { text: "Apply"; clicked => { Prefs.apply-hotkey(hk.text); } }
+                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-hotkey(hk.text); } }
                     }
                     Divider { }
                     Row {
-                        title: "More options for each setup";
-                        description: Prefs.sound-more-needed ? "On because a setup uses them." : "A separate calls output, and Pin Release.";
-                        Toggle { label: "More options for each setup"; enabled: !Prefs.sound-more-needed; checked: Prefs.sound-more; toggled => { Prefs.sound-more-chosen = self.checked; } }
+                        title: @tr("More options for each setup");
+                        description: Prefs.sound-more-needed ? @tr("On because a setup uses them.") : @tr("A separate calls output, and Pin Release.");
+                        Toggle { label: @tr("More options for each setup"); enabled: !Prefs.sound-more-needed; checked: Prefs.sound-more; toggled => { Prefs.sound-more-chosen = self.checked; } }
                     }
                 }
             }
@@ -345,46 +358,46 @@ export component SoundPage inherits VerticalLayout {
             second: true;
             after: first.preferred-height;
             Group {
-                title: "Headset";
+                title: @tr("Headset");
                 Card {
                     Row {
-                        title: "Follow the headset";
-                        description: Prefs.headset-status != "" ? Prefs.headset-status : "Turn it on and the sound moves to it; turn it off and it moves back.";
-                        Toggle { label: "Follow the headset"; checked <=> Prefs.headset-switch; toggled => { Prefs.headset-switch-changed(self.checked, Prefs.headset-device, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
+                        title: @tr("Follow the headset");
+                        description: Prefs.headset-status != "" ? Prefs.headset-status : @tr("Turn it on and the sound moves to it; turn it off and it moves back.");
+                        Toggle { label: @tr("Follow the headset"); checked <=> Prefs.headset-switch; toggled => { Prefs.headset-switch-changed(self.checked, Prefs.headset-device, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
                     }
                     if Prefs.headset-switch: Divider { }
                     if Prefs.headset-switch: Row {
-                        title: "Which one";
-                        description: "From the devices with a battery.";
-                        Choice { empty: "Pick a device"; model: Prefs.headset-devices; current-index <=> Prefs.headset-device; selected => { Prefs.headset-switch-changed(true, self.current-index, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
+                        title: @tr("Which one");
+                        description: @tr("From the devices with a battery.");
+                        Choice { empty: @tr("Pick a device"); model: Prefs.headset-devices; current-index <=> Prefs.headset-device; selected => { Prefs.headset-switch-changed(true, self.current-index, Prefs.headset-on-setup, Prefs.headset-off-setup); } }
                     }
                     // With Sonar, Sonar's output follows the headset by itself: no setups to pick.
                     if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
                     if Prefs.headset-switch && !Prefs.sonar-on: Row {
-                        title: "Setup when it's on";
-                        Choice { empty: "Pick a setup"; model: Prefs.setup-names; current-index <=> Prefs.headset-on-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, self.current-index, Prefs.headset-off-setup); } }
+                        title: @tr("Setup when it's on");
+                        Choice { empty: @tr("Pick a setup"); model: Prefs.setup-names; current-index <=> Prefs.headset-on-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, self.current-index, Prefs.headset-off-setup); } }
                     }
                     if Prefs.headset-switch && !Prefs.sonar-on: Divider { }
                     if Prefs.headset-switch && !Prefs.sonar-on: Row {
-                        title: "Setup when it's off";
-                        Choice { empty: "Pick a setup"; model: Prefs.setup-names; current-index <=> Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
+                        title: @tr("Setup when it's off");
+                        Choice { empty: @tr("Pick a setup"); model: Prefs.setup-names; current-index <=> Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
                     }
                 }
             }
             Group {
-                title: "Microphone";
+                title: @tr("Microphone");
                 Card {
                     Row {
-                        title: "Mute it with a hotkey";
-                        description: Prefs.mic-status != "" ? Prefs.mic-status : "Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.";
-                        Toggle { label: "Mute it with a hotkey"; checked <=> Prefs.mic-mute; toggled => { Prefs.mic-mute-toggled(self.checked); } }
+                        title: @tr("Mute it with a hotkey");
+                        description: Prefs.mic-status != "" ? Prefs.mic-status : @tr("Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.");
+                        Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.mic-mute; toggled => { Prefs.mic-mute-toggled(self.checked); } }
                     }
                     if Prefs.mic-mute: Divider { }
                     if Prefs.mic-mute: Row {
-                        title: "Hotkey";
-                        description: "For the default microphones, the one Discord uses included.";
+                        title: @tr("Hotkey");
+                        description: @tr("For the default microphones, the one Discord uses included.");
                         mk := LineEdit { width: 120px; text: Prefs.mic-hotkey; accepted => { Prefs.apply-mic-hotkey(self.text); } }
-                        Button { text: "Apply"; clicked => { Prefs.apply-mic-hotkey(mk.text); } }
+                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-mic-hotkey(mk.text); } }
                     }
                 }
             }
@@ -392,15 +405,15 @@ export component SoundPage inherits VerticalLayout {
                 title: "SteelSeries Sonar";
                 Card {
                     Row {
-                        title: "Keep its devices in your order";
+                        title: @tr("Keep its devices in your order");
                         description: Prefs.sonar-keep-status;
-                        Toggle { label: "Keep its devices in your order"; checked <=> Prefs.sonar-keep; toggled => { Prefs.sonar-keep-toggled(self.checked); } }
+                        Toggle { label: @tr("Keep its devices in your order"); checked <=> Prefs.sonar-keep; toggled => { Prefs.sonar-keep-toggled(self.checked); } }
                     }
                     if Prefs.sonar-keep: Divider { }
                     if Prefs.sonar-keep: Row {
-                        title: "Save the order again";
-                        description: "Arrange the devices in Sonar's Device Manager first, or after adding a headset or mic.";
-                        Button { text: "Save"; clicked => { Prefs.sonar-keep-save(); } }
+                        title: @tr("Save the order again");
+                        description: @tr("Arrange the devices in Sonar's Device Manager first, or after adding a headset or mic.");
+                        Button { text: @tr("Save"); clicked => { Prefs.sonar-keep-save(); } }
                     }
                 }
             }
@@ -412,15 +425,15 @@ export component SoundPage inherits VerticalLayout {
 export component DisplayPage inherits VerticalLayout {
     spacing: 24px;
     if Prefs.monitors.length == 0: Card {
-        Row { title: "No monitor answers brightness control"; description: "Monitors need DDC/CI turned on in their own menu."; }
+        Row { title: @tr("No monitor answers brightness control"); description: @tr("Monitors need DDC/CI turned on in their own menu."); }
     }
     if Prefs.monitors.length > 0: Panel {
         for m[i] in Prefs.monitors: HorizontalLayout {
             height: 48px;
             spacing: 16px;
-            Text { text: m.name; width: 150px; font-size: 14px; vertical-alignment: center; overflow: elide; }
-            Follow { value: max(0, m.level); label: m.name; horizontal-stretch: 1; moved(v) => { Prefs.monitor-moved(i, round(v)); } }
-            Text { text: m.level < 0 ? "No answer" : m.level + "%"; width: 72px; font-size: 20px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+            Text { horizontal-alignment: Dir.start; text: m.name; width: 150px; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            Follow { layout-order: Dir.at(1); value: max(0, m.level); label: m.name; horizontal-stretch: 1; moved(v) => { Prefs.monitor-moved(i, round(v)); } }
+            Text { layout-order: Dir.at(2); text: m.level < 0 ? @tr("No answer") : m.level + "%"; width: 72px; font-size: 20px; font-weight: 600; horizontal-alignment: Dir.end; vertical-alignment: center; }
         }
     }
     Columns {
@@ -428,24 +441,24 @@ export component DisplayPage inherits VerticalLayout {
         b: other.preferred-height;
         first := Stack {
             Group {
-                title: "Brightness";
+                title: @tr("Brightness");
                 Card {
                     Row {
-                        title: "Brighter or darker";
-                        description: "From anywhere, 10% at a time.";
+                        title: @tr("Brighter or darker");
+                        description: @tr("From anywhere, 10% at a time.");
                         VerticalLayout { alignment: center; Keys { keys: ["Ctrl", "Alt", "↑ ↓"]; } }
                     }
                     if Prefs.monitors.length > 1: Divider { }
                     if Prefs.monitors.length > 1: Row {
-                        title: "Move all monitors together";
-                        description: "One slider moves them all.";
-                        Toggle { label: "Move all monitors together"; checked <=> Prefs.monitors-linked; toggled => { Prefs.monitors-link-toggled(self.checked); } }
+                        title: @tr("Move all monitors together");
+                        description: @tr("One slider moves them all.");
+                        Toggle { label: @tr("Move all monitors together"); checked <=> Prefs.monitors-linked; toggled => { Prefs.monitors-link-toggled(self.checked); } }
                     }
                     Divider { }
                     Row {
-                        title: "Keep the PC awake";
-                        description: "No sleep and no dark screen until you turn it off or restart.";
-                        Toggle { label: "Keep the PC awake"; checked <=> Prefs.keep-awake; toggled => { Prefs.keep-awake-toggled(self.checked); } }
+                        title: @tr("Keep the PC awake");
+                        description: @tr("No sleep and no dark screen until you turn it off or restart.");
+                        Toggle { label: @tr("Keep the PC awake"); checked <=> Prefs.keep-awake; toggled => { Prefs.keep-awake-toggled(self.checked); } }
                     }
                 }
             }
@@ -454,20 +467,20 @@ export component DisplayPage inherits VerticalLayout {
             second: true;
             after: first.preferred-height;
             if Prefs.calibrations.length > 0: Group {
-                title: "The range you like";
+                title: @tr("The range you like");
                 Card {
                     for c[i] in Prefs.calibrations: VerticalLayout {
                         if i > 0: Divider { }
                         Row {
                             title: c.name;
-                            Text { text: "0% is"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
-                            SpinBox { width: 92px; minimum: 0; maximum: 100; value: c.min; edited(v) => { Prefs.calibration-changed(i, v, c.max); } }
-                            Text { text: "100% is"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
-                            SpinBox { width: 92px; minimum: 0; maximum: 100; value: c.max; edited(v) => { Prefs.calibration-changed(i, c.min, v); } }
+                            Text { horizontal-alignment: Dir.start; text: @tr("0% is"); font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+                            SpinBox { layout-order: Dir.at(1); width: 92px; minimum: 0; maximum: 100; value: c.min; edited(v) => { Prefs.calibration-changed(i, v, c.max); } }
+                            Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: @tr("100% is"); font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+                            SpinBox { layout-order: Dir.at(3); width: 92px; minimum: 0; maximum: 100; value: c.max; edited(v) => { Prefs.calibration-changed(i, c.min, v); } }
                         }
                     }
                 }
-                Note { text: "The monitor's own brightness at both ends of LiteTray's slider. Two monitors that differ can look the same this way."; }
+                Note { text: @tr("The monitor's own brightness at both ends of LiteTray's slider. Two monitors that differ can look the same this way."); }
             }
         }
     }
@@ -479,9 +492,9 @@ export component BatteriesPage inherits Columns {
     b: other.preferred-height;
     first := Stack {
         Group {
-            title: "Your devices";
+            title: @tr("Your devices");
             if Prefs.batteries.length == 0: Card {
-                Row { title: "None right now"; description: "Connect a wireless mouse, keyboard or headset (Bluetooth, Logitech, Razer, SteelSeries, HyperX or Corsair)."; }
+                Row { title: @tr("None right now"); description: @tr("Connect a wireless mouse, keyboard or headset (Bluetooth, Logitech, Razer, SteelSeries, HyperX or Corsair)."); }
             }
             if Prefs.batteries.length > 0: Card {
                 for b[i] in Prefs.batteries: VerticalLayout {
@@ -492,40 +505,40 @@ export component BatteriesPage inherits Columns {
                         padding-right: 18px;
                         spacing: 16px;
                         VerticalLayout { alignment: center; Gauge { b: b.gauge; size: 44px; } }
-                        VerticalLayout {
+                        VerticalLayout { layout-order: Dir.at(1);
                             alignment: center;
                             horizontal-stretch: 1;
                             spacing: 2px;
                             Body { text: b.name; }
-                            Small { text: b.in-tray ? b.status : b.status + ", hidden"; }
+                            Small { text: b.in-tray ? b.status : @tr("{}, hidden", b.status); }
                         }
-                        if b.gauge.level >= 0: Text { text: b.gauge.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
-                        Rectangle { width: 4px; }
-                        Toggle { label: "Show " + b.name + " on the taskbar"; checked: b.in-tray; toggled => { Prefs.battery-toggled(i, self.checked); } }
+                        if b.gauge.level >= 0: Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: b.gauge.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                        Rectangle { layout-order: Dir.at(3); width: 4px; }
+                        Toggle { layout-order: Dir.at(4); label: @tr("Show {} on the taskbar", b.name); checked: b.in-tray; toggled => { Prefs.battery-toggled(i, self.checked); } }
                     }
                 }
             }
-            if Prefs.batteries.length > 0: Note { text: "Turn one off to keep it off the taskbar."; }
+            if Prefs.batteries.length > 0: Note { text: @tr("Turn one off to keep it off the taskbar."); }
         }
     }
     other := Stack {
         second: true;
         after: first.preferred-height;
         Group {
-            title: "Notice and card";
+            title: @tr("Notice and card");
             Card {
                 Row {
-                    title: "Tell me when one drops below";
-                    description: "Once, then again after a charge.";
+                    title: @tr("Tell me when one drops below");
+                    description: @tr("Once, then again after a charge.");
                     SpinBox { width: 92px; minimum: 5; maximum: 50; value: Prefs.low-battery; edited(v) => { Prefs.low-battery-changed(v); } }
-                    Text { text: "%"; vertical-alignment: center; color: Tone.dim; }
+                    Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: "%"; vertical-alignment: center; color: Tone.dim; }
                 }
                 Divider { }
                 Look {
-                    title: "Card style";
-                    description: "The card you get from the batteries on the taskbar.";
+                    title: @tr("Card style");
+                    description: @tr("The card you get from the batteries on the taskbar.");
                     shape: 0.62;
-                    names: ["Classic", "Bars", "Rings", "Cells", "Segments"];
+                    names: [@tr("Classic"), @tr("Bars"), @tr("Rings"), @tr("Cells"), @tr("Segments")];
                     pictures: [@image-url("looks/battery-0.png"), @image-url("looks/battery-1.png"), @image-url("looks/battery-2.png"), @image-url("looks/battery-3.png"), @image-url("looks/battery-4.png")];
                     current <=> Prefs.battery-style;
                     picked(i) => { Prefs.battery-style-changed(i); }
@@ -533,18 +546,18 @@ export component BatteriesPage inherits Columns {
             }
         }
         Group {
-            title: "Is a device missing?";
+            title: @tr("Is a device missing?");
             Card {
                 Row {
-                    title: "Send its details";
-                    description: "Saves a list of the receivers and devices on this PC. Send it to the developer so the battery can be added.";
-                    Button { text: "Save list"; clicked => { Prefs.save-device-list(); } }
+                    title: @tr("Send its details");
+                    description: @tr("Saves a list of the receivers and devices on this PC. Send it to the developer so the battery can be added.");
+                    Button { text: @tr("Save list"); clicked => { Prefs.save-device-list(); } }
                 }
                 Divider { }
                 Row {
-                    title: "Let your AI add it";
-                    description: Prefs.ai-prompt-status != "" ? Prefs.ai-prompt-status : "Paste the prompt into an AI that can work on this PC, like Codex, Claude Code or Antigravity. It writes batteries.ini for LiteTray.";
-                    Button { text: "Copy prompt"; clicked => { Prefs.copy-ai-prompt(); } }
+                    title: @tr("Let your AI add it");
+                    description: Prefs.ai-prompt-status != "" ? Prefs.ai-prompt-status : @tr("Paste the prompt into an AI that can work on this PC, like Codex, Claude Code or Antigravity. It writes batteries.ini for LiteTray.");
+                    Button { text: @tr("Copy prompt"); clicked => { Prefs.copy-ai-prompt(); } }
                 }
             }
         }
@@ -559,8 +572,8 @@ export component PrayerPage inherits VerticalLayout {
             height: 34px;
             spacing: 12px;
             Value { text: Prefs.prayer-next; }
-            Text { text: Prefs.prayer-left; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
-            Text { text: Prefs.prayer-place; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: Prefs.prayer-left; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: Prefs.prayer-place; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
         }
         Rectangle { height: 18px; }
         DayLine { times: true; }
@@ -570,12 +583,12 @@ export component PrayerPage inherits VerticalLayout {
         b: other.preferred-height;
         first := Stack {
             Group {
-                title: "City";
+                title: @tr("City");
                 Card {
                     Row {
-                        title: "Your city";
-                        description: "125 Saudi cities and towns. Umm al-Qura method, computed on this PC.";
-                        ComboBox { width: 230px; model: Prefs.prayer-cities; current-index <=> Prefs.prayer-city; selected => { Prefs.prayer-city-changed(self.current-index); } }
+                        title: @tr("Your city");
+                        description: @tr("125 Saudi cities and towns. Umm al-Qura method, computed on this PC.");
+                        Drop { width: 230px; model: Prefs.prayer-cities; current-index <=> Prefs.prayer-city; selected => { Prefs.prayer-city-changed(self.current-index); } }
                     }
                     Divider { }
                     VerticalLayout {
@@ -584,13 +597,13 @@ export component PrayerPage inherits VerticalLayout {
                         spacing: 10px;
                         VerticalLayout {
                             spacing: 2px;
-                            Text { text: "Somewhere else"; font-size: 14px; }
-                            Text { text: Prefs.city-search-status != "" ? Prefs.city-search-status : "All 4,553 Saudi towns and villages are built in. For cities elsewhere only the name you type goes to open-meteo.com."; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+                            Text { horizontal-alignment: Dir.start; text: @tr("Somewhere else"); font-size: 14px; }
+                            Text { horizontal-alignment: Dir.start; text: Prefs.city-search-status != "" ? Prefs.city-search-status : @tr("All 4,553 Saudi towns and villages are built in. For cities elsewhere only the name you type goes to open-meteo.com."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            LineEdit { horizontal-stretch: 1; placeholder-text: "الغاط، بلجرشي، Cairo…"; text <=> Prefs.city-query; accepted => { Prefs.city-search(self.text); } }
-                            Button { text: "Search"; clicked => { Prefs.city-search(Prefs.city-query); } }
+                            LineEdit { horizontal-stretch: 1; horizontal-alignment: Dir.start; placeholder-text: "الغاط، بلجرشي، Cairo…"; text <=> Prefs.city-query; accepted => { Prefs.city-search(self.text); } }
+                            Button { layout-order: Dir.at(1); text: @tr("Search"); clicked => { Prefs.city-search(Prefs.city-query); } }
                         }
                     }
                     for r[i] in Prefs.city-results: VerticalLayout {
@@ -604,24 +617,25 @@ export component PrayerPage inherits VerticalLayout {
             second: true;
             after: first.preferred-height;
             Group {
-                title: "What you see";
+                title: @tr("What you see");
                 Card {
                     Row {
-                        title: "Notice at prayer time";
-                        description: "On the screen for 3 seconds, in the look picked in General.";
-                        Toggle { label: "Notice at prayer time"; checked <=> Prefs.prayer-notice; toggled => { Prefs.prayer-notice-toggled(self.checked); } }
+                        title: @tr("Notice at prayer time");
+                        description: @tr("On the screen for 3 seconds, in the look picked in General.");
+                        Toggle { label: @tr("Notice at prayer time"); checked <=> Prefs.prayer-notice; toggled => { Prefs.prayer-notice-toggled(self.checked); } }
                     }
                     Divider { }
                     Row {
-                        title: "Language";
-                        ComboBox { width: 160px; model: ["العربية", "English"]; current-index <=> Prefs.prayer-lang; selected => { Prefs.prayer-lang-changed(self.current-index); } }
+                        title: @tr("Language");
+                        description: @tr("Of the prayer times and the Pomodoro.");
+                        Drop { width: 160px; model: ["العربية", "English"]; current-index <=> Prefs.prayer-lang; selected => { Prefs.prayer-lang-changed(self.current-index); } }
                     }
                     Divider { }
                     Look {
-                        title: "Card style";
-                        description: "The card you get from the prayer time on the taskbar.";
+                        title: @tr("Card style");
+                        description: @tr("The card you get from the prayer time on the taskbar.");
                         shape: 1.16;
-                        names: ["Classic", "Timeline", "Mihrab"];
+                        names: [@tr("Classic"), @tr("Timeline"), @tr("Mihrab")];
                         pictures: [@image-url("looks/prayer-0.png"), @image-url("looks/prayer-1.png"), @image-url("looks/prayer-2.png")];
                         current <=> Prefs.prayer-style;
                         picked(i) => { Prefs.prayer-style-changed(i); }
@@ -634,11 +648,11 @@ export component PrayerPage inherits VerticalLayout {
 
 // ===== Pomodoro =====
 component Lengths inherits Group {
-    title: "Lengths";
+    title: @tr("Lengths");
     Card {
-        Row { title: "Focus"; Minutes { value: Prefs.pomodoro-focus; maximum: 180; edited(v) => { Prefs.pomodoro-minutes-changed(v, Prefs.pomodoro-break); } } }
+        Row { title: @tr("Focus"); Minutes { value: Prefs.pomodoro-focus; maximum: 180; edited(v) => { Prefs.pomodoro-minutes-changed(v, Prefs.pomodoro-break); } } }
         Divider { }
-        Row { title: "Break"; description: "Starts on its own after each focus."; Minutes { value: Prefs.pomodoro-break; maximum: 60; edited(v) => { Prefs.pomodoro-minutes-changed(Prefs.pomodoro-focus, v); } } }
+        Row { title: @tr("Break"); description: @tr("Starts on its own after each focus."); Minutes { value: Prefs.pomodoro-break; maximum: 60; edited(v) => { Prefs.pomodoro-minutes-changed(Prefs.pomodoro-focus, v); } } }
     }
 }
 
@@ -653,13 +667,13 @@ export component PomodoroPage inherits VerticalLayout {
                 Ring { size: 92px; value: Prefs.pomodoro-progress; fill: Tone.of(Prefs.pomodoro-tone); }
                 Glyph { text: Prefs.pomodoro-tone == 1 ? "\u{EC32}" : "\u{E916}"; font-size: 30px; color: Tone.dim; }
             }
-            VerticalLayout {
+            VerticalLayout { layout-order: Dir.at(1);
                 alignment: center;
                 horizontal-stretch: 1;
                 Value { text: Prefs.pomodoro-time; }
                 Small { text: Prefs.pomodoro-detail; height: 17px; }
             }
-            VerticalLayout { alignment: center; PomodoroButtons { } }
+            VerticalLayout { layout-order: Dir.at(2); alignment: center; PomodoroButtons { } }
         }
     }
     Columns {
@@ -667,7 +681,7 @@ export component PomodoroPage inherits VerticalLayout {
         b: other.preferred-height;
         first := Stack {
             if Prefs.pomodoro && Room.roomy: Group {
-                title: "Now";
+                title: @tr("Now");
                 Panel {
                     Rectangle { height: 14px; }
                     FocusRing { height: 236px; size: 236px; }
@@ -683,18 +697,18 @@ export component PomodoroPage inherits VerticalLayout {
             after: first.preferred-height;
             if Room.roomy && Prefs.pomodoro: Lengths { }
             Group {
-                title: "On the taskbar";
+                title: @tr("On the taskbar");
                 Card {
-                    Row { title: "Click the timer"; description: "Starts, pauses or resumes a focus."; }
+                    Row { title: @tr("Click the timer"); description: @tr("Starts, pauses or resumes a focus."); }
                     Divider { }
-                    Row { title: "Right-click the timer"; description: "Stops it."; }
+                    Row { title: @tr("Right-click the timer"); description: @tr("Stops it."); }
                     Divider { }
-                    Row { title: "Hold the timer down"; description: "Opens its controls: skip, restart, minutes and lengths."; }
+                    Row { title: @tr("Hold the timer down"); description: @tr("Opens its controls: skip, restart, minutes and lengths."); }
                     Divider { }
                     Row {
-                        title: "Sound at the end";
-                        description: "With the message that a focus or a break is over.";
-                        Toggle { label: "Sound at the end"; checked <=> Prefs.pomodoro-sound; toggled => { Prefs.pomodoro-sound-toggled(self.checked); } }
+                        title: @tr("Sound at the end");
+                        description: @tr("With the message that a focus or a break is over.");
+                        Toggle { label: @tr("Sound at the end"); checked <=> Prefs.pomodoro-sound; toggled => { Prefs.pomodoro-sound-toggled(self.checked); } }
                     }
                 }
             }
@@ -708,11 +722,11 @@ export component KeyboardPage inherits Columns {
     b: other.preferred-height;
     first := Stack {
         Group {
-            title: "What it does";
+            title: @tr("What it does");
             Panel {
                 LayoutSample { }
                 Rectangle { height: 4px; }
-                Text { text: "Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+                Text { horizontal-alignment: Dir.start; text: @tr("Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
             }
         }
     }
@@ -720,7 +734,7 @@ export component KeyboardPage inherits Columns {
         second: true;
         after: first.preferred-height;
         Group {
-            title: "Shortcuts";
+            title: @tr("Shortcuts");
             Card {
                 VerticalLayout { padding-top: 6px; padding-bottom: 6px; ShortcutList { pad: 18px; } }
             }
@@ -735,9 +749,9 @@ export component IntegrationsPage inherits Columns {
     b: other.preferred-height;
     first := Stack {
         Group {
-            title: "On this PC";
-            if Prefs.connected-title == "None found": Card { Row { title: "None of them"; description: "LiteTray works on its own; these only add to it."; } }
-            if Prefs.connected-title != "None found": Card {
+            title: @tr("On this PC");
+            if Prefs.found == 0: Card { Row { title: @tr("None of them"); description: @tr("LiteTray works on its own; these only add to it."); } }
+            if Prefs.found > 0: Card {
                 for g[i] in Prefs.integrations: VerticalLayout {
                     if g.found: Row {
                         title: g.name;
@@ -753,7 +767,7 @@ export component IntegrationsPage inherits Columns {
         second: true;
         after: first.preferred-height;
         if Prefs.not-found != "": Group {
-            title: "Not installed";
+            title: @tr("Not installed");
             Card {
                 for g[i] in Prefs.integrations: VerticalLayout {
                     if !g.found: Row { title: g.name; description: g.detail; opacity: 0.75; }

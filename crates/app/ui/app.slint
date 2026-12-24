@@ -1,3 +1,4 @@
+import { Dir } from "dir.slint";
 import { Slider, Switch, Button, ComboBox, LineEdit, SpinBox, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 import { SettingsWindow, Prefs, Panes } from "settings_window.slint";
 export { SettingsWindow, Prefs, Panes }
@@ -23,17 +24,17 @@ component BatteryTile inherits Rectangle {
         padding-left: 12px;
         padding-right: 12px;
         spacing: 12px;
-        Text { text: root.info.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; vertical-alignment: center; color: Palette.foreground.with-alpha(0.85); }
-        Text { text: root.info.name; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        VerticalLayout {
+        Text { horizontal-alignment: Dir.start; text: root.info.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; vertical-alignment: center; color: Palette.foreground.with-alpha(0.85); }
+        Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.name; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        VerticalLayout { layout-order: Dir.at(2);
             alignment: center;
             HorizontalLayout {
-                alignment: end;
+                alignment: Dir.trail;
                 spacing: 6px;
-                Text { text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
-                if root.info.battery != "": Text { text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
+                Text { horizontal-alignment: Dir.start; text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                if root.info.battery != "": Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
             }
-            Text { text: root.info.status; font-size: 11px; horizontal-alignment: right; color: Palette.foreground.with-alpha(0.6); }
+            Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(0.6); }
         }
     }
 }
@@ -57,23 +58,23 @@ component BarTile inherits Rectangle {
     HorizontalLayout {
         padding: 12px;
         spacing: 12px;
-        Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 22px; width: 26px; vertical-alignment: center; color: #ffffffd9; }
-        VerticalLayout {
+        Text { horizontal-alignment: Dir.start; text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 22px; width: 26px; vertical-alignment: center; color: #ffffffd9; }
+        VerticalLayout { layout-order: Dir.at(1);
             spacing: 6px;
             alignment: center;
             HorizontalLayout {
                 spacing: 6px;
-                Text { text: root.b.name; font-size: 13px; color: white; overflow: elide; horizontal-stretch: 1; }
-                if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: BatteryLook.green; vertical-alignment: center; }
-                Text { text: root.b.percent; font-size: 15px; font-weight: 700; color: BatteryLook.fill(root.b, white); horizontal-alignment: right; }
+                Text { horizontal-alignment: Dir.start; text: root.b.name; font-size: 13px; color: white; overflow: elide; horizontal-stretch: 1; }
+                if root.b.charging: Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: BatteryLook.green; vertical-alignment: center; }
+                Text { layout-order: Dir.at(2); text: root.b.percent; font-size: 15px; font-weight: 700; color: BatteryLook.fill(root.b, white); horizontal-alignment: Dir.end; }
             }
             if root.b.level >= 0: Rectangle {
                 height: 5px;
                 border-radius: 3px;
                 background: #ffffff1a;
-                Rectangle { x: 0; width: parent.width * root.b.level / 100; height: 100%; border-radius: 3px; background: BatteryLook.fill(root.b, BatteryLook.blue); }
+                Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * root.b.level / 100; height: 100%; border-radius: 3px; background: BatteryLook.fill(root.b, BatteryLook.blue); }
             }
-            Text { text: root.b.status; font-size: 11px; color: #ffffff80; }
+            Text { horizontal-alignment: Dir.start; text: root.b.status; font-size: 11px; color: #ffffff80; }
         }
     }
 }
@@ -96,8 +97,8 @@ component RingTile inherits Rectangle {
                 width: 96px; height: 96px; viewbox-width: 100; viewbox-height: 100; stroke: BatteryLook.fill(root.b, BatteryLook.blue); stroke-width: 7px;
                 commands: "M 50 6 A 44 44 0 " + (root.f > 0.5 ? "1" : "0") + " 1 " + (50 + 44 * sin(root.a)) + " " + (50 - 44 * cos(root.a));
             }
-            Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #ffffffcc; x: (parent.width - self.width) / 2; y: 24px; }
-            Text { text: root.b.level >= 0 ? root.b.percent : "\u{2014}"; font-size: 17px; font-weight: 700; color: BatteryLook.fill(root.b, white); x: (parent.width - self.width) / 2; y: 50px; }
+            Text { horizontal-alignment: Dir.start; text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: #ffffffcc; x: (parent.width - self.width) / 2; y: 24px; }
+            Text { horizontal-alignment: Dir.start; text: root.b.level >= 0 ? root.b.percent : "\u{2014}"; font-size: 17px; font-weight: 700; color: BatteryLook.fill(root.b, white); x: (parent.width - self.width) / 2; y: 50px; }
         }
         Text { text: root.b.name; font-size: 12px; color: #ffffffd9; horizontal-alignment: center; overflow: elide; }
     }
@@ -114,7 +115,7 @@ component CellTile inherits HorizontalLayout {
         border-color: #ffffff40;
         clip: true;
         Rectangle {
-            x: 3px; y: 3px;
+            x: Dir.x(3px, self.width, parent.width); y: 3px;
             width: (parent.width - 6px) * max(0, root.b.level) / 100;
             height: parent.height - 6px;
             border-radius: 6px;
@@ -124,13 +125,13 @@ component CellTile inherits HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
             spacing: 10px;
-            Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: white; vertical-alignment: center; }
-            Text { text: root.b.name; font-size: 13px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-            if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: white; vertical-alignment: center; }
-            Text { text: root.b.level >= 0 ? root.b.percent : root.b.status; font-size: root.b.level >= 0 ? 16px : 12px; font-weight: 700; color: white; vertical-alignment: center; }
+            Text { horizontal-alignment: Dir.start; text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 18px; color: white; vertical-alignment: center; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.b.name; font-size: 13px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.b.charging: Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: white; vertical-alignment: center; }
+            Text { layout-order: Dir.at(3); horizontal-alignment: Dir.start; text: root.b.level >= 0 ? root.b.percent : root.b.status; font-size: root.b.level >= 0 ? 16px : 12px; font-weight: 700; color: white; vertical-alignment: center; }
         }
     }
-    Rectangle { width: 5px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 2px; background: #ffffff40; }
+    Rectangle { layout-order: Dir.at(1); width: 5px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 2px; background: #ffffff40; }
 }
 
 // Segments: the level as ten bright blocks on a dark card (owner, 2026-12-22: the light one had
@@ -143,25 +144,25 @@ component SegmentRow inherits HorizontalLayout {
     spacing: 14px;
     property <color> ink: root.b.low ? BatteryLook.red : BatteryLook.green;
     Text { text: root.b.device; font-family: "Segoe Fluent Icons"; font-size: 24px; width: 28px; color: white; horizontal-alignment: center; vertical-alignment: center; }
-    VerticalLayout {
+    VerticalLayout { layout-order: Dir.at(1);
         spacing: 7px;
         alignment: center;
         HorizontalLayout {
             spacing: 6px;
-            Text { text: root.b.name; font-size: 14px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-            if root.b.charging: Text { text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 14px; color: BatteryLook.green; vertical-alignment: center; }
-            Text { text: root.b.level >= 0 ? root.b.percent : ""; font-size: 18px; font-weight: 700; color: root.b.low ? BatteryLook.red : white; vertical-alignment: center; }
+            Text { horizontal-alignment: Dir.start; text: root.b.name; font-size: 14px; font-weight: 600; color: white; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.b.charging: Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: "\u{E945}"; font-family: "Segoe Fluent Icons"; font-size: 14px; color: BatteryLook.green; vertical-alignment: center; }
+            Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: root.b.level >= 0 ? root.b.percent : ""; font-size: 18px; font-weight: 700; color: root.b.low ? BatteryLook.red : white; vertical-alignment: center; }
         }
         if root.b.level >= 0: HorizontalLayout {
             spacing: 4px;
             height: 14px;
-            for k in 10: Rectangle {
+            for k in 10: Rectangle { layout-order: Dir.at(k);
                 border-radius: 3px;
                 // Any charge at all lights the first block.
                 background: k < max(1, round(root.b.level / 10)) ? root.ink : #ffffff2e;
             }
         }
-        Text { text: root.b.status; font-size: 12px; color: #ffffffb8; }
+        Text { horizontal-alignment: Dir.start; text: root.b.status; font-size: 12px; color: #ffffffb8; }
     }
 }
 
@@ -182,13 +183,13 @@ export component BatteryCard inherits Window {
         padding: 12px;
         spacing: root.style == 0 ? 6px : 8px;
         HorizontalLayout {
-            alignment: start;
+            alignment: Dir.lead;
             spacing: 8px;
             padding-left: 2px;
             padding-bottom: 4px;
-            Text { text: "\u{E83F}"; font-family: "Segoe Fluent Icons"; font-size: 16px; color: #6ccb5f; vertical-alignment: center; }
-            Text {
-                text: "Battery Status";
+            Text { horizontal-alignment: Dir.start; text: "\u{E83F}"; font-family: "Segoe Fluent Icons"; font-size: 16px; color: #6ccb5f; vertical-alignment: center; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start;
+                text: @tr("Battery Status");
                 font-size: root.style == 0 ? 14px : 15px;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -209,7 +210,7 @@ export component BatteryCard inherits Window {
             for row in ceil(root.batteries.length / 2): HorizontalLayout {
                 spacing: 10px;
                 alignment: center;
-                for k in min(2, root.batteries.length - row * 2): Rectangle {
+                for k in min(2, root.batteries.length - row * 2): Rectangle { layout-order: Dir.at(k);
                     width: (340px - 24px - 10px) / 2;
                     height: 150px;
                     RingTile { b: root.batteries[row * 2 + k]; }

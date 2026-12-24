@@ -47,7 +47,7 @@ pub fn toggle() -> std::result::Result<bool, String> {
         Ok(Some(mute))
     })
     .map_err(|e| e.message())?
-    .ok_or_else(|| "No microphone".to_string())
+    .ok_or_else(|| litetray_core::lang::tr("No microphone").to_string())
 }
 
 /// Is the default communications microphone muted? (For the tray mark at start.)

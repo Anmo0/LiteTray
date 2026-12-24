@@ -7,6 +7,7 @@ slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
 use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray_core::lang::{self, fill, tr};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::notice::{self, glyph, Notice};
 use litetray_core::settings::{parse_hotkey, Settings};
@@ -211,6 +212,12 @@ fn post(f: impl FnOnce(&mut App) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || with_app(f));
 }
 
+/// The language of everything on screen from now on.
+fn speak(arabic: bool) {
+    lang::set_arabic(arabic);
+    let _ = slint::select_bundled_translation(if arabic { "ar" } else { "" });
+}
+
 fn save_settings(s: &Settings) {
     let _ = paths::write_atomic(&paths::settings_file(), &s.to_text());
 }
@@ -276,6 +283,7 @@ fn main() {
     // A new install: the layout fix only for people who type Arabic.
     if !settings.first_run_done {
         settings.layout_fix = sys::has_arabic_layout();
+        settings.arabic = sys::windows_in_arabic();
     }
 
     // The flyout and the battery card must never get a taskbar button. Winit re-applies its own
@@ -302,6 +310,8 @@ fn main() {
     }
 
     let flyout = Flyout::new().expect("flyout");
+    // Said in English too: left alone, Slint goes by the language of Windows.
+    speak(settings.arabic);
     wire_flyout(&flyout);
 
     let hwnd = unsafe {
@@ -340,9 +350,9 @@ fn main() {
         fix_tx: layout_fix::spawn(|o| {
             // Say why nothing happened, or the shortcut just looks broken.
             let why = match o {
-                layout_fix::Outcome::Skipped("nothing selected") => Some("Layout fix: select the text first, then press the shortcut."),
-                layout_fix::Outcome::Skipped("admin window") => Some("Layout fix can't type into an app run as administrator."),
-                layout_fix::Outcome::Skipped("clipboard busy") => Some("Layout fix: the clipboard is busy, try again."),
+                layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
+                layout_fix::Outcome::Skipped("admin window") => Some(tr("Layout fix can't type into an app run as administrator.")),
+                layout_fix::Outcome::Skipped("clipboard busy") => Some(tr("Layout fix: the clipboard is busy, try again.")),
                 _ => None,
             };
             if let Some(t) = why {

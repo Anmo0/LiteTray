@@ -1,0 +1,20 @@
+// Which way the interface reads. The language file says so itself (its "ltr" is "rtl"), so a change
+// of language turns every window around at once.
+//
+// Slint lays everything out from the left and has no mirroring of its own. A row's parts therefore
+// say their place with `layout-order: Dir.at(n)`, and what stands at a fixed x goes through `Dir.x`.
+export global Dir {
+    out property <bool> rtl: @tr("ltr") == "rtl";
+    // Text: at the reading side, and at the far one.
+    out property <TextHorizontalAlignment> start: self.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    out property <TextHorizontalAlignment> end: self.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+    // The same for the parts of a row.
+    out property <LayoutAlignment> lead: self.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+    out property <LayoutAlignment> trail: self.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+    // The arrows on and back.
+    out property <string> next: self.rtl ? "\u{E76B}" : "\u{E76C}";
+    out property <string> back: self.rtl ? "\u{E72A}" : "\u{E72B}";
+    public pure function at(n: int) -> int { return self.rtl ? -n : n; }
+    // Where something `w` wide goes in `room`, given its x when read from the left.
+    public pure function x(x: length, w: length, room: length) -> length { return self.rtl ? room - x - w : x; }
+}

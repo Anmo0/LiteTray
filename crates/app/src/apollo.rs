@@ -7,6 +7,7 @@
 //! on demand from then on, and signed-in users may start and stop it. The switch then needs
 //! no prompt.
 
+use litetray_core::lang::{fill, tr};
 use std::os::windows::process::CommandExt;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
@@ -86,7 +87,7 @@ fn grant_sddl(sddl: &str) -> String {
 pub fn setup() -> Result<(), String> {
     let out = std::process::Command::new("sc.exe").args(["sdshow", NAME]).creation_flags(NO_WINDOW).output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let current = text.lines().map(str::trim).find(|l| l.starts_with("D:") || l.starts_with("O:")).ok_or("couldn't read the service's permissions")?;
+    let current = text.lines().map(str::trim).find(|l| l.starts_with("D:") || l.starts_with("O:")).ok_or(tr("couldn't read the service's permissions"))?;
     let params = format!("/c sc.exe config {NAME} start= demand && sc.exe sdset {NAME} \"{}\"", grant_sddl(current));
     crate::paths::log(&format!("apollo setup: {params}"));
     let params = HSTRING::from(params);
@@ -100,9 +101,9 @@ pub fn setup() -> Result<(), String> {
         ..Default::default()
     };
     unsafe {
-        ShellExecuteExW(&mut info).map_err(|_| "administrator permission was not given".to_string())?;
+        ShellExecuteExW(&mut info).map_err(|_| tr("administrator permission was not given").to_string())?;
         if info.hProcess.is_invalid() {
-            return Err("the setup step didn't start".into());
+            return Err(tr("the setup step didn't start").into());
         }
         let mut code = 1u32;
         if WaitForSingleObject(info.hProcess, 30_000) == WAIT_OBJECT_0 {
@@ -110,20 +111,20 @@ pub fn setup() -> Result<(), String> {
         }
         let _ = CloseHandle(info.hProcess);
         if code != 0 {
-            return Err(format!("the setup step failed (code {code})"));
+            return Err(fill("the setup step failed (code {})", &[&code]));
         }
     }
     if ready() {
         Ok(())
     } else {
-        Err("the service still can't be controlled".into())
+        Err(tr("the service still can't be controlled").into())
     }
 }
 
 /// Starts or stops the service and waits (up to 20 s) until it gets there. Blocks; call off
 /// the UI thread. Returns whether it's running afterwards.
 pub fn set_running(on: bool) -> Result<bool, String> {
-    let h = open(SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS).map_err(|_| "LiteTray isn't allowed to control Apollo (turn the integration off and on in Settings)".to_string())?;
+    let h = open(SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS).map_err(|_| tr("LiteTray isn't allowed to control Apollo (turn the integration off and on in Settings)").to_string())?;
     let mut st = SERVICE_STATUS::default();
     unsafe {
         let _ = QueryServiceStatus(h.0, &mut st);

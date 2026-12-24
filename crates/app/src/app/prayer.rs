@@ -56,7 +56,7 @@ impl App {
             })
             .collect();
         let saudi = self.found.len();
-        self.city_search_status = if saudi > 0 { "Pick your city (still looking outside Saudi Arabia…)".into() } else { "Searching…".into() };
+        self.city_search_status = if saudi > 0 { tr("Pick your city (still looking outside Saudi Arabia…)").into() } else { tr("Searching…").into() };
         self.update_settings_window();
         std::thread::spawn(move || {
             let ask = |lang: &str| -> Result<Vec<litetray_core::prayer::Found>, String> {
@@ -87,11 +87,11 @@ impl App {
                             .collect();
                         a.found.truncate(saudi);
                         a.found.extend(world);
-                        a.city_search_status = if a.found.is_empty() { "No city found by that name.".into() } else { "Pick your city:".into() };
+                        a.city_search_status = if a.found.is_empty() { tr("No city found by that name.").into() } else { tr("Pick your city:").into() };
                     }
                     // Offline Saudi results still stand when the internet is out.
                     Err(e) => {
-                        a.city_search_status = if saudi > 0 { "Pick your city (cities outside Saudi Arabia need an internet connection)".into() } else { format!("Search failed: {e}") };
+                        a.city_search_status = if saudi > 0 { tr("Pick your city (cities outside Saudi Arabia need an internet connection)").into() } else { fill("Search failed: {}", &[&e]) };
                     }
                 }
                 a.update_settings_window();

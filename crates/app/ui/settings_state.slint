@@ -173,6 +173,9 @@ export global Prefs {
     callback integration-toggled(int, bool);
 
     // ---- General ----
+    // 0 English, 1 Arabic.
+    in-out property <int> language;
+    callback language-changed(int);
     in-out property <bool> start-with-windows;
     callback start-with-windows-toggled(bool);
     callback open-tray-settings();

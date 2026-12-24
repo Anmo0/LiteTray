@@ -51,6 +51,11 @@ fn threads() -> u32 {
     n
 }
 
+/// A measurement is running.
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
 /// Starts a ten-minute measurement on its own thread, unless one is already running (then
 /// false). `done` gets the report when it's over.
 pub fn start(done: impl FnOnce(String) + Send + 'static) -> bool {

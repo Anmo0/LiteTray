@@ -13,7 +13,7 @@ impl App {
         for s in &self.settings.setups {
             for d in [&s.default_output, &s.comms_output] {
                 if !v.iter().any(|(id, _)| id == &d.id) {
-                    v.push((d.id.clone(), format!("{} (missing)", d.name)));
+                    v.push((d.id.clone(), fill("{} (missing)", &[&d.name])));
                 }
             }
         }
@@ -71,7 +71,7 @@ impl App {
         p.set_city_search_status(self.city_search_status.as_str().into());
         p.set_fix_status(self.fix_status.as_str().into());
         let keys = |hotkey: &str| ModelRc::new(VecModel::from(hotkey.split('+').map(|k| SharedString::from(k.trim())).collect::<Vec<_>>()));
-        let names = ["Fix the selected text", "Always to Arabic", "Always to English", "Undo"];
+        let names = [tr("Fix the selected text"), tr("Always to Arabic"), tr("Always to English"), tr("Undo")];
         let shortcuts: Vec<Shortcut> = names.iter().zip(&self.settings.fix_hotkeys).map(|(n, h)| Shortcut { name: (*n).into(), keys: keys(h) }).collect();
         p.set_shortcuts(ModelRc::new(VecModel::from(shortcuts)));
         let picks: Vec<BatteryPick> = self
@@ -79,9 +79,9 @@ impl App {
             .iter()
             .map(|s| {
                 let status = match &s.level {
-                    batteries::Level::Battery(r) if r.charging => "Charging",
-                    batteries::Level::Battery(_) => "On battery",
-                    _ => "Connected",
+                    batteries::Level::Battery(r) if r.charging => tr("Charging"),
+                    batteries::Level::Battery(_) => tr("On battery"),
+                    _ => tr("Connected"),
                 };
                 BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key), gauge: self.board_battery(s), status: status.into() }
             })
@@ -95,11 +95,11 @@ impl App {
         p.set_sonar_keep(self.settings.sonar_keep);
         p.set_sonar_keep_status(
             if !self.settings.sonar_keep {
-                "Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray puts your arrangement back, keeps your mic, and follows the headset turning on and off.".to_string()
+                tr("Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray puts your arrangement back, keeps your mic, and follows the headset turning on and off.").to_string()
             } else if self.settings.sonar_saved.is_empty() {
-                "Press Save to remember Sonar's devices as they are now.".to_string()
+                tr("Press Save to remember Sonar's devices as they are now.").to_string()
             } else {
-                format!("Saved: {}", self.settings.sonar_saved.summary())
+                fill("Saved: {}", &[&self.settings.sonar_saved.summary()])
             }
             .into(),
         );
@@ -113,14 +113,14 @@ impl App {
             if !self.settings.headset_switch {
                 ""
             } else if self.settings.headset_key.is_empty() {
-                "Turn the headset on, then pick it here."
+                tr("Turn the headset on, then pick it here.")
             } else if self.sonar_has_headset() {
                 // Sonar's output follows the headset; no setups are applied then.
-                "Sonar's output moves to the headset when it turns on, and to your speakers or monitor when it turns off."
+                tr("Sonar's output moves to the headset when it turns on, and to your speakers or monitor when it turns off.")
             } else if self.settings.setups.len() < 2 {
-                "Add a sound setup for the headset and one for the speakers below first."
+                tr("Add a sound setup for the headset and one for the speakers below first.")
             } else if setup_idx(&self.settings.headset_on) < 0 || setup_idx(&self.settings.headset_off) < 0 {
-                "Pick a setup for when it turns on and one for when it turns off."
+                tr("Pick a setup for when it turns on and one for when it turns off.")
             } else {
                 ""
             }
@@ -133,9 +133,10 @@ impl App {
         p.set_beta_updates(self.settings.beta_updates);
         p.set_update_status(self.update_status.as_str().into());
         p.set_usage_status(self.usage_status.as_str().into());
+        p.set_language(self.settings.arabic as i32);
         p.set_notice_style(self.settings.notice_style as i32);
         p.set_notice_all(self.settings.notice_all);
-        p.set_version(format!("Version {}", env!("LT_VERSION")).into());
+        p.set_version(fill("Version {}", &[&env!("LT_VERSION")]).into());
         self.update_live();
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
@@ -213,7 +214,7 @@ impl App {
     /// What each page is doing now, for the sidebar, the board and the pages' own panels. Only
     /// while Settings is open; it rides on updates that happen anyway.
     pub(crate) fn update_live(&self) {
-        use litetray_core::pomodoro::{Last, Phase, State};
+        use litetray_core::pomodoro::{minutes, Last, Phase, State};
         use litetray_core::prayer as p;
         let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.global::<Prefs>().get_live().row_count() == 0) else { return };
         let out = w.global::<Prefs>();
@@ -224,11 +225,11 @@ impl App {
         // Sound: where it really comes out (Sonar's own output when Sonar is the default).
         let sonar_out = self.sonar.as_ref().filter(|_| self.master_is_sonar()).and_then(|x| x.outputs.iter().find(|d| Some(&d.id) == x.current.as_ref())).map(|d| litetray_core::sonar::short_name(&d.name));
         let output = sonar_out.unwrap_or_else(|| {
-            let n = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("No output");
+            let n = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or(tr("No output"));
             n.split(" (").next().unwrap_or(n).to_string()
         });
         out.set_output_now(output.as_str().into());
-        out.set_output_detail(if s.cycle_hotkey.is_empty() || s.setups.len() < 2 { String::new() } else { format!("Next setup: {}", s.cycle_hotkey) }.into());
+        out.set_output_detail(if s.cycle_hotkey.is_empty() || s.setups.len() < 2 { String::new() } else { fill("Next setup: {}", &[&s.cycle_hotkey]) }.into());
         let setups = s.setups.iter().take(4).enumerate().map(|(i, x)| BoardSetup { name: x.name.as_str().into(), output: x.default_output.name.as_str().into(), active: Some(i) == self.current }).collect();
         sync(out.get_board_setups(), setups, |m| out.set_board_setups(m));
 
@@ -241,26 +242,28 @@ impl App {
         let battery = board.iter().filter(|b| b.level >= 0).min_by_key(|b| (b.charging, b.level)).map_or(plain(""), |b| info(&format!("{} {}%", b.name, b.level), if b.charging { 1 } else if b.low { 2 } else { 0 }, 0.0));
         sync(out.get_board_batteries(), board, |m| out.set_board_batteries(m));
 
-        // Prayer times, in English like the rest of this window.
-        let mut prayer = plain("Off");
+        // Prayer times, in the language of this window.
+        let ar = lang::arabic();
+        let speech = if ar { p::Lang::Ar } else { p::Lang::En };
+        let mut prayer = plain(tr("Off"));
         if s.prayer {
             if let Some(day) = &self.prayer_day {
                 let city = p::city_from_setting(&s.prayer_city, sys::utc_offset_hours());
                 let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let (_, _, _, now) = p::local(unix, city.tz);
                 let n = p::next(now, &day.today, day.fajr_tomorrow, &s.iqama);
-                let next = format!("{} {}", p::Lang::En.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, p::Lang::En));
-                out.set_prayer_left(if now < n.adhan { format!("in {}", p::short_in(n.adhan - now, p::Lang::En)) } else { format!("Iqama in {}", p::short_in(n.iqama - now, p::Lang::En)) }.into());
+                let next = format!("{} {}", speech.name(n.prayer), p::clock_in(n.adhan / 60 % 1440, speech));
+                out.set_prayer_left(if now < n.adhan { fill("in {}", &[&p::short_in(n.adhan - now, speech)]) } else { fill("Iqama in {}", &[&p::short_in(n.iqama - now, speech)]) }.into());
                 out.set_prayer_next(next.as_str().into());
-                out.set_prayer_place(city.name.as_ref().into());
+                out.set_prayer_place(if ar { city.ar.as_ref() } else { city.name.as_ref() }.into());
                 // After Isha the next one is tomorrow's Fajr, so the line starts over.
                 let tomorrow = n.adhan >= 86_400;
                 let along = if tomorrow { 0.0 } else { p::along(now, &day.today) };
                 out.set_prayer_now(along);
                 let times = (0..6)
                     .map(|i| PrayerTime {
-                        name: p::Lang::En.name(i).into(),
-                        time: p::clock_in(if tomorrow && i == 0 { day.fajr_tomorrow } else { day.today[i] }, p::Lang::En).into(),
+                        name: speech.name(i).into(),
+                        time: p::clock_in(if tomorrow && i == 0 { day.fajr_tomorrow } else { day.today[i] }, speech).into(),
                         next: i == n.prayer,
                         past: !tomorrow && i != n.prayer && day.today[i] * 60 <= now,
                         minor: i == 1,
@@ -273,19 +276,20 @@ impl App {
 
         // Pomodoro, by the minute like its readout on the taskbar.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        let left = format!("{} min", self.pomodoro.left_secs(now, s.pomodoro_focus).div_ceil(60));
+        let left = self.pomodoro.left_secs(now, s.pomodoro_focus).div_ceil(60);
+        let left = if ar { minutes(left, true) } else { format!("{left} min") };
         let (state, tone, detail, line) = match self.pomodoro.state {
             State::Ready => match self.pomodoro.last {
-                Last::Nothing => (0, 0, "Ready when you are".to_string(), "Ready".to_string()),
-                Last::Finished => (0, 1, "Round finished".to_string(), "Round finished".to_string()),
-                Last::Stopped => (0, 0, "Round stopped before the end".to_string(), "Stopped".to_string()),
+                Last::Nothing => (0, 0, tr("Ready when you are").to_string(), tr("Ready").to_string()),
+                Last::Finished => (0, 1, tr("Round finished").to_string(), tr("Round finished").to_string()),
+                Last::Stopped => (0, 0, tr("Round stopped before the end").to_string(), tr("Stopped").to_string()),
             },
             State::Paused { phase, .. } => {
-                let what = if phase == Phase::Focus { "Focus paused" } else { "Break paused" };
-                (2, 0, what.to_string(), format!("{what}, {left} left"))
+                let what = if phase == Phase::Focus { tr("Focus paused") } else { tr("Break paused") };
+                (2, 0, what.to_string(), fill("{0}, {1} left", &[&what, &left]))
             }
-            State::Running { phase: Phase::Focus, .. } => (1, 3, format!("Focus, then a {}-minute break", s.pomodoro_break), format!("Focus, {left} left")),
-            State::Running { phase: Phase::Break, .. } => (1, 1, "Break".to_string(), format!("Break, {left} left")),
+            State::Running { phase: Phase::Focus, .. } => (1, 3, fill("Focus, then a break of {}", &[&minutes(s.pomodoro_break, ar)]), fill("{0}, {1} left", &[&tr("Focus"), &left])),
+            State::Running { phase: Phase::Break, .. } => (1, 1, tr("Break").to_string(), fill("{0}, {1} left", &[&tr("Break"), &left])),
         };
         let done = self.pomodoro.progress(now);
         out.set_pomodoro_time(left.as_str().into());
@@ -293,37 +297,37 @@ impl App {
         out.set_pomodoro_tone(tone);
         out.set_pomodoro_state(state);
         out.set_pomodoro_progress(done);
-        let pomodoro = if !s.pomodoro { plain("Off") } else { info(&line, tone, if state == 0 { -1.0 } else { done }) };
+        let pomodoro = if !s.pomodoro { plain(tr("Off")) } else { info(&line, tone, if state == 0 { -1.0 } else { done }) };
 
         let first = self.monitors.iter().find(|m| m.level >= 0);
         out.set_monitors_linked(s.brightness_link);
         out.set_keep_awake(self.keep_awake);
         out.set_brightness_detail(match (self.monitors.len(), s.brightness_link, first) {
             (_, _, None) => String::new(),
-            (n, true, _) if n > 1 => format!("{n} monitors, together"),
+            (n, true, _) if n > 1 => fill("{} monitors, together", &[&n]),
             (_, _, Some(m)) => m.name.clone(),
         }.into());
 
         let apps = self.integration_rows();
         let names = |f: &dyn Fn(&IntegrationRow) -> bool| apps.iter().filter(|r| f(r)).map(|r| r.name.as_str()).collect::<Vec<_>>();
         let (on, off) = (names(&|r| r.found && r.enabled), names(&|r| !r.found));
-        let title = if on.is_empty() { "None on".to_string() } else { format!("{} on", on.len()) };
+        let title = if on.is_empty() { tr("None on").to_string() } else { fill("{} on", &[&on.len()]) };
         out.set_found((apps.len() - off.len()) as i32);
-        out.set_connected(if on.is_empty() { "Turn on the apps LiteTray should work with.".to_string() } else { on.join(", ") }.into());
+        out.set_connected(if on.is_empty() { tr("Turn on the apps LiteTray should work with.").to_string() } else { on.join(", ") }.into());
         out.set_not_found(off.join(", ").into());
         out.set_connected_title(title.as_str().into());
 
         let live = vec![
             match &self.update {
-                Some(u) => info(&format!("Version {} is ready", u.version), 1, -1.0),
-                None => plain(&format!("Version {}", env!("LT_VERSION"))),
+                Some(u) => info(&fill("Version {} is ready", &[&u.version]), 1, -1.0),
+                None => plain(&fill("Version {}", &[&env!("LT_VERSION")])),
             },
             info(&output, 0, self.master()),
             first.map_or(plain(""), |m| info(&format!("{}%", m.level), 0, m.level as f32 / 100.0)),
             battery,
             prayer,
             pomodoro,
-            plain(if s.layout_fix { &s.fix_hotkeys[0] } else { "Off" }),
+            plain(if s.layout_fix { &s.fix_hotkeys[0] } else { tr("Off") }),
             plain(&title),
         ];
         sync(out.get_live(), live, |m| out.set_live(m));
@@ -353,8 +357,11 @@ impl App {
 
     pub(crate) fn device_ref(&self, index: i32) -> Option<DeviceRef> {
         let devs = self.device_list();
-        let (id, name) = devs.get(usize::try_from(index).ok()?)?.clone();
-        Some(DeviceRef { id, name: name.trim_end_matches(" (missing)").to_string() })
+        let id = devs.get(usize::try_from(index).ok()?)?.0.clone();
+        // The plain name: a missing device's label says more.
+        let used = self.settings.setups.iter().flat_map(|s| [&s.default_output, &s.comms_output]).map(|d| (&d.id, &d.name));
+        let name = self.snap.outputs.iter().map(|d| (&d.id, &d.name)).chain(used).find(|d| *d.0 == id)?.1.clone();
+        Some(DeviceRef { id, name })
     }
 
 
@@ -363,12 +370,12 @@ impl App {
         use sys::installed;
         let s = &self.settings;
         [
-            ("SteelSeries Sonar", "Pick Sonar's output in the panel; the volume slider sets Sonar's master.", installed::sonar(), s.sonar),
-            ("Voicemeeter", "Started in the background when a sound setup plays to it.", installed::voicemeeter(), s.voicemeeter),
-            ("OBS Studio", "Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini).", installed::obs(), s.obs_sync),
-            ("TranslucentTB", "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck.", installed::translucenttb(), s.keep_translucenttb),
-            ("Wallpaper Engine", "Its picture stays as your Windows wallpaper when you turn it off.", installed::wallpaper_engine(), s.keep_wallpaper),
-            ("Apollo", "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once).", apollo::installed(), s.apollo),
+            ("SteelSeries Sonar", tr("Pick Sonar's output in the panel; the volume slider sets Sonar's master."), installed::sonar(), s.sonar),
+            ("Voicemeeter", tr("Started in the background when a sound setup plays to it."), installed::voicemeeter(), s.voicemeeter),
+            ("OBS Studio", tr("Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini)."), installed::obs(), s.obs_sync),
+            ("TranslucentTB", tr("Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck."), installed::translucenttb(), s.keep_translucenttb),
+            ("Wallpaper Engine", tr("Its picture stays as your Windows wallpaper when you turn it off."), installed::wallpaper_engine(), s.keep_wallpaper),
+            ("Apollo", tr("A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once)."), apollo::installed(), s.apollo),
         ]
         .into_iter()
         .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })

@@ -2,6 +2,15 @@
 
 use crate::*;
 
+fn available(r: &litetray_core::update::Release) -> String {
+    fill("LiteTray {0} is available (you have {1}).", &[&r.version, &env!("LT_VERSION")])
+}
+
+/// The line in Settings while LiteTray measures itself.
+pub(crate) fn measuring() -> String {
+    fill("Measuring for {} minutes. Use your PC as usual; the results open by themselves.", &[&usage::MINUTES])
+}
+
 impl App {
     pub(crate) fn refresh_tray(&mut self) {
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
@@ -16,7 +25,7 @@ impl App {
         // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.
         let ic = if self.mic_muted { icon::make(size, icon::Glyph::Symbol(MIC_OFF), MIC_OFF_RED, self.keep_awake.then_some(KEEP_AWAKE_DOT)).or(ic) } else { ic };
         let setup = self.current.and_then(|i| self.settings.setups.get(i)).map(|s| s.name.as_str()).unwrap_or("—");
-        let tip = format!("LiteTray · {setup}{}{}", if self.mic_muted { " · Mic muted" } else { "" }, if self.keep_awake { " · Keep Awake on" } else { "" });
+        let tip = format!("LiteTray · {setup}{}{}", if self.mic_muted { tr(" · Mic muted") } else { "" }, if self.keep_awake { tr(" · Keep Awake on") } else { "" });
         self.tray.set(ic, &tip);
     }
 
@@ -74,9 +83,9 @@ impl App {
         }
         self.hotkey_status.clear();
         let reg = |id: i32, spec: &str| -> Result<(), String> {
-            let (m, vk) = parse_hotkey(spec).ok_or_else(|| format!("Can't read hotkey \"{spec}\"."))?;
+            let (m, vk) = parse_hotkey(spec).ok_or_else(|| fill("Can't read hotkey \"{}\".", &[&spec]))?;
             unsafe { RegisterHotKey(Some(self.hwnd), id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk) }
-                .map_err(|_| format!("{spec} is already used by another app."))
+                .map_err(|_| fill("{} is already used by another app.", &[&spec]))
         };
         if let Err(e) = reg(HK_CYCLE, &self.settings.cycle_hotkey.clone()) {
             self.hotkey_status = e;
@@ -101,7 +110,7 @@ impl App {
                 match r {
                     Ok(muted) => {
                         a.mic_muted = muted;
-                        let n = if muted { Notice::new(glyph::MIC_OFF, notice::RED, "Microphone muted") } else { Notice::new(glyph::MIC, notice::GREEN, "Microphone on") };
+                        let n = if muted { Notice::new(glyph::MIC_OFF, notice::RED, tr("Microphone muted")) } else { Notice::new(glyph::MIC, notice::GREEN, tr("Microphone on")) };
                         a.show_notice(&n, osd::SHORT_MS);
                     }
                     Err(e) => a.warn(&e),
@@ -150,12 +159,12 @@ impl App {
             }
         }
         if !taken.is_empty() {
-            self.fix_status = format!("In use by another app (radd?): {}", taken.join(", "));
+            self.fix_status = fill("In use by another app (radd?): {}", &[&taken.join(", ")]);
             paths::log(&format!("layout fix: {}", self.fix_status));
             // Otherwise the shortcut just does nothing and the owner can't tell why.
             if !self.fix_taken_told && self.osd.is_some() {
                 self.fix_taken_told = true;
-                self.warn(&format!("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", taken.join(", ")));
+                self.warn(&fill("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", &[&taken.join(", ")]));
             }
         }
     }
@@ -194,7 +203,7 @@ impl App {
         paths::log(&format!("apollo {on}"));
         self.apollo_busy = true;
         self.apollo_on = on;
-        self.notice(if on { "Starting Apollo\u{2026}" } else { "Stopping Apollo\u{2026}" });
+        self.notice(if on { tr("Starting Apollo…") } else { tr("Stopping Apollo…") });
         std::thread::spawn(move || {
             let r = apollo::set_running(on);
             post(move |a| a.on_apollo(on, r));
@@ -207,10 +216,10 @@ impl App {
             Ok(running) => {
                 self.apollo_on = running;
                 let text = match (wanted, running) {
-                    (true, true) => "Apollo is on",
-                    (false, false) => "Apollo is off",
-                    (true, false) => "Apollo didn't start",
-                    (false, true) => "Apollo is still running",
+                    (true, true) => tr("Apollo is on"),
+                    (false, false) => tr("Apollo is off"),
+                    (true, false) => tr("Apollo didn't start"),
+                    (false, true) => tr("Apollo is still running"),
                 };
                 self.notice(text);
             }
@@ -233,13 +242,13 @@ impl App {
                 match r {
                     Ok(()) => {
                         a.apollo_on = apollo::running();
-                        a.notice("Apollo: use the switch in the panel to start and stop it");
+                        a.notice(tr("Apollo: use the switch in the panel to start and stop it"));
                     }
                     Err(e) => {
                         paths::log(&format!("apollo setup: {e}"));
                         a.settings.apollo = false;
                         save_settings(&a.settings);
-                        a.warn(&format!("Apollo not set up: {e}"));
+                        a.warn(&fill("Apollo not set up: {}", &[&e]));
                     }
                 }
                 a.update_flyout();
@@ -265,14 +274,14 @@ impl App {
         match e {
             keeper::Event::TtbGaveUp => {
                 self.ttb_stuck = true;
-                self.warn("TranslucentTB keeps closing. Tray menu: Restart Explorer");
+                self.warn(tr("TranslucentTB keeps closing. Tray menu: Restart Explorer"));
             }
-            keeper::Event::WallpaperSaved => self.notice("Wallpaper kept for when Wallpaper Engine is off"),
+            keeper::Event::WallpaperSaved => self.notice(tr("Wallpaper kept for when Wallpaper Engine is off")),
             // After a crash its helper often stays stuck in Explorer (tested 2026-12-01: the new
             // TranslucentTB ran but the taskbar stayed solid until Explorer restarted).
             keeper::Event::TtbRestarted => {
                 self.ttb_stuck = true;
-                self.notice("TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer");
+                self.notice(tr("TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer"));
             }
         }
     }
@@ -300,12 +309,12 @@ impl App {
                 save_settings(&self.settings);
             }
             updater::Event::Available(r) => {
-                self.update_status = format!("LiteTray {} is available (you have {}).", r.version, env!("LT_VERSION"));
+                self.update_status = available(&r);
                 if self.update_told.as_deref() != Some(r.version.as_str()) {
                     self.update_told = Some(r.version.clone());
-                    let text = format!("Version {} is ready. Right-click the tray icon and choose Update.", r.version);
-                    let n = Notice::new(glyph::UPDATE, notice::BLUE, &format!("LiteTray {} is ready: right-click the tray icon to update", r.version)).detail("Right-click the tray icon to update");
-                    self.alert(n, "LiteTray update", &text, || None);
+                    let text = fill("Version {} is ready. Right-click the tray icon and choose Update.", &[&r.version]);
+                    let n = Notice::new(glyph::UPDATE, notice::BLUE, &fill("LiteTray {} is ready", &[&r.version])).detail(tr("Right-click the tray icon to update"));
+                    self.alert(n, tr("LiteTray update"), &text, || None);
                 }
                 self.update = Some(r);
                 if self.update_now {
@@ -314,57 +323,86 @@ impl App {
             }
             updater::Event::UpToDate => {
                 self.update = None;
-                self.update_status = format!("You have the latest version ({}).", env!("LT_VERSION"));
+                self.update_status = fill("You have the latest version ({}).", &[&env!("LT_VERSION")]);
             }
-            updater::Event::CheckFailed(e) => self.update_status = format!("Couldn't check for updates: {e}"),
+            updater::Event::CheckFailed(e) => self.update_status = fill("Couldn't check for updates: {}", &[&e]),
             updater::Event::Downloading(v) => {
-                self.update_status = format!("Downloading {v}\u{2026}");
-                self.show_notice(&Notice::new(glyph::UPDATE, notice::BLUE, &format!("Updating to {v}\u{2026}")), osd::SHORT_MS);
+                self.update_status = fill("Downloading {}…", &[&v]);
+                self.show_notice(&Notice::new(glyph::UPDATE, notice::BLUE, &fill("Updating to {}…", &[&v])), osd::SHORT_MS);
             }
             updater::Event::Restarting(_) => {
                 self.exit();
                 return;
             }
             updater::Event::InstallFailed(e) => {
-                self.update_status = format!("Update failed: {e}");
-                self.warn("Update failed");
+                self.update_status = fill("Update failed: {}", &[&e]);
+                self.warn(tr("Update failed"));
             }
         }
         self.update_settings_window();
     }
 
 
-    pub(crate) fn context_menu(&mut self) {        unsafe {
+    /// The interface in another language, everywhere at once.
+    pub(crate) fn set_language(&mut self, arabic: bool) {
+        self.settings.arabic = arabic;
+        // Who reads the app in Arabic wants the prayer times and the Pomodoro so too. Back in
+        // English they stay as they are: many keep those in Arabic.
+        if arabic {
+            self.settings.prayer_lang = "ar".into();
+        }
+        save_settings(&self.settings);
+        speak(arabic);
+        // Lines written in the language before.
+        self.status.clear();
+        self.ai_prompt_status.clear();
+        self.city_search_status.clear();
+        self.found.clear();
+        self.update_status = self.update.as_ref().map(available).unwrap_or_default();
+        self.usage_status = if usage::running() { measuring() } else { String::new() };
+        self.register_hotkeys();
+        self.refresh_tray();
+        self.prayer_item = None;
+        self.tick_prayer();
+        self.tick_pomodoro();
+        self.update_flyout();
+        self.update_settings_window();
+        self.ask_glass();
+    }
+
+    pub(crate) fn context_menu(&mut self) {
+        let wide = |t: &str| windows::core::HSTRING::from(t);
+        unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
-            let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, w!("Settings"));
+            let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, &wide(tr("Settings")));
             let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
-            let _ = AppendMenuW(m, flags, MENU_STARTUP, w!("Start with Windows"));
+            let _ = AppendMenuW(m, flags, MENU_STARTUP, &wide(tr("Start with Windows")));
             if self.settings.mic_mute {
                 let flags = if self.mic_muted { MF_STRING | MF_CHECKED } else { MF_STRING };
-                let label = windows::core::HSTRING::from(format!("Mute microphone\t{}", self.settings.mic_hotkey));
+                let label = windows::core::HSTRING::from(format!("{}\t{}", tr("Mute microphone"), self.settings.mic_hotkey));
                 let _ = AppendMenuW(m, flags, MENU_MIC, &label);
             }
             if self.settings.pomodoro {
                 let label = windows::core::HSTRING::from(self.pomodoro_menu_label());
                 let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO, &label);
                 if self.pomodoro.phase().is_some() {
-                    let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_STOP, w!("Stop Pomodoro"));
+                    let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_STOP, &wide(tr("Stop Pomodoro")));
                 }
-                let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_PANEL, w!("Pomodoro controls"));
+                let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO_PANEL, &wide(tr("Pomodoro controls")));
             }
             if let Some(r) = &self.update {
-                let label = windows::core::HSTRING::from(format!("Update to {}", r.version));
+                let label = windows::core::HSTRING::from(fill("Update to {}", &[&r.version]));
                 let _ = AppendMenuW(m, MF_STRING, MENU_UPDATE, &label);
             }
             if self.ttb_stuck {
-                let _ = AppendMenuW(m, MF_STRING, MENU_RESTART_EXPLORER, w!("Restart Explorer (clear the taskbar again)"));
+                let _ = AppendMenuW(m, MF_STRING, MENU_RESTART_EXPLORER, &wide(tr("Restart Explorer (clear the taskbar again)")));
             }
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(m, MF_STRING, MENU_EXIT, w!("Exit"));
+            let _ = AppendMenuW(m, MF_STRING, MENU_EXIT, &wide(tr("Exit")));
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let _ = SetForegroundWindow(self.hwnd);
-            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.x, p.y, None, self.hwnd, None);
+            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | if lang::arabic() { TPM_LAYOUTRTL } else { TPM_LEFTALIGN }, p.x, p.y, None, self.hwnd, None);
             let _ = DestroyMenu(m);
             match cmd.0 as usize {
                 MENU_SETTINGS => self.open_settings(),

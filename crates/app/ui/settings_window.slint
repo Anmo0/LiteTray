@@ -1,4 +1,5 @@
 // The Settings window: its look (sidebar or board) around the pages.
+import { Dir } from "dir.slint";
 import { Slider, Switch, ScrollView, Palette } from "std-widgets.slint";
 import { Prefs } from "settings_state.slint";
 import { Tone, Toggle, IconButton } from "settings_parts.slint";
@@ -10,12 +11,12 @@ export { Prefs, Panes }
 component Named inherits HorizontalLayout {
     in property <string> text;
     spacing: 12px;
-    Text { text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    Text { horizontal-alignment: Dir.start; text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
     @children
 }
 
 export component SettingsWindow inherits Window {
-    title: "LiteTray Settings";
+    title: @tr("LiteTray Settings");
     icon: @image-url("../../../assets/litetray_64.png");
     preferred-width: 940px;
     preferred-height: 660px;
@@ -51,33 +52,33 @@ export component SettingsWindow inherits Window {
 
     if root.home: Board { width: 100%; height: 100%; }
 
-    if !root.home && Prefs.style == 0: LiveNav { x: 0; y: 0; height: 100%; }
+    if !root.home && Prefs.style == 0: LiveNav { x: Dir.x(0px, self.width, root.width); y: 0; height: 100%; }
     if !root.home: Rectangle {
-        x: root.nav;
+        x: Dir.x(root.nav, self.width, root.width);
         width: root.free;
         height: 100%;
         HorizontalLayout {
-            x: root.left;
+            x: Dir.x(root.left, root.wide, root.free);
             y: 14px;
             width: root.wide;
             height: 44px;
             spacing: 8px;
             if Prefs.style == 1: VerticalLayout {
                 alignment: center;
-                IconButton { label: "Back"; icon: "\u{E72B}"; clicked => { Prefs.page = -1; } }
+                IconButton { label: @tr("Back"); icon: Dir.back; clicked => { Prefs.page = -1; } }
             }
-            Text { text: Pages.all[root.page].text; font-size: 28px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; accessible-role: AccessibleRole.text; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: Pages.all[root.page].text; font-size: 28px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; accessible-role: AccessibleRole.text; }
             // The tool's own switch, in the same place on every page that has one.
-            if root.page == 4: Named { text: "On the taskbar"; Toggle { label: "Show the next prayer on the taskbar"; checked <=> Prefs.prayer; toggled => { Prefs.prayer-toggled(self.checked); } } }
-            if root.page == 5: Named { text: "On the taskbar"; Toggle { label: "Show the timer on the taskbar"; checked <=> Prefs.pomodoro; toggled => { Prefs.pomodoro-toggled(self.checked); } } }
-            if root.page == 6: Named { text: "Shortcuts"; Toggle { label: "Fix text typed in the wrong layout"; checked <=> Prefs.layout-fix; toggled => { Prefs.layout-fix-toggled(self.checked); } } }
+            if root.page == 4: Named { layout-order: Dir.at(2); text: @tr("On the taskbar"); Toggle { layout-order: Dir.at(1); label: @tr("Show the next prayer on the taskbar"); checked <=> Prefs.prayer; toggled => { Prefs.prayer-toggled(self.checked); } } }
+            if root.page == 5: Named { layout-order: Dir.at(3); text: @tr("On the taskbar"); Toggle { layout-order: Dir.at(1); label: @tr("Show the timer on the taskbar"); checked <=> Prefs.pomodoro; toggled => { Prefs.pomodoro-toggled(self.checked); } } }
+            if root.page == 6: Named { layout-order: Dir.at(4); text: @tr("Shortcuts"); Toggle { layout-order: Dir.at(1); label: @tr("Fix text typed in the wrong layout"); checked <=> Prefs.layout-fix; toggled => { Prefs.layout-fix-toggled(self.checked); } } }
         }
         ScrollView {
             y: 66px;
             width: 100%;
             height: parent.height - 66px;
             VerticalLayout {
-                padding-left: root.left;
+                padding-left: Dir.x(root.left, root.wide, root.free);
                 padding-top: 6px;
                 padding-bottom: 28px;
                 alignment: start;

@@ -8,6 +8,7 @@
 //! With "Keep Sonar's devices" on, the thread also checks Sonar every few seconds and puts the
 //! saved arrangement back (`litetray_core::sonar::plan`): the only time the mic channel is set.
 
+use litetray_core::lang::{fill, tr};
 use litetray_core::headset_switch::{self, Switch};
 use litetray_core::http;
 use litetray_core::sonar::{self, Device, Saved, OUTPUT_CHANNELS};
@@ -228,7 +229,7 @@ impl Keeper {
     /// `moved`); the output last, as the last one wins.
     fn switch_notices(&mut self, lists: &[sonar::Entry], current: [Option<String>; 2], moved: [bool; 2]) -> Vec<String> {
         let mut notices = Vec::new();
-        for (i, (role, label)) in [("game", "Sonar"), (sonar::MIC_ROLE, "Mic")].into_iter().enumerate().rev() {
+        for (i, (role, label)) in [("game", "Sonar"), (sonar::MIC_ROLE, tr("Mic"))].into_iter().enumerate().rev() {
             let changed = self.last[i].is_some() && current[i] != self.last[i];
             if changed || moved[i] {
                 if let Some(e) = current[i].as_ref().and_then(|id| lists.iter().find(|e| e.role == role && &e.id == id)) {
@@ -293,13 +294,13 @@ impl Keeper {
         }
         if list_fixed && self.restore_told.is_none_or(|t| t.elapsed() > RESTORE_NOTICE_EVERY) {
             self.restore_told = Some(Instant::now());
-            notices.push("Sonar order restored".into());
+            notices.push(tr("Sonar order restored").into());
         }
         for name in sonar::unknown_devices(&saved, &lists) {
             let k = sonar::key(&name);
             if !self.told.contains(&k) {
                 self.told.push(k);
-                notices.push(format!("New in Sonar: {}", short(&sonar::inner_name(&name))));
+                notices.push(fill("New in Sonar: {}", &[&short(&sonar::inner_name(&name))]));
             }
         }
         // The output and the mic: the device used now (after LiteTray's own move, if any).
