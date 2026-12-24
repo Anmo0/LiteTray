@@ -4,7 +4,7 @@
 
 **One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors, and fixes text typed in the wrong keyboard layout. Your mouse and headset batteries, the next prayer and a Pomodoro timer sit right on the taskbar. It updates itself with one click.
 
-It's written in Rust with native Windows APIs and stays out of the way: **about 50 MB of memory in use (11 MB of it its own) and 0.1% of one CPU core**, [measured](#resource-use-compared) over 10 minutes on the owner's PC (the version after 2.0.0).
+It's written in Rust with native Windows APIs and stays out of the way: **about 50 MB of memory in use (11 MB of it its own) and 0.1% of one CPU core**, [measured](#resource-use-compared) over 10 minutes on the owner's PC (v2.1.0).
 
 **[Download the latest version](../../releases/latest)** · Windows 11, free, no installer · [How to install](#install)
 
@@ -128,7 +128,7 @@ The total uses radd's private memory, since its memory in use wasn't measured an
 
 **Latest measurement** (24 December 2026, owner's PC with 16 cores, about two minutes after start, windows closed, with the Sonar, prayer times, Pomodoro and battery features on):
 
-| | v2.0.0 (3 minutes) | The version after it (10 minutes) |
+| | v2.0.0 (3 minutes) | v2.1.0 (10 minutes) |
 |---|---|---|
 | CPU (of one core) | 0.62% | **0.11%** |
 | Private memory | 11.4 MB | 10.5-10.7 MB |
@@ -254,7 +254,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في `open-meteo.com` إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
 
-كل هذا وهو ياخذ **تقريبًا 50 ميقا رام (11 منها خاصة فيه) و0.1٪ من نواة معالج وحدة**، حسب قياس 10 دقايق على جهازي بالنسخة اللي بعد 2.0.0. يعني ذاكرة أقل بـ **91٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض، ومعالج أقل بـ 5 مرات تقريبًا من 2.0.0.
+كل هذا وهو ياخذ **تقريبًا 50 ميقا رام (11 منها خاصة فيه) و0.1٪ من نواة معالج وحدة**، حسب قياس 10 دقايق على جهازي بنسخة 2.1.0. يعني ذاكرة أقل بـ **91٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض، ومعالج أقل بـ 5 مرات تقريبًا من 2.0.0.
 
 <p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
 

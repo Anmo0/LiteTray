@@ -154,7 +154,7 @@ Average CPU 3.78% of one core (0.236% of the PC). Peak 57.7 MB in use, 20.3 MB p
 ## Headset switch with the Arctis Nova 7 and Sonar (2026-12-13)
 With Sonar on, the switch changed only the Windows default (a Sonar virtual device), so nothing moved (PR 16 now moves Sonar's output). Off then picked the first other Sonar output, "Headphones (GAMING DONGLE)", an unworn headset; PR 17 sends it to the speakers or monitor instead, the previous output first, outputs in another room ("Speakers (Steam Streaming Speakers)", the living room TV) last. The owner's goal (Nova 7 off → VG27AQ3A) works with SteelSeries GG's own Sonar *Backup device switch* (priority Nova 7, VG27AQ3A, Steam Streaming; "auto-switch when Nova Wireless headset is powered off" on), confirmed on the PC; LiteTray's switch stays optional and off there.
 
-## Live glass, the Settings crash and idle use (2026-12-24, after v2.0.0)
+## Live glass, the Settings crash and idle use (2026-12-24, v2.1.0)
 | Check | Result |
 |---|---|
 | Crash with Settings maximized | v2.0.0: closed at the second look behind the window, 0xC0000005 in magnification.dll, part (-32,0)-(2560,1424), the same in all four earlier dumps. Now nothing reads the screen; ten changes behind a maximized window, minimized and restored: alive. |
