@@ -4,7 +4,7 @@
 
 https://github.com/MasterKPG/rust-glass
 
-The optics in `crates/core/src/glass.rs` (the bevel that bends the picture at a pane's edge, the
+The light on the glass in `crates/core/src/glass.rs` (the
 continuous corners, the order of the light layers, and the starting values of the materials) are
 adapted from its shader, under the MIT license:
 

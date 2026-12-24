@@ -21,3 +21,4 @@ pub mod placement;
 pub mod notice;
 pub mod glass;
 pub mod readout;
+pub mod http;

@@ -1,15 +1,16 @@
 //! On-screen notices in the looks picked in Settings: what a notice says (`Notice`), where its
 //! parts go (`layout`) and its pixels (`paint`). All plain arithmetic: the app supplies the text
-//! as coverage masks and a small picture of the screen behind it, and shows the result.
+//! as coverage masks and shows the result.
 //!
-//! The glass is painted here, not by Windows' acrylic: that turns into a flat colour in a window
-//! that never gets the focus, has fixed corners, and keeps the GPU busy while it shows. One
-//! small blurred picture per notice gives the same look on every PC and costs nothing after it.
+//! The glass is real (owner, 2026-12-24: not a picture of the screen): the app lays a pane that
+//! Windows keeps blurring live right under the notice, and what is painted here is see-through.
+//! How much shows is set so the text reads whatever comes to lie behind it.
 
-use crate::glass::{self, mix, rgb, Material, Scene, Shape};
+use crate::glass::{self, mix, rgb, Material, Shape};
 
 /// The looks, as stored in settings.ini (owner, 2026-12-22: all of them, picked in Settings).
-/// "classic" is the pill from before, drawn by the app itself.
+/// "classic" is the app's own look (owner, 2026-12-24, in place of the flat pill it once was): a
+/// pane of the Settings window's glass, light or dark with the rest of the app.
 pub const STYLES: [&str; 5] = ["classic", "clear", "fill", "ring", "capsule"];
 
 pub const BLUE: u32 = 0x60CDFF;
@@ -42,8 +43,6 @@ pub struct Notice {
     pub glyph: char,
     /// The colour of the event, 0xRRGGBB.
     pub tint: u32,
-    /// The whole message on one line, for the classic pill.
-    pub text: String,
     pub title: String,
     pub sub: String,
     /// A number to show large ("60%").
@@ -60,7 +59,7 @@ impl Notice {
     /// changed under it; "OBS: no answer" and "It stopped. Try this" split into two lines.
     pub fn new(glyph: char, tint: u32, text: &str) -> Notice {
         let (title, sub) = split(text);
-        Notice { glyph, tint, text: text.to_string(), title, sub, value: String::new(), level: None, actions: Vec::new() }
+        Notice { glyph, tint, title, sub, value: String::new(), level: None, actions: Vec::new() }
     }
 
     /// A number shown large, taken off the end of the title.
@@ -73,7 +72,7 @@ impl Notice {
         self
     }
 
-    /// The small line under the title (not in the classic pill).
+    /// The small line under the title.
     pub fn detail(mut self, sub: &str) -> Notice {
         self.sub = sub.to_string();
         self
@@ -189,8 +188,8 @@ enum Kind {
 pub struct Laid {
     pub w: i32,
     pub h: i32,
-    radius: f32,
-    glass: bool,
+    pub radius: f32,
+    pub glass: bool,
     scale: f32,
     /// The event's colour and where its light sits in the pane: x, y, reach.
     tint: u32,
@@ -198,6 +197,10 @@ pub struct Laid {
     pieces: Vec<Piece>,
     /// The button under the mouse.
     pub hover: Option<usize>,
+    /// The glass is the light kind, with dark text.
+    pub light: bool,
+    /// There is no live glass under it (transparency effects are off): nearly solid then.
+    pub solid: bool,
 }
 
 impl Laid {
@@ -220,15 +223,19 @@ pub fn margin(scale: f32) -> i32 {
     (MARGIN * scale).round() as i32
 }
 
-/// How soft the glass is, in screen pixels at 100% scaling: what lies behind keeps its shape.
-pub const BLUR: f32 = 5.0;
+/// The glass's own colour, dark and light, and how much of it lies over what shows through. Even
+/// white behind dark glass, or black behind light, leaves the text a contrast of 4.5 to 1.
+const VEIL: [(u32, f32); 2] = [(0x111217, 0.70), (0xF7F8FB, 0.70)];
+
+/// How strong the light of the event's colour is around the icon.
+const LAMP: f32 = 0.24;
 
 const WHITE: u32 = 0xFFFFFF;
 /// The opposite of the text's own colour: what stands on a button filled with it.
 const PAPER: u32 = 0x000001;
 const DIM: f32 = 0.70;
 
-/// Places a notice's parts. `style` is an index into STYLES (1..=4); `max_w` the widest panel.
+/// Places a notice's parts. `style` is an index into STYLES; `max_w` the widest panel.
 pub fn layout(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Laid {
     let mut l = match style {
         3 => ring(n, scale, text),
@@ -271,27 +278,29 @@ const CROSS: f32 = 32.0;
 
 fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Laid {
     let s = |v: f32| (v * scale).round() as i32;
-    let (clear, fill, capsule) = (style == 1, style == 2, style == 4);
-    let h = s(if capsule { 88.0 } else { 104.0 });
+    let (own, clear, fill, capsule) = (style == 0, style == 1, style == 2, style == 4);
+    let h = s(if own { 112.0 } else if capsule { 88.0 } else { 104.0 });
     let low = n.level.is_some_and(|l| l <= 10);
     // Where the text starts and ends, and the sizes of title, line under it, and value.
-    let icon_box = s(if capsule { 64.0 } else { 44.0 });
+    let icon_box = s(if capsule || own { 64.0 } else { 44.0 });
     let left = s(if capsule {
         12.0
     } else if fill && low {
         // A nearly empty level stays clear of the icon.
         52.0
+    } else if own {
+        24.0
     } else {
         28.0
     });
     let text_x = left + icon_box + s(if capsule { 18.0 } else { 24.0 });
     let right = s(if capsule { 36.0 } else { 32.0 });
-    let (mut title_px, sub_px, value_px) = if capsule { (26.0, 16.0, 30.0) } else if fill { (30.0, 17.0, 38.0) } else { (30.0, 17.0, 30.0) };
+    let (mut title_px, sub_px, value_px) = if capsule { (26.0, 16.0, 30.0) } else if own { (36.0, 19.0, 36.0) } else if fill { (30.0, 17.0, 38.0) } else { (30.0, 17.0, 30.0) };
 
     if !n.actions.is_empty() {
-        title_px = 25.0;
+        title_px = if own { 28.0 } else { 25.0 };
     }
-    let value = (!n.value.is_empty()).then(|| text(if clear { Face::Semibold } else { Face::Bold }, s(value_px), &n.value, max_w / 2, 1));
+    let value = (!n.value.is_empty()).then(|| text(if clear || own { Face::Semibold } else { Face::Bold }, s(value_px), &n.value, max_w / 2, 1));
     let labels: Vec<Mask> = n.actions.iter().map(|a| text(Face::Semibold, s(16.0), a, s(220.0), 1)).collect();
     let buttons_w = if labels.is_empty() { 0 } else { labels.iter().map(|m| m.w + s(PRESS_PAD) * 2 + s(8.0)).sum::<i32>() + s(CROSS) + s(28.0) };
     // The cross ends nearer the edge than a text would.
@@ -299,7 +308,7 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
     let value_w = value.as_ref().map_or(0, |v| v.w + s(26.0)) + buttons_w;
     let room = (max_w - text_x - right - value_w).max(s(120.0));
     let mut title = text(Face::Semibold, s(title_px), &n.title, room, 1);
-    // Long text goes on two lines in a smaller font, as in the classic pill.
+    // Long text goes on two lines in a smaller font.
     if title.w > s(560.0).min(room - 1) {
         title = text(Face::Semibold, s(title_px * 0.74), &n.title, s(560.0).min(room), 2);
     }
@@ -316,14 +325,19 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
         let r = Rect { x: left, y: (h - icon_box) / 2, w: icon_box, h: icon_box };
         p.push(Piece::Fill { r, radius: icon_box as f32 / 2.0, color: n.tint, alpha: 1.0 });
     }
-    p.push(Piece::Text { x: left + (icon_box - icon.w) / 2, y: (h - icon.line_h) / 2, mask: icon, color: if capsule { 0x14161A } else { WHITE }, alpha: 1.0 });
+    if own {
+        // Like a picked button in Settings: the colour, with the icon cut out of it.
+        let r = Rect { x: left, y: (h - icon_box) / 2, w: icon_box, h: icon_box };
+        p.push(Piece::Fill { r, radius: 18.0 * scale, color: n.tint, alpha: 1.0 });
+    }
+    p.push(Piece::Text { x: left + (icon_box - icon.w) / 2, y: (h - icon.line_h) / 2, mask: icon, color: if capsule { 0x14161A } else if own { PAPER } else { WHITE }, alpha: 1.0 });
 
     if !labels.is_empty() {
         let cross = text(Face::Icon, s(13.0), &glyph::CLOSE.to_string(), s(CROSS), 1);
         button_row(&mut p, labels, cross, w - right - buttons_w + s(28.0), h / 2, scale);
     }
-    // The clear look draws the level as a thin line under the text.
-    let line = if clear && n.level.is_some() { s(4.0) + s(7.0) } else { 0 };
+    // The level is a thin line under the text.
+    let line = if (clear || own) && n.level.is_some() { s(4.0) + s(7.0) } else { 0 };
     let block = title.line_h + sub.as_ref().map_or(0, |m| m.line_h);
     let top = (h - block - line) / 2;
     if let Some(v) = value {
@@ -338,9 +352,9 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
         let t = s(4.0);
         let r = Rect { x: text_x, y: top + block + s(7.0), w: w - text_x - right, h: t };
         p.push(Piece::Fill { r, radius: t as f32 / 2.0, color: WHITE, alpha: 0.2 });
-        p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else { WHITE }, alpha: 1.0 });
+        p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else if own { n.tint } else { WHITE }, alpha: 1.0 });
     }
-    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p, hover: None }
+    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else if own { 28.0 * scale } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p, hover: None, light: false, solid: false }
 }
 
 fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
@@ -393,7 +407,7 @@ fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
         p.push(Piece::Button { r, kind: Kind::Close });
         p.push(Piece::Text { x: r.x + (r.w - cross.w) / 2, y: r.y + (r.h - cross.line_h) / 2, mask: cross, color: WHITE, alpha: 0.75 });
     }
-    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p, hover: None }
+    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p, hover: None, light: false, solid: false }
 }
 
 /// The finished picture: premultiplied 0xAARRGGBB, the panel plus `margin` on every side.
@@ -403,19 +417,17 @@ pub struct Picture {
     pub px: Vec<u32>,
 }
 
-/// Paints a notice. `behind` is the screen around it and where the picture's top-left corner lies
-/// in it (screen pixels). `bend` is how far the glass has formed, 0 to 1: it grows as the notice
-/// appears.
-pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
+/// Paints a notice, see-through where its glass is.
+pub fn paint(l: &Laid) -> Picture {
     let m = margin(l.scale);
     let (w, h) = (l.w + 2 * m, l.h + 2 * m);
-    // Over a bright screen the glass is light with dark text, over a dark one the reverse.
-    let light = l.glass && behind.brightness(bx + m, by + m, l.w, l.h) > LIGHT_FROM;
-    let mut mat = Material::notice(!light, l.scale);
-    mat.refraction *= bend;
-    mat.outer *= bend;
-    // The pane lies in the scene; everything drawn on it counts from its own corner.
-    let (ox, oy) = ((bx + m) as f32, (by + m) as f32);
+    let light = l.glass && l.light;
+    let n = Material::notice(!light, l.scale);
+    // The Settings window's glass, with a notice's shadow.
+    let mat = Material { shadow: n.shadow, shadow_size: n.shadow_size, shadow_y: n.shadow_y, ..Material::panel(!light, l.scale) };
+    let (body, veil) = if l.glass { VEIL[light as usize] } else { (0x1B1C20, 1.0) };
+    let (body, veil) = (rgb(body), if l.solid { veil.max(0.97) } else { veil });
+    let (ox, oy) = (m as f32, m as f32);
     let shape = Shape::new(ox, oy, l.w as f32, l.h as f32, l.radius);
     let half = shape.hw.min(shape.hh);
     let ink = if light { rgb(0x0B0D12) } else { [1.0; 3] };
@@ -446,7 +458,7 @@ pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
     let mut out = vec![0u32; (w * h) as usize];
     for y in 0..h {
         for x in 0..w {
-            let (gx, gy) = ((bx + x) as f32 + 0.5, (by + y) as f32 + 0.5);
+            let (gx, gy) = (x as f32 + 0.5, y as f32 + 0.5);
             let f = shape.field(gx, gy);
             let cover = glass::cover(f.0);
             // The shadow ends inside the margin.
@@ -458,60 +470,67 @@ pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
                 continue;
             }
             let (px, py) = (gx - ox, gy - oy);
-            let mut c = if l.glass { mat.body(behind, gx, gy, f) } else { rgb(0x1B1C20) };
-            if l.glass {
-                // The event's own light, from where its icon is, caught in the glass.
-                let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
-                let a = (-r * r * 1.7).exp() * if light { 0.34 } else { 0.42 };
-                c = if light { mix(c, mix(tint, [1.0; 3], 0.25), a) } else { std::array::from_fn(|i| c[i] + deep(tint, 0.85)[i] * a * (1.0 - c[i])) };
-            }
-            for p in &l.pieces {
-                match p {
-                    Piece::Fill { r, radius, color, alpha } => {
-                        let (qx, qy) = (px - r.x as f32, py - r.y as f32);
-                        let a = (0.5 - distance(qx, qy, r.w as f32, r.h as f32, *radius)).clamp(0.0, 1.0);
-                        if a > 0.0 {
-                            c = mix(c, paint_of(*color), a * alpha);
-                        }
-                    }
-                    Piece::Liquid { level, alpha, flip } => {
-                        let x = if *flip { l.w as f32 - px } else { px };
-                        // Its surface bulges where it meets the glass above and below.
-                        let v = py / l.h as f32 * 2.0 - 1.0;
-                        let end = level * l.w as f32 - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
-                        let full = *level >= 1.0;
-                        let into = if full { 1e3 } else { end - x };
-                        let lum = glass::luma(c);
-                        // With no level to show, the colour thins out away from the icon.
-                        let alpha = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, x / l.w as f32)) } else { *alpha };
-                        let toned = dye.map(|t| (t * (0.80 + 0.55 * lum) + 0.05 * lum).min(1.0));
-                        c = mix(c, toned, alpha * (into / l.scale + 0.5).clamp(0.0, 1.0));
-                        // A bright line along the surface, and its glow inside.
-                        if !full {
-                            let t = into / l.scale;
-                            c = mix(c, mix(tint, [1.0; 3], 0.55), 0.80 * (-(t - 0.9).powi(2) / 1.1).exp());
-                            if t > 0.0 {
-                                c = mix(c, tint, 0.34 * (-t / 16.0).exp());
+            // The pixel over a given colour behind the glass.
+            let over = |back: f32| {
+                let mut c = mix([back; 3], body, veil);
+                if l.glass {
+                    // The event's own light, from where its icon is, caught in the glass.
+                    let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
+                    let a = (-r * r * 1.7).exp() * LAMP;
+                    c = if light { mix(c, mix(tint, [1.0; 3], 0.25), a) } else { std::array::from_fn(|i| c[i] + deep(tint, 0.85)[i] * a * (1.0 - c[i])) };
+                }
+                for p in &l.pieces {
+                    match p {
+                        Piece::Fill { r, radius, color, alpha } => {
+                            let (qx, qy) = (px - r.x as f32, py - r.y as f32);
+                            let a = (0.5 - distance(qx, qy, r.w as f32, r.h as f32, *radius)).clamp(0.0, 1.0);
+                            if a > 0.0 {
+                                c = mix(c, paint_of(*color), a * alpha);
                             }
                         }
+                        Piece::Liquid { level, alpha, flip } => {
+                            let x = if *flip { l.w as f32 - px } else { px };
+                            // Its surface bulges where it meets the glass above and below.
+                            let v = py / l.h as f32 * 2.0 - 1.0;
+                            let end = level * l.w as f32 - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
+                            let full = *level >= 1.0;
+                            let into = if full { 1e3 } else { end - x };
+                            let lum = glass::luma(c);
+                            // With no level to show, the colour thins out away from the icon.
+                            let alpha = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, x / l.w as f32)) } else { *alpha };
+                            let toned = dye.map(|t| (t * (0.80 + 0.55 * lum) + 0.05 * lum).min(1.0));
+                            c = mix(c, toned, alpha * (into / l.scale + 0.5).clamp(0.0, 1.0));
+                            // A bright line along the surface, and its glow inside.
+                            if !full {
+                                let t = into / l.scale;
+                                c = mix(c, mix(tint, [1.0; 3], 0.55), 0.80 * (-(t - 0.9).powi(2) / 1.1).exp());
+                                if t > 0.0 {
+                                    c = mix(c, tint, 0.34 * (-t / 16.0).exp());
+                                }
+                            }
+                        }
+                        Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
+                            c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
+                        }
+                        Piece::Text { .. } | Piece::Button { .. } => {}
                     }
-                    Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
-                        c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
+                }
+                for (r, alpha) in &buttons {
+                    let a = (0.5 - distance(px - r.x as f32, py - r.y as f32, r.w as f32, r.h as f32, r.h as f32 / 2.0)).clamp(0.0, 1.0);
+                    if a > 0.0 {
+                        c = mix(c, ink, a * alpha);
                     }
-                    Piece::Text { .. } | Piece::Button { .. } => {}
                 }
-            }
-            for (r, alpha) in &buttons {
-                let a = (0.5 - distance(px - r.x as f32, py - r.y as f32, r.w as f32, r.h as f32, r.h as f32 / 2.0)).clamp(0.0, 1.0);
-                if a > 0.0 {
-                    c = mix(c, ink, a * alpha);
-                }
-            }
-            c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
+                c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
+                c
+            };
+            // Over black it is the pixel's own light; what white behind adds is what it lets through.
+            let c = over(0.0);
+            let solid = if veil < 1.0 { let w = over(1.0); 1.0 - ((w[0] - c[0] + w[1] - c[1] + w[2] - c[2]) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
             let n = glass::grain(x, y);
-            let a = cover + shadow;
-            let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(255);
-            out[(y * w + x) as usize] = ((a * 255.0).round() as u32) << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
+            let a = ((solid * cover + shadow) * 255.0).round().min(255.0) as u32;
+            let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(a);
+            out[(y * w + x) as usize] = a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
         }
     }
     for p in &l.pieces {
@@ -529,16 +548,14 @@ pub fn paint(l: &Laid, behind: &Scene, bx: i32, by: i32, bend: f32) -> Picture {
                         let u = (under >> sh & 255) as f32;
                         ((u + (color[k] * 255.0 - u) * a).round() as u32) << sh
                     };
-                    out[i] = under & 0xFF00_0000 | ch(0) | ch(1) | ch(2);
+                    let u = (under >> 24) as f32;
+                    out[i] = ((u + (255.0 - u) * a).round() as u32) << 24 | ch(0) | ch(1) | ch(2);
                 }
             }
         }
     }
     Picture { w, h, px: out }
 }
-
-/// From this brightness of the screen behind it (0 to 1) on, the glass is the light kind.
-const LIGHT_FROM: f32 = 0.56;
 
 /// A darker shade of the same colour.
 fn deep(c: glass::Rgb, k: f32) -> glass::Rgb {
@@ -587,7 +604,7 @@ mod tests {
 
     #[test]
     fn buttons_are_where_they_look_and_the_cross_is_last() {
-        for style in 1..STYLES.len() as u32 {
+        for style in 0..STYLES.len() as u32 {
             for n in [asks(), Notice::new(glyph::FOCUS, RED, "Break is over").actions(&["Start focus"])] {
                 let l = layout(style, &n, 1.5, 2160, &mut blocks);
                 let r: Vec<Rect> = l.buttons().collect();
@@ -607,13 +624,12 @@ mod tests {
 
     #[test]
     fn a_button_answers_the_mouse() {
-        let b = Scene::plain(0x202126);
         let mut l = layout(4, &asks(), 1.0, 1440, &mut |f, px, t, m, n| if f == Face::Icon { blocks(f, px, t, m, n) } else { Mask { a: vec![0; blocks(f, px, t, m, n).a.len()], ..blocks(f, px, t, m, n) } });
         let r = l.buttons().nth(1).unwrap();
         let at = ((r.y + r.h / 2 + 40) * (l.w + 80) + r.x + r.w / 2 + 40) as usize;
-        let before = paint(&l, &b, 0, 0, 1.0).px[at] & 255;
+        let before = paint(&l).px[at] & 255;
         l.hover = Some(1);
-        assert!(paint(&l, &b, 0, 0, 1.0).px[at] & 255 > before);
+        assert!(paint(&l).px[at] & 255 > before);
     }
 
     #[test]
@@ -631,10 +647,9 @@ mod tests {
     }
 
     #[test]
-    fn the_value_moves_out_of_the_title_and_the_pill_keeps_the_whole_text() {
+    fn the_value_moves_out_of_the_title() {
         let n = sample();
-        assert_eq!((n.title.as_str(), n.value.as_str(), n.text.as_str()), ("Brightness", "60%", "Brightness 60%"));
-        assert_eq!(Notice::new(glyph::INFO, BLUE, "OBS \u{2192} Game").text, "OBS \u{2192} Game");
+        assert_eq!((n.title.as_str(), n.value.as_str()), ("Brightness", "60%"));
     }
 
     #[test]
@@ -654,7 +669,7 @@ mod tests {
     fn every_look_keeps_its_parts_inside_and_within_the_width() {
         let long = Notice::new(glyph::KEYBOARD, AMBER, &format!("{} is used by another app. Close it and LiteTray's layout fix takes over.", "Ctrl+Alt+A, ".repeat(8)));
         let low = Notice::new('m', RED, "Charge your mouse: Viper V3 Pro").value("8%", Some(8));
-        for style in 1..STYLES.len() as u32 {
+        for style in 0..STYLES.len() as u32 {
             for n in [&long, &low, &sample(), &asks()] {
                 for scale in [1.0, 1.5, 2.0] {
                     let max = (1440.0 * scale) as i32;
@@ -676,10 +691,9 @@ mod tests {
 
     #[test]
     fn the_picture_is_premultiplied_and_clear_at_its_edges() {
-        let b = Scene::new(400, 160, 2, &[0xFFFFFF; 400 * 160], BLUR).unwrap();
-        for style in 1..STYLES.len() as u32 {
+        for style in 0..STYLES.len() as u32 {
             let l = layout(style, &sample(), 1.0, 1440, &mut blocks);
-            let p = paint(&l, &b, 0, 0, 1.0);
+            let p = paint(&l);
             assert_eq!((p.w, p.h), (l.w + 80, l.h + 80));
             for px in &p.px {
                 let a = px >> 24;
@@ -687,38 +701,41 @@ mod tests {
             }
             assert_eq!(p.px[0], 0, "corner");
             assert!((0..p.w as usize).all(|x| p.px[x] >> 24 < 8), "the shadow doesn't end in a hard line");
-            // Solid under the middle of the panel.
-            assert_eq!(p.px[(p.h / 2 * p.w + p.w / 2) as usize] >> 24, 255);
+            // Glass lets the screen through beside its parts; the capsule doesn't.
+            let a = p.px[((p.h - 46) * p.w + p.w / 2) as usize] >> 24;
+            assert_eq!(a < 230, style != 4, "style {style}: {a}");
         }
-    }
-
-    /// WCAG contrast of the text against the body of the glass it lies on.
-    fn contrast(px: &[u32]) -> f32 {
-        let (w, h) = (700, 260);
-        let (cw, ch) = (w / 4, h / 4);
-        let small: Vec<u32> = (0..ch * cw).map(|i| px[(i % cw / 2 % 4 + i / cw / 2 % 4 * 4) as usize]).collect();
-        let s = Scene::new(cw, ch, 4, &small, BLUR).unwrap();
-        let light = s.brightness(60, 60, 500, 104) > LIGHT_FROM;
-        let m = Material::notice(!light, 1.0);
-        let shape = Shape::new(60.0, 60.0, 500.0, 104.0, 34.0);
-        let lum = |c: glass::Rgb| glass::luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
-        let ink = lum(if light { rgb(0x0B0D12) } else { [1.0; 3] });
-        (150..460).step_by(9).flat_map(|x| (90..135).step_by(9).map(move |y| (x as f32, y as f32))).map(|(x, y)| {
-            let f = shape.field(x, y);
-            let b = lum(m.light(m.body(&s, x, y, f), f, 52.0));
-            (ink.max(b) + 0.05) / (ink.min(b) + 0.05)
-        }).fold(99.0, f32::min)
     }
 
     #[test]
-    fn the_text_reads_over_any_screen() {
-        for c in (0..125).map(|i| [i % 5, i / 5 % 5, i / 25].iter().fold(0u32, |a, v| a << 8 | (v * 255 / 4))).filter(|c| *c != 0) {
-            let r = contrast(&[c; 16]);
-            assert!(r >= 4.5, "{r} over {c:06x}");
+    fn the_text_reads_whatever_comes_behind() {
+        // The text takes its room but isn't drawn, to see what it would stand on.
+        let mut unseen = |f: Face, px: i32, t: &str, m: i32, n: i32| { let b = blocks(f, px, t, m, n); Mask { a: vec![0; b.a.len()], ..b } };
+        let lum = |c: glass::Rgb| glass::luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
+        let mut poor = Vec::new();
+        for style in 0..STYLES.len() as u32 - 1 {
+            for (light, solid) in [(false, false), (true, false), (false, true), (true, true)] {
+                for tint in [BLUE, RED, AMBER, GREEN, GOLD] {
+                    let mut l = layout(style, &Notice::new(glyph::INFO, tint, "Sonar \u{2192} Arctis Nova 7"), 1.0, 1440, &mut unseen);
+                    (l.light, l.solid) = (light, solid);
+                    let p = paint(&l);
+                    let ink = lum(if light { rgb(0x0B0D12) } else { [1.0; 3] });
+                    // The title and the line under it: the last two texts.
+                    let texts: Vec<_> = l.pieces.iter().filter_map(|p| if let Piece::Text { x, y, mask, .. } = p { Some((*x, *y, mask.w, mask.line_h)) } else { None }).collect();
+                    let worst = texts[texts.len() - 2..].iter().flat_map(|&(x, y, w, h)| (0..=8).flat_map(move |i| (1..4).map(move |k| (x + (w - 1) * i / 8 + 40, y + h * k / 4 + 40)))).flat_map(|(x, y)| {
+                        let px = p.px[(y * p.w + x) as usize];
+                        [0.0f32, 0.5, 1.0].map(|back| {
+                            let c: glass::Rgb = std::array::from_fn(|i| (px >> (16 - 8 * i) & 255) as f32 / 255.0 + back * (1.0 - (px >> 24) as f32 / 255.0));
+                            let b = lum(c);
+                            (ink.max(b) + 0.05) / (ink.min(b) + 0.05)
+                        })
+                    }).fold(99.0, f32::min);
+                    // Filled with a colour the text is large, which needs 3 to 1.
+                    if worst < if style == 2 { 3.0 } else { 4.5 } { poor.push(format!("style {style} light {light} solid {solid} tint {tint:06x}: {worst}")); }
+                }
+            }
         }
-        // Text and pictures: 8-pixel squares of black and white.
-        let check: Vec<u32> = (0..16).map(|i| if (i % 4 + i / 4) % 2 == 0 { 0xFFFFFF } else { 0x000001 }).collect();
-        assert!(contrast(&check) >= 4.5, "{}", contrast(&check));
+        assert!(poor.is_empty(), "{poor:#?}");
     }
 
     #[test]

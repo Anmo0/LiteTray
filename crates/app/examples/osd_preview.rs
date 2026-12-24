@@ -10,6 +10,8 @@ fn main() {
     let texts: Vec<String> = std::env::args().skip(2).collect();
     let d = ddc::displays();
     let (_, _, rect) = d.iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).is_some_and(|e| e.starts_with("BNQ"))).or(d.first()).cloned().expect("a monitor");
+    // Clear of the taskbar.
+    let rect = windows::Win32::Foundation::RECT { bottom: rect.bottom - 48, ..rect };
     println!("monitor {} {} {} {}", rect.left, rect.top, rect.right, rect.bottom);
     let osd = Osd::new().unwrap();
     let last = texts.len();

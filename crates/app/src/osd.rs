@@ -1,7 +1,5 @@
-//! On-screen notices, on the notice monitor. The classic look is a dark pill as wide as its text,
-//! with a thin border and a blue dot; long text goes on two lines in a smaller font, in a pill of
-//! the same height. The other looks (Settings > General) are painted by `litetray_core::notice`
-//! into a window that exists only while a notice shows.
+//! On-screen notices, on the notice monitor, in the look picked in Settings > General. They are
+//! painted by `litetray_core::notice` into a window that exists only while a notice shows.
 //! A notice never activates or takes focus and ignores the mouse, so a full-screen game on
 //! the primary screen is never disturbed.
 //!
@@ -9,13 +7,12 @@
 //! reader has been at the PC long enough to see it. Any other notice that comes meanwhile shows
 //! for its own time and then gives the place back. It never takes the focus either.
 
-use litetray_core::glass::Scene;
+use crate::live_glass::Pane;
 use litetray_core::notice::{self, Face, Mask, Notice};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, TrackMouseEvent, LASTINPUTINFO, TME_LEAVE, TRACKMOUSEEVENT};
@@ -28,166 +25,26 @@ pub const SHORT_MS: u32 = 2500;
 pub const LONG_MS: u32 = 6000;
 /// A prayer's time has come (owner, 2026-12-24: 3 seconds).
 pub const PRAYER_MS: u32 = 3000;
-static mut TEXT: Vec<u16> = Vec::new();
-/// Font height and side padding in pixels, for the monitor's DPI (set by `show`).
-static mut FONT_PX: i32 = 42;
-static mut PAD_PX: i32 = 48;
-/// It is a prayer's: a gold mosque stands in the dot's place, on the right of an Arabic text.
-static mut PRAYER: bool = false;
 
-const BG: COLORREF = COLORREF(0x00202020);
-const BORDER: COLORREF = COLORREF(0x006A6A6A);
-/// #4C8DFF, the accent dot (COLORREF is BGR).
-const ACCENT: COLORREF = COLORREF(0x00FF8D4C);
-
-fn font(px: i32, arabic: bool) -> HFONT {
-    // The Arabic face is one weight, heavy enough as it is.
-    let (face, weight) = if arabic { (crate::taskbar::arabic_face(), FW_NORMAL) } else { (w!("Segoe UI Variable Display"), FW_SEMIBOLD) };
-    unsafe { CreateFontW(-px, 0, 0, 0, weight.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, face) }
-}
-
-/// Width of the mark beside the text: the dot, or a prayer's mosque.
-fn mark_px(font_px: i32, prayer: bool) -> i32 {
-    if prayer { font_px * 5 / 4 } else { font_px / 2 }
-}
-
-unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_PAINT => {
-            let mut ps = PAINTSTRUCT::default();
-            let hdc = BeginPaint(hwnd, &mut ps);
-            let mut rc = RECT::default();
-            let _ = GetClientRect(hwnd, &mut rc);
-            let (font_px, pad) = (FONT_PX, PAD_PX);
-            // Background with a thin border, rounded like the window's region.
-            let bg = CreateSolidBrush(BG);
-            let pen = CreatePen(PS_SOLID, 2, BORDER);
-            let old_brush = SelectObject(hdc, bg.into());
-            let old_pen = SelectObject(hdc, pen.into());
-            let _ = RoundRect(hdc, 0, 0, rc.right, rc.bottom, rc.bottom, rc.bottom);
-            // Windows can paint this window before the first notice; DrawTextW faults on an empty buffer.
-            #[allow(static_mut_refs)]
-            let mut t = TEXT.clone();
-            let arabic = PRAYER && notice::is_rtl(&String::from_utf16_lossy(&t));
-            // The accent dot, or the mosque.
-            let dot = mark_px(font_px, PRAYER);
-            let acc = CreateSolidBrush(ACCENT);
-            let null_pen = GetStockObject(NULL_PEN);
-            SelectObject(hdc, acc.into());
-            SelectObject(hdc, null_pen);
-            let cy = rc.bottom / 2;
-            if PRAYER {
-                let mix = |a: u32, b: u32, g: u8| (a * (255 - g as u32) + b * g as u32) / 255;
-                if let Ok(mut dib) = Dib::new(dot, dot) {
-                    for (p, g) in dib.px().iter_mut().zip(notice::mosque(dot).a) {
-                        *p = [16, 8, 0].map(|s| mix(BG.0 >> s & 255, notice::GOLD >> s & 255, g) << s).iter().sum();
-                    }
-                    let _ = BitBlt(hdc, if arabic { rc.right - pad - dot } else { pad }, cy - dot / 2, dot, dot, Some(dib.hdc), 0, 0, SRCCOPY);
-                }
-            } else {
-                let _ = Ellipse(hdc, pad, cy - dot / 2, pad + dot, cy + dot / 2 + 1);
-            }
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(bg.into());
-            let _ = DeleteObject(pen.into());
-            let _ = DeleteObject(acc.into());
-            // The text, after the dot.
-            let f = font(font_px, arabic);
-            let old = SelectObject(hdc, f.into());
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, COLORREF(0x00F2F2F2));
-            let mut text_rc = RECT { left: pad + dot + pad / 2, right: rc.right - pad, ..rc };
-            if arabic {
-                (text_rc.left, text_rc.right) = (pad, rc.right - pad - dot - pad / 2);
-            }
-            if !t.is_empty() {
-                if t.contains(&NEWLINE) {
-                    // DT_VCENTER is for one line only: centre the two lines by their height.
-                    let mut size = text_rc;
-                    let lines_h = DrawTextW(hdc, &mut t, &mut size, DT_LEFT | DT_NOPREFIX | DT_CALCRECT);
-                    text_rc.top = (rc.bottom - lines_h) / 2;
-                    DrawTextW(hdc, &mut t, &mut text_rc, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
-                } else {
-                    DrawTextW(hdc, &mut t, &mut text_rc, if arabic { DT_RIGHT | DT_RTLREADING } else { DT_LEFT } | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-                }
-            }
-            SelectObject(hdc, old);
-            let _ = DeleteObject(f.into());
-            let _ = EndPaint(hwnd, &ps);
-            LRESULT(0)
-        }
-        WM_TIMER if wp.0 == TIMER_HIDE => {
-            let _ = KillTimer(Some(hwnd), TIMER_HIDE);
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            show_asked();
-            LRESULT(0)
-        }
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        _ => DefWindowProcW(hwnd, msg, wp, lp),
-    }
-}
-
-const NEWLINE: u16 = b'\n' as u16;
-
-/// `text` split at the space that makes its two lines closest in width (None = no space).
-fn two_lines(text: &[u16], width: impl Fn(&[u16]) -> i32) -> Option<(Vec<u16>, i32)> {
-    let widest = |i: usize| width(&text[..i]).max(width(&text[i + 1..]));
-    let spaces = (1..text.len().saturating_sub(1)).filter(|&i| text[i] == b' ' as u16);
-    let (w, i) = spaces.map(|i| (widest(i), i)).min()?;
-    let mut t = text.to_vec();
-    t[i] = NEWLINE;
-    Some((t, w))
-}
-
-pub struct Osd {
-    hwnd: HWND,
-}
+/// Shows the notices. It holds nothing itself: what is on screen is kept with its window.
+pub struct Osd(());
 
 impl Osd {
     pub fn new() -> windows::core::Result<Self> {
-        unsafe {
-            let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
-            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hinst, lpszClassName: w!("LiteTrayOsd"), ..Default::default() };
-            RegisterClassW(&wc);
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("LiteTrayOsd"),
-                PCWSTR::null(),
-                WS_POPUP,
-                0, 0, 10, 10, None, None, Some(hinst), None,
-            )?;
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 248, LWA_ALPHA);
-            Ok(Self { hwnd })
-        }
+        Ok(Self(()))
     }
 
     /// Shows a notice near the bottom centre of `monitor` for `ms`, in look `style` (an index
     /// into `notice::STYLES`).
     pub fn show(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) {
-        if style == 0 {
-            close_painted();
-            self.show_classic(n, monitor, dpi, ms);
-            return;
-        }
-        unsafe {
-            let _ = KillTimer(Some(self.hwnd), TIMER_HIDE);
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
-        }
-        if show_painted(n, style, monitor, dpi, ms, false).is_err() {
-            self.show_classic(n, monitor, dpi, ms);
+        if let Err(e) = show_painted(n, style, monitor, dpi, ms, false) {
+            crate::paths::log(&format!("notice not shown: {e}"));
         }
     }
 
     /// Shows a notice with buttons and keeps it there; `on` gets the index of the one pressed (not
     /// the cross). False when it can't be shown.
     pub fn ask(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, on: fn(usize)) -> bool {
-        unsafe {
-            let _ = KillTimer(Some(self.hwnd), TIMER_HIDE);
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
-        }
-        // The classic pill has no buttons; the solid capsule is the look nearest to it.
-        let style = if style == 0 { CAPSULE } else { style };
         ASKED.with(|a| *a.borrow_mut() = Some(Asked { n: n.clone(), style, monitor, dpi, on, since: now_ticks(), seen: None }));
         show_asked()
     }
@@ -198,54 +55,8 @@ impl Osd {
             close_painted();
         }
     }
-
-    /// The pill: the notice's text near the bottom centre of `monitor` (work-area coordinates), as wide as
-    /// the text needs (up to most of the monitor). Always the same height: long text gets two
-    /// lines in a smaller font instead.
-    fn show_classic(&self, n: &Notice, monitor: RECT, dpi: u32, ms: u32) {
-        let (text, prayer) = (n.text.as_str(), n.glyph == notice::glyph::MOSQUE);
-        let scale = |v: i32| v * dpi as i32 / 96;
-        let (mut font_px, pad, h) = (scale(42), scale(48), scale(112));
-        let mut wide: Vec<u16> = text.encode_utf16().collect();
-        let measure = |font_px: i32, t: &[u16]| unsafe {
-            let hdc = GetDC(Some(self.hwnd));
-            let f = font(font_px, prayer && n.rtl());
-            let old = SelectObject(hdc, f.into());
-            let mut size = SIZE::default();
-            let _ = GetTextExtentPoint32W(hdc, t, &mut size);
-            SelectObject(hdc, old);
-            let _ = DeleteObject(f.into());
-            ReleaseDC(Some(self.hwnd), hdc);
-            size.cx
-        };
-        let mut text_w = measure(font_px, &wide);
-        if text_w > scale(560) {
-            let small = scale(32);
-            if let Some((t, w)) = two_lines(&wide, |t| measure(small, t)) {
-                (font_px, wide, text_w) = (small, t, w);
-            }
-        }
-        let dot = mark_px(font_px, prayer);
-        let max_w = (monitor.right - monitor.left) * 3 / 4;
-        let w = (pad + dot + pad / 2 + text_w + pad).clamp(scale(320), max_w);
-        let x = monitor.left + (monitor.right - monitor.left - w) / 2;
-        let y = monitor.bottom - h - scale(96);
-        unsafe {
-            TEXT = wide;
-            FONT_PX = font_px;
-            PAD_PX = pad;
-            PRAYER = prayer;
-            let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
-            let _ = SetWindowRgn(self.hwnd, Some(rgn), false);
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            let _ = InvalidateRect(Some(self.hwnd), None, true);
-            SetTimer(Some(self.hwnd), TIMER_HIDE, ms, None);
-        }
-    }
 }
 
-/// Index of the capsule in `notice::STYLES`.
-const CAPSULE: u32 = 4;
 /// How long a question stays once someone is at the PC, and how often that is looked at.
 const SEEN_MS: u32 = 20_000;
 const LOOK_MS: u32 = 2000;
@@ -273,14 +84,6 @@ fn now_ticks() -> u32 {
 /// (Re)shows the question, if there is one. False when there is none or it can't be painted.
 fn show_asked() -> bool {
     let Some((n, style, monitor, dpi)) = ASKED.with(|a| a.borrow().as_ref().map(|a| (a.n.clone(), a.style, a.monitor, a.dpi))) else { return false };
-    if PAINTED.with(|p| p.borrow().is_none()) {
-        // A notice that has just closed is still on screen until the next frame, and would end up
-        // in the picture behind this one.
-        unsafe {
-            let _ = DwmFlush();
-            let _ = DwmFlush();
-        }
-    }
     let shown = show_painted(&n, style, monitor, dpi, LOOK_MS, true).is_ok();
     if !shown {
         ASKED.with(|a| a.borrow_mut().take());
@@ -309,12 +112,11 @@ struct Painted {
     hwnd: HWND,
     /// It is the question: it has buttons and takes the mouse.
     asks: bool,
-    /// The screen behind it and the screen point of that picture's corner. Kept while the window
-    /// shows, so a notice that follows at once doesn't photograph the one before it.
-    behind: Scene,
-    area: RECT,
-    monitor: RECT,
+    /// The live glass under it. None for a solid look, or when Windows has none to give.
+    glass: Option<Pane>,
     laid: notice::Laid,
+    /// `laid`, painted.
+    pic: notice::Picture,
     /// Where the finished notice's picture goes.
     at: POINT,
     scale: f32,
@@ -332,16 +134,19 @@ const COME_MS: f32 = 260.0;
 const GO_MS: f32 = 150.0;
 
 impl Painted {
-    /// Paints the notice as it is at this moment. True while it is still moving.
-    fn frame(&self) -> windows::core::Result<bool> {
+    /// Puts the notice where it is at this moment. True while it is still moving.
+    fn frame(&mut self) -> windows::core::Result<bool> {
         let part = |t: Instant, ms: f32| (t.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
         let (come, go) = if moves() { (part(self.shown, COME_MS), self.leaving.map_or(0.0, |t| part(t, GO_MS))) } else { (1.0, 0.0) };
         // Quick at first, then settling.
         let come = 1.0 - (1.0 - come).powi(3);
         let y = self.at.y + ((1.0 - come) * 18.0 * self.scale) as i32 + (go * go * 10.0 * self.scale) as i32;
-        let there = come * (1.0 - go);
-        let pic = notice::paint(&self.laid, &self.behind, self.at.x - self.area.left, y - self.area.top, 0.25 + 0.75 * there);
-        put(self.hwnd, &pic, self.at.x, y, ((there * 1.6).min(1.0) * 255.0) as u8)?;
+        let there = (come * (1.0 - go) * 1.6).min(1.0);
+        put(self.hwnd, &self.pic, self.at.x, y, (there * 255.0) as u8)?;
+        if let Some(g) = &mut self.glass {
+            let m = notice::margin(self.scale);
+            g.place(self.hwnd, self.at.x + m, y + m, (self.laid.w, self.laid.h), self.laid.radius, there)?;
+        }
         Ok(come < 1.0 || self.leaving.is_some())
     }
 }
@@ -381,7 +186,7 @@ unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             if gone {
                 close_painted();
                 show_asked();
-            } else if !PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.frame().unwrap_or(false))) {
+            } else if !PAINTED.with(|p| p.borrow_mut().as_mut().is_some_and(|p| p.frame().unwrap_or(false))) {
                 let _ = KillTimer(Some(hwnd), TIMER_MOVE);
             }
             LRESULT(0)
@@ -427,10 +232,13 @@ fn button_under(lp: LPARAM) -> Option<usize> {
 }
 
 fn set_hover(to: Option<usize>) {
-    let changed = PAINTED.with(|p| p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to).map(|p| p.laid.hover = to)).is_some();
-    if changed {
-        PAINTED.with(|p| p.borrow().as_ref().map(|p| p.frame()));
-    }
+    PAINTED.with(|p| {
+        if let Some(p) = p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to) {
+            p.laid.hover = to;
+            p.pic = notice::paint(&p.laid);
+            let _ = p.frame();
+        }
+    });
 }
 
 /// Closes the painted notice and frees its picture.
@@ -447,43 +255,32 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
     let scale = dpi as f32 / 96.0;
     let s = |v: i32| v * dpi as i32 / 96;
     let mon_w = monitor.right - monitor.left;
-    let laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
+    let mut laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
+    // Light or dark with the rest of the app.
+    laid.light = crate::sys::light_apps();
     let m = notice::margin(scale);
     let at = POINT { x: monitor.left + (mon_w - laid.w) / 2 - m, y: monitor.bottom - laid.h - s(96) - m };
-    // The screen the glass can show: around the notice, as far as its edge bends the light. A
-    // little wider, so the next message mostly fits in it too.
-    let need = RECT { left: at.x, top: at.y, right: at.x + laid.w + 2 * m, bottom: at.y + laid.h + 2 * m };
-    let fits = |p: &Painted| p.monitor == monitor && p.area.left <= need.left && p.area.top <= need.top && p.area.right >= need.right;
-    // One that takes the mouse and one that doesn't are different windows.
-    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| !fits(p) || p.asks != asks)) {
+    // One that takes the mouse and one that doesn't are different windows; so are glass and solid.
+    if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.asks != asks || p.laid.glass != laid.glass || p.laid.radius != laid.radius)) {
         close_painted();
-        // Until the next frame the old notice is still in a picture of the screen.
-        unsafe {
-            let _ = DwmFlush();
-            let _ = DwmFlush();
-        }
     }
-    let known = PAINTED.with(|p| {
-        let mut p = p.borrow_mut();
-        let Some(p) = p.as_mut() else { return None };
-        // In place, whether it stood still or was already on its way out.
-        if p.leaving.take().is_some() {
-            p.shown = Instant::now() - Duration::from_millis(120);
-        }
-        p.at = at;
-        Some(p.hwnd)
-    });
-    let hwnd = match known {
+    let hwnd = match PAINTED.with(|p| p.borrow().as_ref().map(|p| p.hwnd)) {
         Some(h) => {
-            PAINTED.with(|p| p.borrow_mut().as_mut().unwrap().laid = laid);
+            // In place, whether it stood still or was already on its way out.
+            PAINTED.with(|p| {
+                let mut p = p.borrow_mut();
+                let p = p.as_mut().unwrap();
+                if p.leaving.take().is_some() {
+                    p.shown = Instant::now() - Duration::from_millis(120);
+                }
+                laid.solid = p.glass.is_none();
+                (p.pic, p.laid, p.at, p.scale) = (notice::paint(&laid), laid, at, scale);
+            });
             h
         }
         None => {
-            let wide = (need.right - need.left).max(s(760)).min(mon_w) / 2;
-            let mid = (monitor.left + monitor.right) / 2;
-            let area = RECT { left: mid - wide, top: need.top.min(monitor.bottom - s(420)), right: mid + wide, bottom: need.bottom + s(24) };
-            let (cw, ch) = ((area.right - area.left) / CELL, (area.bottom - area.top) / CELL);
-            let behind = grab(area, CELL).and_then(|px| Scene::new(cw, ch, CELL, &px, notice::BLUR * scale)).unwrap_or_else(|| Scene::plain(0x202126));
+            let glass = if laid.glass { Pane::new().map_err(|e| crate::paths::log(&format!("no live glass: {e}"))).ok() } else { None };
+            laid.solid = glass.is_none();
             let hwnd = unsafe {
                 let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
                 let wc = WNDCLASSW { lpfnWndProc: Some(painted_proc), hInstance: hinst, lpszClassName: w!("LiteTrayNotice"), ..Default::default() };
@@ -496,24 +293,25 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                     at.x, at.y, 10, 10, None, None, Some(hinst), None,
                 )?
             };
-            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, asks, behind, area, monitor, laid, at, scale, shown: Instant::now(), leaving: None }));
+            let pic = notice::paint(&laid);
+            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, asks, glass, laid, pic, at, scale, shown: Instant::now(), leaving: None }));
             hwnd
         }
     };
-    if let Err(e) = PAINTED.with(|p| p.borrow().as_ref().unwrap().frame()) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    }
+    // After the notice is on top, as its glass goes right under it.
+    if let Err(e) = PAINTED.with(|p| p.borrow_mut().as_mut().unwrap().frame()) {
         close_painted();
         return Err(e);
     }
     unsafe {
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetTimer(Some(hwnd), TIMER_MOVE, 10, None);
         SetTimer(Some(hwnd), TIMER_HIDE, ms, None);
     }
     Ok(())
 }
-
-/// One pixel of the picture behind a notice stands for this many screen pixels each way.
-const CELL: i32 = 2;
 
 /// A 32-bit picture GDI can draw into, freed when it goes.
 struct Dib {
@@ -568,27 +366,6 @@ impl Drop for Dib {
             let _ = DeleteDC(self.hdc);
         }
     }
-}
-
-/// A part of the screen shrunk by `cell` each way (0x00RRGGBB, top row first). None when it can't
-/// be read.
-pub fn grab(r: RECT, cell: i32) -> Option<Vec<u32>> {
-    let (w, h) = ((r.right - r.left) / cell, (r.bottom - r.top) / cell);
-    if w <= 0 || h <= 0 {
-        return None;
-    }
-    let mut dib = Dib::new(w, h).ok()?;
-    unsafe {
-        let screen = GetDC(None);
-        SetStretchBltMode(dib.hdc, HALFTONE);
-        let _ = SetBrushOrgEx(dib.hdc, 0, 0, None);
-        let ok = StretchBlt(dib.hdc, 0, 0, w, h, Some(screen), r.left, r.top, w * cell, h * cell, SRCCOPY);
-        ReleaseDC(None, screen);
-        if !ok.as_bool() {
-            return None;
-        }
-    }
-    Some(dib.px().to_vec())
 }
 
 /// Puts a finished picture in a layered window, edges and shadow included, `alpha` of it.
@@ -660,19 +437,5 @@ fn text_mask(face: Face, px: i32, text: &str, max_w: i32, max_lines: i32) -> Mas
             return Mask::default();
         }
         Mask { w, h, line_h, a }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_text_splits_at_the_most_even_space() {
-        let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-        let len = |t: &[u16]| t.len() as i32;
-        assert_eq!(two_lines(&u("New in Sonar: Headphones Realtek"), len), Some((u("New in Sonar:\nHeadphones Realtek"), 18)));
-        assert_eq!(two_lines(&u("Word"), len), None);
-        assert_eq!(two_lines(&[], len), None);
     }
 }

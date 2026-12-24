@@ -1,4 +1,5 @@
-//! Talks to SteelSeries Sonar's local web API on its own thread (WinHTTP, built into Windows):
+//! Talks to SteelSeries Sonar's local web API on its own thread (one plain connection that stays
+//! open; WinHTTP, built into Windows, only for the encrypted address GG gives Sonar's out on):
 //! lists Sonar's real outputs and switches all its output channels (game, chat, media, aux) to
 //! one of them (the mic channel stays as it is). Sonar's address changes every launch, so it
 //! is found through GG: `coreProps.json` gives GG's local HTTPS address (self-signed, localhost
@@ -8,7 +9,11 @@
 //! saved arrangement back (`litetray_core::sonar::plan`): the only time the mic channel is set.
 
 use litetray_core::headset_switch::{self, Switch};
+use litetray_core::http;
 use litetray_core::sonar::{self, Device, Saved, OUTPUT_CHANNELS};
+use std::cell::RefCell;
+use std::io::{BufReader, ErrorKind, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
@@ -165,6 +170,7 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                 // A move from the panel or the headset switch has its own notice already.
                 if let Some(id) = &set {
                     keeper.last[0] = Some(id.clone());
+                    keeper.calm = None;
                 }
                 if let Some(s) = state.as_mut() {
                     s.moved = moved;
@@ -188,6 +194,9 @@ struct Keeper {
     /// The output and mic Sonar used at the last check, to tell the owner when either moves,
     /// whoever moved it (Sonar's own backup switch is often first).
     last: [Option<String>; 2],
+    /// Sonar's device lists and channels, word for word, when a round last found nothing to do.
+    /// As long as Sonar answers the same, there still isn't.
+    calm: Option<(String, String)>,
 }
 
 impl Keeper {
@@ -202,12 +211,16 @@ impl Keeper {
             *addr = None; // The next round looks for Sonar again.
             return Vec::new();
         };
+        if self.calm.as_ref().is_some_and(|c| c.1 == red) {
+            return Vec::new();
+        }
         let red = sonar::parse_redirections(&red);
         let current = ["game", "mic"].map(|ch| red.iter().find(|(c, _)| c == ch).map(|(_, d)| d.clone()));
         if current == self.last {
             return Vec::new();
         }
         let Some(lists) = get("/fallbackSettings/lists") else { return Vec::new() };
+        self.calm = None;
         self.switch_notices(&sonar::parse_lists(&lists), current, [false, false])
     }
 
@@ -244,8 +257,13 @@ impl Keeper {
             *addr = None; // Sonar restarted on another port, or is gone.
             return Vec::new();
         };
-        let lists = sonar::parse_lists(&lists);
-        let red = sonar::parse_redirections(&red);
+        let answer = (lists, red);
+        if self.calm.as_ref() == Some(&answer) {
+            return Vec::new();
+        }
+        self.calm = None;
+        let lists = sonar::parse_lists(&answer.0);
+        let red = sonar::parse_redirections(&answer.1);
         let channel = |ch: &str| red.iter().find(|(c, _)| c == ch).map(|(_, d)| d.as_str());
         let top = |names: &[String], role: &str| names.first().map(|n| lists.iter().any(|e| e.role == role && e.usable() && sonar::key(&e.label) == sonar::key(n)));
         let tops = [top(&saved.outputs, "game"), top(&saved.mics, sonar::MIC_ROLE)];
@@ -256,7 +274,9 @@ impl Keeper {
         let mut notices = Vec::new();
         let mut list_fixed = false;
         let mut moved: [Option<String>; 2] = [None, None];
-        for a in sonar::plan(&saved, &now) {
+        let plan = sonar::plan(&saved, &now);
+        let calm = plan.is_empty();
+        for a in plan {
             crate::paths::log(&format!("sonar keep {a:?}"));
             let mut ok = true;
             for p in sonar::act_paths(&a) {
@@ -285,6 +305,7 @@ impl Keeper {
         // The output and the mic: the device used now (after LiteTray's own move, if any).
         let current = [moved[0].clone().or_else(|| now.output.map(str::to_string)), moved[1].clone().or_else(|| now.mic.map(str::to_string))];
         notices.extend(self.switch_notices(&lists, current, [moved[0].is_some(), moved[1].is_some()]));
+        self.calm = calm.then_some(answer);
         notices
     }
 }
@@ -304,7 +325,22 @@ fn gg_in_front() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
-    pid != 0 && crate::audio::process_name(pid).is_some_and(|n| n.to_lowercase().starts_with("steelseriesgg"))
+    // The list of every process is slow to get: only for one that won't say its name itself, and
+    // once while it stays in front.
+    thread_local!(static REFUSED: RefCell<(u32, bool)> = const { RefCell::new((0, false)) });
+    let is_gg = |n: &str| n.to_lowercase().starts_with("steelseriesgg");
+    if pid == 0 {
+        return false;
+    }
+    if let Some(p) = crate::audio::exe_path(pid) {
+        return is_gg(p.rsplit('\\').next().unwrap_or(&p));
+    }
+    REFUSED.with_borrow_mut(|r| {
+        if r.0 != pid {
+            *r = (pid, crate::audio::process_name(pid).is_some_and(|n| is_gg(&n)));
+        }
+        r.1
+    })
 }
 
 fn read_state(host: &str, port: u16) -> Option<State> {
@@ -341,9 +377,53 @@ fn split_host(s: &str) -> Option<(String, u16)> {
     Some((h.to_string(), p.parse().ok()?))
 }
 
-/// One HTTP request to a localhost service: (status, body). `https` skips certificate checks,
-/// used only for GG's own self-signed localhost endpoint.
+/// One HTTP request to a localhost service: (status, body). `https` is for GG's own address.
 fn request(https: bool, host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
+    if https {
+        return request_https(host, port, verb, path);
+    }
+    // The connection to Sonar, and the address it goes to.
+    thread_local!(static OPEN: RefCell<Option<(String, u16, BufReader<TcpStream>)>> = const { RefCell::new(None) });
+    let text = http::request_text(verb, host, port, path);
+    OPEN.with_borrow_mut(|open| {
+        let kept = open.take().filter(|(h, p, _)| h == host && *p == port).map(|o| o.2);
+        let fresh = kept.is_none();
+        let mut conn = match kept {
+            Some(c) => c,
+            None => connect(host, port)?,
+        };
+        let mut reply = ask(&mut conn, &text);
+        // Sonar closes a connection that was quiet for long: then once more on a new one. That is
+        // safe, as every request reads or sets a whole value. A new one wouldn't cure a timeout.
+        if !fresh && reply.as_ref().is_err_and(|e| !matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)) {
+            conn = connect(host, port)?;
+            reply = ask(&mut conn, &text);
+        }
+        let reply = reply.ok()?;
+        if reply.keep {
+            *open = Some((host.to_string(), port, conn));
+        }
+        Some((reply.code, reply.body))
+    })
+}
+
+fn connect(host: &str, port: u16) -> Option<BufReader<TcpStream>> {
+    let at = (host, port).to_socket_addrs().ok()?.next()?;
+    let s = TcpStream::connect_timeout(&at, Duration::from_secs(2)).ok()?;
+    let _ = s.set_nodelay(true);
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    s.set_write_timeout(Some(Duration::from_secs(3))).ok()?;
+    Some(BufReader::new(s))
+}
+
+fn ask(conn: &mut BufReader<TcpStream>, text: &str) -> std::io::Result<http::Reply> {
+    conn.get_mut().write_all(text.as_bytes())?;
+    http::read_reply(conn)
+}
+
+/// The same over HTTPS (WinHTTP) without certificate checks, used only for GG's own self-signed
+/// localhost endpoint.
+fn request_https(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
     unsafe {
         let session = WinHttpOpen(w!("LiteTray"), WINHTTP_ACCESS_TYPE_NO_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if session.is_null() {
@@ -355,16 +435,13 @@ fn request(https: bool, host: &str, port: u16, verb: &str, path: &str) -> Option
             if conn.is_null() {
                 return None;
             }
-            let flags = if https { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-            let req = WinHttpOpenRequest(conn, &HSTRING::from(verb), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags);
+            let req = WinHttpOpenRequest(conn, &HSTRING::from(verb), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE);
             let result = (|| {
                 if req.is_null() {
                     return None;
                 }
-                if https {
-                    let ignore: u32 = 0x100 | 0x200 | 0x1000 | 0x2000; // unknown CA, wrong usage, CN, date
-                    let _ = WinHttpSetOption(Some(req), WINHTTP_OPTION_SECURITY_FLAGS, Some(&ignore.to_le_bytes()));
-                }
+                let ignore: u32 = 0x100 | 0x200 | 0x1000 | 0x2000; // unknown CA, wrong usage, CN, date
+                let _ = WinHttpSetOption(Some(req), WINHTTP_OPTION_SECURITY_FLAGS, Some(&ignore.to_le_bytes()));
                 WinHttpSendRequest(req, None, None, 0, 0, 0).ok()?;
                 WinHttpReceiveResponse(req, std::ptr::null_mut()).ok()?;
                 let mut code: u32 = 0;

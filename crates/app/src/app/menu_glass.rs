@@ -1,13 +1,13 @@
 //! Where the menu opens and the glass it is made of.
 //!
-//! The screen is read just before the menu shows, so nothing has to be left out of the picture,
-//! and the glass is painted into its first frame: it opens finished. Windows keeps it hidden
-//! ("cloaked") for the few milliseconds until that frame is drawn. The picture lives as long as
-//! the menu is open, and closing the menu lets go of it.
+//! Windows blurs what is behind the menu, live. The picture that lies over it is painted into the
+//! menu's first frame: it opens finished. Windows keeps it hidden ("cloaked") for the few
+//! milliseconds until that frame is drawn. Closing the menu lets go of the picture.
 
-use super::settings_glass::{attribute, Desk, BLUR};
+use super::settings_glass::attribute;
 use crate::*;
-use litetray_core::glass::{self, Scene};
+use litetray::live_glass;
+use litetray_core::glass;
 use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
 use windows::Win32::Graphics::Dwm::DWMWA_CLOAK;
 
@@ -21,15 +21,15 @@ const APPS_WAIT: Duration = Duration::from_millis(70);
 
 /// Lives while the menu is open.
 pub(crate) struct MenuGlass {
-    desk: Option<Desk>,
+    /// Windows gives no live glass now, so the menu is solid.
+    solid: bool,
     work: RECT,
     /// The tray icon it belongs to: its right edge.
     right: i32,
     /// What the glass in it was painted for: size, theme, scale, panes.
     painted: Option<(i32, i32, bool, f32, Vec<(f32, f32, f32, f32, f32)>)>,
     since: Instant,
-    /// How long after the click the screen was read and the glass painted, for the log.
-    looked: Duration,
+    /// How long after the click the glass was painted, for the log.
     ready: Duration,
     /// The apps that play now are known, so they stand first.
     pub(crate) sorted: bool,
@@ -56,20 +56,18 @@ impl App {
         let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
         let scale = dpi.max(96) as f32 / 96.0;
         self.flyout.set_listing(false);
-        self.menu = Some(MenuGlass { desk: None, work, right: anchor.right, painted: None, since: Instant::now(), looked: Duration::ZERO, ready: Duration::ZERO, sorted: false, shown: false });
+        self.menu = Some(MenuGlass { solid: !sys::transparency(), work, right: anchor.right, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
         let r = self.menu_place(scale);
-        if let Some(m) = &mut self.menu {
-            // With room above it: it may still grow (Sonar's outputs, a device).
-            m.desk = Desk::part(RECT { left: r.left - 24, top: (r.top - 160).max(work.top), right: r.right + GAP, bottom: work.bottom });
-            m.looked = m.since.elapsed();
-        }
         self.paint_menu(scale);
         if let Some(m) = &mut self.menu {
             m.ready = m.since.elapsed();
         }
         // The very first time there is no window to hide yet, so it starts off the screen.
         match self.flyout_hwnd {
-            Some(h) => attribute(h.0 as isize, DWMWA_CLOAK, 1),
+            Some(h) => {
+                attribute(h.0 as isize, DWMWA_CLOAK, 1);
+                live_glass::behind_window(h, true);
+            }
             None => self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000)),
         }
         let _ = self.flyout.show();
@@ -107,6 +105,7 @@ impl App {
         self.flyout_hwnd = popup_setup(self.flyout.window(), POPUP_FLYOUT);
         if let Some(h) = self.flyout_hwnd {
             attribute(h.0 as isize, DWMWA_CLOAK, 1);
+            live_glass::behind_window(h, true);
         }
         self.flyout.window().on_winit_window_event(|_, e| {
             match e {
@@ -132,7 +131,7 @@ impl App {
         if !m.shown && (ready || m.since.elapsed() >= PATIENCE) {
             m.shown = true;
             attribute(h.0 as isize, DWMWA_CLOAK, 0);
-            paths::log(&format!("menu: screen read at {} ms, painted at {}, open at {}", m.looked.as_millis(), m.ready.as_millis(), m.since.elapsed().as_millis()));
+            paths::log(&format!("menu: painted at {} ms, open at {}", m.ready.as_millis(), m.since.elapsed().as_millis()));
         }
     }
 
@@ -167,10 +166,8 @@ impl App {
         if w <= 0 || h <= 0 || m.painted.as_ref() == Some(&now) {
             return;
         }
-        let mut scene = m.desk.as_ref().and_then(|d| d.scene(r, BLUR * scale)).unwrap_or_else(|| Scene::plain(if dark { 0x101014 } else { 0xF0F0F4 }));
-        scene.light_up(litetray::appicon::accent(), dark);
-        let px = glass::window(&scene, w, h, &now.4, dark, scale);
-        f.set_glass(slint::Image::from_rgb8(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+        let px = glass::window(w, h, &now.4, dark, m.solid, scale);
+        f.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
         f.set_glass_dark(dark);
         m.painted = Some(now);
     }

@@ -93,6 +93,8 @@ struct App {
     menu: Option<app::MenuGlass>,
     menu_apps: Vec<String>,
     settings_win: Option<SettingsWindow>,
+    /// When Settings was closed, and the page it showed then.
+    settings_left: Option<(Instant, i32)>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
     /// Where the board's tiles lie in it: x, y, width, height.
@@ -330,6 +332,7 @@ fn main() {
         menu: None,
         menu_apps: Vec::new(),
         settings_win: None,
+        settings_left: None,
         glass: None,
         board_tiles: Default::default(),
         status: String::new(),

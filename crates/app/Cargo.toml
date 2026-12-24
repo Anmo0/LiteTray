@@ -1,6 +1,6 @@
 [package]
 name = "litetray"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 
 [dependencies]
@@ -49,7 +49,6 @@ features = [
   "Win32_System_Memory",
   "Win32_UI_Input_XboxController",
   "Win32_UI_Accessibility",
-  "Win32_UI_Magnification",
   "Win32_UI_Controls",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Kernel",
@@ -68,6 +67,13 @@ features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
   "Graphics",
+  "Foundation",
+  "Foundation_Numerics",
+  "System",
+  "UI",
+  "UI_Composition",
+  "UI_Composition_Desktop",
+  "Win32_System_WinRT_Composition",
   "Graphics_Capture",
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
@@ -81,3 +87,6 @@ features = [
 
 [dependencies.windows-core]
 version = "0.61"
+
+[dependencies.windows-numerics]
+version = "0.2"

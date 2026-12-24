@@ -156,7 +156,7 @@ export component Flyout inherits Window {
     no-frame: true;
     always-on-top: true;
     width: 400px;
-    background: Palette.background;
+    background: root.painted ? transparent : Palette.background;
     default-font-family: "Segoe UI Variable Text";
 
     // ---- What it shows ----

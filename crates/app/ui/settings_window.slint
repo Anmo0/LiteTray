@@ -21,7 +21,9 @@ export component SettingsWindow inherits Window {
     preferred-height: 660px;
     min-width: 780px / Prefs.zoom;
     min-height: 520px / Prefs.zoom;
-    background: Palette.background;
+    // See-through once its glass is painted: Windows blurs what is behind.
+    property <bool> painted: Prefs.glass.width > 0 && Prefs.glass-dark == root.dark;
+    background: root.painted ? transparent : Palette.background;
     default-font-family: "Segoe UI Variable Text";
     out property <bool> dark: Tone.dark;
     // The board is the first thing its look shows; a tile opens a page and Back returns.
@@ -40,7 +42,7 @@ export component SettingsWindow inherits Window {
     property <length> left: root.edge + max(0px, (root.free - root.edge - 32px - root.wide) / 2);
     property <length> wide: min(1640px, root.free - root.edge - 32px);
 
-    if Prefs.glass.width > 0 && Prefs.glass-dark == root.dark: Image {
+    if root.painted: Image {
         width: 100%;
         height: 100%;
         source: Prefs.glass;

@@ -167,7 +167,7 @@ export component GeneralPage inherits Columns {
                 Look {
                     title: "Style";
                     description: "Volume, microphone and brightness. Pick one to see it.";
-                    names: ["Classic", "Clear glass", "Colour glass", "Ring", "Capsule"];
+                    names: ["LiteTray", "Clear glass", "Colour glass", "Ring", "Capsule"];
                     pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
                     current <=> Prefs.notice-style;
                     picked(i) => { Prefs.notice-style-changed(i); }
