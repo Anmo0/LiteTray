@@ -18,7 +18,7 @@ impl App {
         if let Some(i) = next_in_cycle(self.settings.setups.len(), cur) {
             self.apply(i, true);
         } else {
-            self.warn("No Sound Setups yet");
+            self.warn(tr("No Sound Setups yet"));
         }
     }
 
@@ -50,7 +50,7 @@ impl App {
                 if notify {
                     match &error {
                         Some(e) => self.warn(&format!("{name}: {e}")),
-                        None => self.sound_notice(&name, Some("Sound setup")),
+                        None => self.sound_notice(&name, Some(tr("Sound setup"))),
                     }
                 }
                 if error.is_none() {
@@ -59,7 +59,7 @@ impl App {
                 let _ = self.audio.send(audio_thread::Cmd::Refresh);
             }
             Event::PinsUnsupported(msg) => {
-                self.status = format!("App Pins can't be saved on this Windows build ({msg}). Sound Setups still switch outputs.");
+                self.status = fill("App Pins can't be saved on this Windows build ({}). Sound Setups still switch outputs.", &[&msg]);
                 self.update_flyout();
             }
         }
@@ -122,11 +122,11 @@ impl App {
             return None;
         }
         let mut n = self.settings.setups.len() + 1;
-        while self.settings.setups.iter().any(|s| s.name == format!("Setup {n}")) {
+        while self.settings.setups.iter().any(|s| s.name == fill("Setup {}", &[&n])) {
             n += 1;
         }
         Some(SoundSetup {
-            name: format!("Setup {n}"),
+            name: fill("Setup {}", &[&n]),
             default_output: DeviceRef { id: self.snap.default_output.clone(), name: name_of(&self.snap.default_output) },
             comms_output: DeviceRef { id: self.snap.comms_output.clone(), name: name_of(&self.snap.comms_output) },
             pins: PinPolicy::Keep,
@@ -210,7 +210,7 @@ impl App {
         paths::log(&format!("obs {o:?}"));
         match o {
             obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(&format!("OBS \u{2192} {scene}")),
-            obs::Outcome::Done { scene, fixed } => self.notice(&format!("OBS \u{2192} {scene} (fixed {})", fixed.join(", "))),
+            obs::Outcome::Done { scene, fixed } => self.notice(&fill("OBS → {0} (fixed {1})", &[&scene, &fixed.join(", ")])),
             obs::Outcome::NotRunning => {}
             obs::Outcome::Failed(e) => self.warn(&format!("OBS: {e}")),
         }
@@ -242,20 +242,20 @@ impl App {
                 self.sonar_save_pending = false;
                 self.settings.sonar_saved = saved;
                 save_settings(&self.settings);
-                self.notice("Sonar devices saved");
+                self.notice(tr("Sonar devices saved"));
                 self.sync_sonar_keep();
                 self.update_settings_window();
             }
             Some(Some(_)) | None if self.sonar_save_pending => {
                 self.sonar_save_pending = false;
-                self.warn("Sonar not reachable");
+                self.warn(tr("Sonar not reachable"));
             }
             _ => {}
         }
         let mut s = if self.settings.sonar { s } else { None };
         // The headset switch moved Sonar's output.
         if let Some(name) = s.as_mut().and_then(|s| s.moved.take()) {
-            self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)), Some("Sonar output"));
+            self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)), Some(tr("Sonar output")));
         }
         // While the master slider is being dragged, keep its value rather than an older reading.
         if Instant::now() < self.master_dragged_until {
@@ -280,7 +280,7 @@ impl App {
         // Sonar plays through this device: make sure Windows doesn't have it muted.
         let _ = self.audio.send(audio_thread::Cmd::Unmute(d.id.clone()));
         let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
-        self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)), Some("Sonar output"));
+        self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)), Some(tr("Sonar output")));
         self.update_flyout();
     }
 }

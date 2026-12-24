@@ -279,7 +279,7 @@ impl Saved {
             if !s.is_empty() {
                 s += " \u{b7} ";
             }
-            s += &format!("mic {}", mics.join(" \u{2192} "));
+            s += &crate::lang::fill("mic {}", &[&mics.join(" \u{2192} ")]);
         }
         s
     }

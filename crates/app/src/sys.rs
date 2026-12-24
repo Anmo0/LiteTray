@@ -391,6 +391,12 @@ pub fn has_arabic_layout() -> bool {
         list[..n.min(32)].iter().any(|h| (h.0 as usize & 0x3FF) == 0x01)
     }
 }
+
+/// Windows itself is shown in Arabic.
+pub fn windows_in_arabic() -> bool {
+    unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3FF == 0x01 }
+}
+
 /// The Hijri date (year, month, day) of a Gregorian date by Windows' Umm al-Qura calendar,
 /// the default calendar of the ar-SA locale. This is the app's only Hijri source.
 pub fn umm_al_qura(y: i32, m: u32, d: u32) -> Option<(i32, u32, u32)> {

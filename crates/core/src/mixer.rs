@@ -83,13 +83,14 @@ pub fn order(rows: &[AppRow], before: &[String]) -> Vec<String> {
 /// What an app is called on screen. `described` is the name its exe gives itself (what Task
 /// Manager shows), often better than the file's: "obs64" is "OBS Studio".
 pub fn label(exe: &str, described: &str) -> String {
+    use crate::lang::{fill, tr};
     let known = match exe.to_ascii_lowercase().as_str() {
-        "msedgewebview2" => "Web page in an app",
-        "steamwebhelper" => "Steam web pages",
-        "obs-browser-page" => "OBS browser source",
+        "msedgewebview2" => tr("Web page in an app"),
+        "steamwebhelper" => tr("Steam web pages"),
+        "obs-browser-page" => tr("OBS browser source"),
         "obs64" | "obs32" => "OBS Studio",
-        "discord_media" => "Discord media",
-        "explorer" => "File Explorer",
+        "discord_media" => tr("Discord media"),
+        "explorer" => tr("File Explorer"),
         _ => "",
     };
     if !known.is_empty() {
@@ -97,7 +98,12 @@ pub fn label(exe: &str, described: &str) -> String {
     }
     // LiteTray's own names: "System sounds", "Discord call".
     if exe.contains(' ') {
-        return exe.into();
+        return match (exe, exe.split_once(' ')) {
+            ("System sounds", _) => tr("System sounds").into(),
+            (_, Some((app, "call"))) => fill("{} call", &[&app]),
+            (_, Some((app, "sounds"))) => fill("{} sounds", &[&app]),
+            _ => exe.into(),
+        };
     }
     let d = described.split(['\u{ae}', '\u{2122}']).collect::<String>();
     let d = d.trim();

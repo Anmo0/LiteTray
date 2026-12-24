@@ -83,15 +83,15 @@ impl Notice {
         self
     }
 
-    /// Arabic text: the notice is laid out from the right.
+    /// Arabic text, or an Arabic interface: the notice is laid out from the right.
     pub fn rtl(&self) -> bool {
-        is_rtl(&self.title)
+        crate::lang::arabic() || is_rtl(&self.title)
     }
 }
 
 /// The text starts in Arabic.
 pub fn is_rtl(text: &str) -> bool {
-    text.chars().find(|c| c.is_alphabetic()).is_some_and(is_arabic)
+    text.starts_with(crate::lang::RLM) || text.chars().find(|c| c.is_alphabetic()).is_some_and(is_arabic)
 }
 
 fn is_arabic(c: char) -> bool {

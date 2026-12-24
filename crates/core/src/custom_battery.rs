@@ -230,12 +230,13 @@ pub fn parse(text: &str) -> (Vec<Custom>, Vec<String>) {
 
 /// One line for the Batteries page about the file.
 pub fn summary(found: bool, devices: usize, errors: &[String]) -> String {
+    use crate::lang::fill;
     match (found, devices, errors.first()) {
         (false, _, _) => String::new(),
         (true, _, Some(e)) => format!("{FILE_NAME}: {e}"),
-        (true, 0, None) => format!("{FILE_NAME} has no devices yet."),
-        (true, 1, None) => format!("{FILE_NAME}: 1 device added."),
-        (true, n, None) => format!("{FILE_NAME}: {n} devices added."),
+        (true, 0, None) => fill("{} has no devices yet.", &[&FILE_NAME]),
+        (true, 1, None) => fill("{}: 1 device added.", &[&FILE_NAME]),
+        (true, n, None) => fill("{0}: {1} devices added.", &[&FILE_NAME, &n]),
     }
 }
 

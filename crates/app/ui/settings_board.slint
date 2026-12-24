@@ -3,6 +3,7 @@
 // A small window gets three columns, with Sound and Prayer times two wide, and General as a line
 // under them. A large one gets eight equal tiles that show more (the volume of each app, all of
 // today's prayers, every monitor) rather than the same few words in bigger boxes.
+import { Dir } from "dir.slint";
 import { Slider, Switch, Button, Palette } from "std-widgets.slint";
 import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
@@ -52,9 +53,9 @@ component Tile inherits Pane {
             height: 28px;
             spacing: 10px;
             Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
-            Text { text: root.title; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
-            if root.switchable: Toggle { label: root.title; checked <=> root.on; toggled => { root.toggled(self.checked); } }
-            if !root.switchable: Glyph { text: "\u{E76C}"; font-size: 11px; color: Tone.faint; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.title; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            if root.switchable: Toggle { layout-order: Dir.at(2); label: root.title; checked <=> root.on; toggled => { root.toggled(self.checked); } }
+            if !root.switchable: Glyph { layout-order: Dir.at(3); text: Dir.next; font-size: 11px; color: Tone.faint; }
         }
         Rectangle { vertical-stretch: 1; @children }
     }
@@ -74,7 +75,7 @@ component Now inherits VerticalLayout {
 
 component Off inherits Now {
     in property <string> why;
-    value: "Off";
+    value: @tr("Off");
     detail: root.why;
 }
 
@@ -87,7 +88,7 @@ component SoundTile inherits Rectangle {
         HorizontalLayout {
             spacing: 24px;
             if Prefs.board-setups.length > 0: SetupChips { horizontal-stretch: 0; }
-            SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } horizontal-stretch: 1; }
+            SliderLine { layout-order: Dir.at(1); icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } horizontal-stretch: 1; }
         }
     }
     if root.big: VerticalLayout {
@@ -110,7 +111,7 @@ component SoundTile inherits Rectangle {
                 picture: a.icon; name: a.name; value: a.volume * 100;
                 moved(v) => { Prefs.app-moved(a.pid, v / 100); }
             }
-            if Prefs.apps.length == 0: Small { y: 8px; x: 0; text: "Apps show here while they play sound."; }
+            if Prefs.apps.length == 0: Small { y: 8px; x: 0; width: 100%; text: @tr("Apps show here while they play sound."); }
         }
     }
 }
@@ -122,17 +123,17 @@ component BatteriesTile inherits Rectangle {
     property <int> shown: min(3, Prefs.board-read);
     property <length> cell: root.width / max(1, root.shown);
     property <length> ring: max(56px, min(root.height - 24px, min(root.cell - 14px, 108px)));
-    if Prefs.board-batteries.length == 0: Now { value: "None"; detail: "No device with a battery is connected."; }
+    if Prefs.board-batteries.length == 0: Now { value: @tr("None"); detail: @tr("No device with a battery is connected."); }
     if !root.big && root.shown > 0: Rectangle {
         for i in root.shown: Rectangle {
             property <BoardBattery> b: Prefs.board-batteries[i];
-            x: i * parent.width / root.shown;
+            x: Dir.x(i * parent.width / root.shown, self.width, parent.width);
             width: parent.width / root.shown;
             Gauge { y: max(0px, (parent.height - root.ring - 20px) / 2); b: b; size: root.ring; number: true; }
             Text { y: max(0px, (parent.height - root.ring - 20px) / 2) + root.ring + 5px; x: 0; width: parent.width - 2px; text: b.name; font-size: root.cell < 84px ? 11px : 12px; color: Tone.dim; horizontal-alignment: center; overflow: elide; }
         }
     }
-    if !root.big && root.shown == 0 && Prefs.board-batteries.length > 0: Now { value: "Connected"; detail: Prefs.board-batteries[0].name + " gives no reading."; }
+    if !root.big && root.shown == 0 && Prefs.board-batteries.length > 0: Now { value: @tr("Connected"); detail: @tr("{} gives no reading.", Prefs.board-batteries[0].name); }
     if root.big: list := VerticalLayout {
         padding-top: 6px;
         spacing: 0px;
@@ -145,13 +146,13 @@ component BatteriesTile inherits Rectangle {
             HorizontalLayout {
                 spacing: 14px;
                 VerticalLayout { alignment: center; Gauge { b: b; size: 48px; } }
-                VerticalLayout {
+                VerticalLayout { layout-order: Dir.at(1);
                     alignment: center;
                     horizontal-stretch: 1;
                     Body { text: b.name; }
-                    Small { text: b.level < 0 ? "Connected, gives no reading" : (b.charging ? "Charging" : (b.low ? "Low, charge it soon" : "On battery")); color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); }
+                    Small { text: b.level < 0 ? @tr("Connected, gives no reading") : (b.charging ? @tr("Charging") : (b.low ? @tr("Low, charge it soon") : @tr("On battery"))); color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); }
                 }
-                if b.level >= 0: Text { text: b.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                if b.level >= 0: Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: b.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
             }
         }
     }
@@ -167,8 +168,8 @@ export component PrayerList inherits Rectangle {
         background: p.next ? Tone.chosen : transparent;
         HorizontalLayout {
             padding-left: 10px; padding-right: 10px;
-            Text { text: p.name; font-size: 14px; font-weight: p.next ? 600 : 400; color: p.past || p.minor ? Tone.dim : Tone.ink; vertical-alignment: center; horizontal-stretch: 1; }
-            Text { text: p.time; font-size: 14px; font-weight: p.next ? 600 : 400; color: p.past || p.minor ? Tone.dim : Tone.ink; vertical-alignment: center; }
+            Text { horizontal-alignment: Dir.start; text: p.name; font-size: 14px; font-weight: p.next ? 600 : 400; color: p.past || p.minor ? Tone.dim : Tone.ink; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: p.time; font-size: 14px; font-weight: p.next ? 600 : 400; color: p.past || p.minor ? Tone.dim : Tone.ink; vertical-alignment: center; }
         }
     }
 }
@@ -176,21 +177,21 @@ export component PrayerList inherits Rectangle {
 // ---------- Prayer times ----------
 component PrayerTile inherits Rectangle {
     in property <bool> big;
-    if !Prefs.prayer: Off { why: "Turn it on to see the next prayer here and on the taskbar."; }
+    if !Prefs.prayer: Off { why: @tr("Turn it on to see the next prayer here and on the taskbar."); }
     if Prefs.prayer && !root.big: VerticalLayout {
         HorizontalLayout {
             height: 32px;
             spacing: 12px;
             Value { text: Prefs.prayer-next; }
-            Text { text: Prefs.prayer-left; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
-            Text { text: Prefs.prayer-place; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+            Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: Prefs.prayer-left; font-size: 13px; color: Tone.dim; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: Prefs.prayer-place; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
         }
         Rectangle { vertical-stretch: 1; }
         DayLine { times: root.height > 84px; }
     }
     if Prefs.prayer && root.big: VerticalLayout {
         Value { text: Prefs.prayer-next; }
-        Small { text: Prefs.prayer-left + ", " + Prefs.prayer-place; height: 17px; }
+        Small { text: @tr("{0}, {1}", Prefs.prayer-left, Prefs.prayer-place); height: 17px; }
         Rectangle { height: 10px; }
         PrayerList { vertical-stretch: 1; }
     }
@@ -201,7 +202,7 @@ component PrayerTile inherits Rectangle {
 component PomodoroTile inherits Rectangle {
     in property <bool> big;
     property <length> ring: clamp(root.height - 200px, 120px, 250px);
-    if !Prefs.pomodoro: Off { why: "Turn it on for a focus timer here and on the taskbar."; }
+    if !Prefs.pomodoro: Off { why: @tr("Turn it on for a focus timer here and on the taskbar."); }
     if Prefs.pomodoro && !root.big: Now {
         value: Prefs.pomodoro-time;
         detail: Prefs.pomodoro-detail;
@@ -215,8 +216,8 @@ component PomodoroTile inherits Rectangle {
         Rectangle { height: 14px; }
         Rule { }
         Rectangle { height: 6px; }
-        HorizontalLayout { height: 40px; Text { text: "Focus"; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Minutes { value: Prefs.pomodoro-focus; maximum: 180; edited(v) => { Prefs.pomodoro-minutes-changed(v, Prefs.pomodoro-break); } } } }
-        HorizontalLayout { height: 40px; Text { text: "Break"; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { alignment: center; Minutes { value: Prefs.pomodoro-break; maximum: 60; edited(v) => { Prefs.pomodoro-minutes-changed(Prefs.pomodoro-focus, v); } } } }
+        HorizontalLayout { height: 40px; Text { horizontal-alignment: Dir.start; text: @tr("Focus"); font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { layout-order: Dir.at(1); alignment: center; Minutes { value: Prefs.pomodoro-focus; maximum: 180; edited(v) => { Prefs.pomodoro-minutes-changed(v, Prefs.pomodoro-break); } } } }
+        HorizontalLayout { height: 40px; Text { horizontal-alignment: Dir.start; text: @tr("Break"); font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } VerticalLayout { layout-order: Dir.at(1); alignment: center; Minutes { value: Prefs.pomodoro-break; maximum: 60; edited(v) => { Prefs.pomodoro-minutes-changed(Prefs.pomodoro-focus, v); } } } }
     }
 }
 
@@ -225,28 +226,28 @@ component DisplayTile inherits Rectangle {
     in property <bool> big;
     property <int> bars: min(3, Prefs.monitors.length);
     property <length> line: clamp((root.height - 80px - root.bars * (root.bars > 1 ? 54px : 30px)) / (root.bars > 1 ? 3 : 2), 34px, 58px);
-    if !root.big && Prefs.brightness < 0: Now { value: "Not available"; detail: "No monitor answers brightness control."; }
+    if !root.big && Prefs.brightness < 0: Now { value: @tr("Not available"); detail: @tr("No monitor answers brightness control."); }
     if !root.big && Prefs.brightness >= 0: Now {
         value: Prefs.brightness + "%";
         detail: Prefs.brightness-detail;
-        Follow { height: 28px; label: "Brightness"; value: Prefs.brightness; moved(v) => { Prefs.monitor-moved(-1, round(v)); } }
+        Follow { height: 28px; label: @tr("Brightness"); value: Prefs.brightness; moved(v) => { Prefs.monitor-moved(-1, round(v)); } }
     }
     if root.big: VerticalLayout {
-        Value { text: Prefs.brightness < 0 ? "Not available" : Prefs.brightness + "%"; }
-        Small { text: Prefs.brightness < 0 ? "No monitor answers brightness control." : Prefs.brightness-detail; height: 17px; }
+        Value { text: Prefs.brightness < 0 ? @tr("Not available") : Prefs.brightness + "%"; }
+        Small { text: Prefs.brightness < 0 ? @tr("No monitor answers brightness control.") : Prefs.brightness-detail; height: 17px; }
         Rectangle { height: 12px; }
         for m[i] in Prefs.monitors: VerticalLayout {
             if i < 3 && m.level >= 0: VerticalLayout {
-                if Prefs.monitors.length > 1: HorizontalLayout { height: 24px; Text { text: m.name; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; } Text { text: m.level + "%"; font-size: 13px; color: Tone.dim; vertical-alignment: center; } }
+                if Prefs.monitors.length > 1: HorizontalLayout { height: 24px; Text { horizontal-alignment: Dir.start; text: m.name; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; } Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: m.level + "%"; font-size: 13px; color: Tone.dim; vertical-alignment: center; } }
                 Follow { height: 30px; label: m.name; value: m.level; moved(v) => { Prefs.monitor-moved(i, round(v)); } }
             }
         }
         Rectangle { height: 8px; }
         Rule { }
         Rectangle { height: 6px; }
-        if Prefs.monitors.length > 1: ToggleLine { height: root.line; text: "Move all monitors together"; checked <=> Prefs.monitors-linked; toggled(v) => { Prefs.monitors-link-toggled(v); } }
-        ToggleLine { height: root.line; text: "Keep the PC awake"; checked <=> Prefs.keep-awake; toggled(v) => { Prefs.keep-awake-toggled(v); } }
-        HorizontalLayout { height: root.line; Text { text: "Brighter or darker"; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } Keys { keys: ["Ctrl", "Alt", "↑ ↓"]; } }
+        if Prefs.monitors.length > 1: ToggleLine { height: root.line; text: @tr("Move all monitors together"); checked <=> Prefs.monitors-linked; toggled(v) => { Prefs.monitors-link-toggled(v); } }
+        ToggleLine { height: root.line; text: @tr("Keep the PC awake"); checked <=> Prefs.keep-awake; toggled(v) => { Prefs.keep-awake-toggled(v); } }
+        HorizontalLayout { height: root.line; Text { horizontal-alignment: Dir.start; text: @tr("Brighter or darker"); font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } Keys { layout-order: Dir.at(1); keys: ["Ctrl", "Alt", "↑ ↓"]; } }
         Rectangle { vertical-stretch: 1; }
     }
 }
@@ -260,8 +261,8 @@ export component ShortcutList inherits VerticalLayout {
         height: root.line;
         spacing: 8px;
         opacity: Prefs.layout-fix ? 1 : 0.5;
-        Text { text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-        Keys { keys: s.keys; }
+        Text { horizontal-alignment: Dir.start; text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Keys { layout-order: Dir.at(1); keys: s.keys; }
     }
 }
 
@@ -270,13 +271,13 @@ component KeyboardTile inherits Rectangle {
     in property <bool> big;
     if !root.big: VerticalLayout {
         LayoutSample { }
-        Small { text: Prefs.layout-fix ? "Select the text, then press" : "Off. Fixes text typed in the wrong layout."; height: 17px; }
+        Small { text: Prefs.layout-fix ? @tr("Select the text, then press") : @tr("Off. Fixes text typed in the wrong layout."); height: 17px; }
         Rectangle { vertical-stretch: 1; }
         if Prefs.layout-fix && Prefs.shortcuts.length > 0: Keys { height: 28px; keys: Prefs.shortcuts[0].keys; }
     }
     if root.big: VerticalLayout {
         LayoutSample { }
-        Small { text: Prefs.layout-fix ? "Select the text, then press one of these." : "Off. Fixes text typed in the wrong layout."; height: 17px; }
+        Small { text: Prefs.layout-fix ? @tr("Select the text, then press one of these.") : @tr("Off. Fixes text typed in the wrong layout."); height: 17px; }
         Rectangle { height: 14px; }
         Rule { }
         Rectangle { height: 6px; }
@@ -292,41 +293,41 @@ component IntegrationsTile inherits Rectangle {
     property <length> line: clamp((root.height - 112px) / max(1, Prefs.found), 36px, 58px);
     if !root.big: VerticalLayout {
         Value { text: Prefs.connected-title; }
-        Text { text: Prefs.connected; font-size: 12px; color: Tone.dim; wrap: word-wrap; overflow: elide; vertical-stretch: 1; }
+        Text { horizontal-alignment: Dir.start; text: Prefs.connected; font-size: 12px; color: Tone.dim; wrap: word-wrap; overflow: elide; vertical-stretch: 1; }
     }
     if root.big: VerticalLayout {
         Value { text: Prefs.connected-title; }
-        Small { text: "Apps on this PC that LiteTray works with"; height: 17px; }
+        Small { text: @tr("Apps on this PC that LiteTray works with"); height: 17px; }
         Rectangle { height: 14px; }
         Rule { }
         Rectangle { height: 6px; }
         for g[i] in Prefs.integrations: VerticalLayout {
             if g.found: ToggleLine { height: root.line; text: g.name; checked: g.enabled; toggled(v) => { Prefs.integration-toggled(i, v); } }
         }
-        if Prefs.not-found != "": Text { text: "Not on this PC: " + Prefs.not-found; font-size: 12px; color: Tone.dim; wrap: word-wrap; height: 36px; vertical-alignment: center; }
+        if Prefs.not-found != "": Text { horizontal-alignment: Dir.start; text: @tr("Not on this PC: {}", Prefs.not-found); font-size: 12px; color: Tone.dim; wrap: word-wrap; height: 36px; vertical-alignment: center; }
         Rectangle { vertical-stretch: 1; }
     }
 }
 
 component UpdateButton inherits HorizontalLayout {
-    if Prefs.update-version != "": Button { text: "Update now"; primary: true; clicked => { Prefs.install-update(); } }
-    if Prefs.update-version == "": Button { text: "Check for updates"; clicked => { Prefs.check-now(); } }
+    if Prefs.update-version != "": Button { text: @tr("Update now"); primary: true; clicked => { Prefs.install-update(); } }
+    if Prefs.update-version == "": Button { layout-order: Dir.at(1); text: @tr("Check for updates"); clicked => { Prefs.check-now(); } }
 }
 
 // ---------- General ----------
 component GeneralTile inherits VerticalLayout {
     property <length> line: clamp((root.height - 116px) / 3, 40px, 58px);
     Value { text: Prefs.version; }
-    Small { text: Prefs.update-version != "" ? "Version " + Prefs.update-version + " is ready" : (Prefs.update-status != "" ? Prefs.update-status : "Looks for a new version every 3 days"); height: 17px; }
+    Small { text: Prefs.update-version != "" ? @tr("Version {} is ready", Prefs.update-version) : (Prefs.update-status != "" ? Prefs.update-status : @tr("Looks for a new version every 3 days")); height: 17px; }
     Rectangle { height: 14px; }
     Rule { }
     Rectangle { height: 6px; }
-    ToggleLine { height: root.line; text: "Start with Windows"; checked <=> Prefs.start-with-windows; toggled(v) => { Prefs.start-with-windows-toggled(v); } }
-    ToggleLine { height: root.line; text: "Check for updates automatically"; checked <=> Prefs.check-updates; toggled(v) => { Prefs.check-updates-toggled(v); } }
-    ToggleLine { height: root.line; text: "LiteTray's own style for every message"; checked <=> Prefs.notice-all; toggled(v) => { Prefs.notice-all-toggled(v); } }
+    ToggleLine { height: root.line; text: @tr("Start with Windows"); checked <=> Prefs.start-with-windows; toggled(v) => { Prefs.start-with-windows-toggled(v); } }
+    ToggleLine { height: root.line; text: @tr("Check for updates automatically"); checked <=> Prefs.check-updates; toggled(v) => { Prefs.check-updates-toggled(v); } }
+    ToggleLine { height: root.line; text: @tr("LiteTray's own style for every message"); checked <=> Prefs.notice-all; toggled(v) => { Prefs.notice-all-toggled(v); } }
     Rectangle { vertical-stretch: 1; }
     HorizontalLayout {
-        alignment: start;
+        alignment: Dir.lead;
         spacing: 8px;
         UpdateButton { }
     }
@@ -336,7 +337,7 @@ component GeneralTile inherits VerticalLayout {
 // The same in one line, under a small board.
 component GeneralLine inherits Pane {
     Press {
-        label: "General";
+        label: @tr("General");
         ring: 16px;
         clicked => { Prefs.page = 0; }
         Rectangle { border-radius: 16px; background: Palette.foreground.with-alpha(parent.has-hover ? 0.04 : 0.0); animate background { duration: 120ms; } }
@@ -346,13 +347,13 @@ component GeneralLine inherits Pane {
         padding-right: 16px;
         spacing: 10px;
         Glyph { text: "\u{E713}"; font-size: 16px; width: 18px; color: Tone.dim; }
-        Text { text: "General"; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
-        Text { text: Prefs.version; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        if Prefs.update-version != "": VerticalLayout { alignment: center; UpdateButton { } }
-        Text { text: "Start with Windows"; font-size: 13px; vertical-alignment: center; }
-        Toggle { label: "Start with Windows"; checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
-        Rectangle { width: 6px; }
-        Glyph { text: "\u{E76C}"; font-size: 11px; color: Tone.faint; }
+        Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: @tr("General"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+        Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: Prefs.version; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        if Prefs.update-version != "": VerticalLayout { layout-order: Dir.at(3); alignment: center; UpdateButton { } }
+        Text { layout-order: Dir.at(4); horizontal-alignment: Dir.start; text: @tr("Start with Windows"); font-size: 13px; vertical-alignment: center; }
+        Toggle { layout-order: Dir.at(5); label: @tr("Start with Windows"); checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
+        Rectangle { layout-order: Dir.at(6); width: 6px; }
+        Glyph { layout-order: Dir.at(7); text: Dir.next; font-size: 11px; color: Tone.faint; }
     }
 }
 
@@ -389,49 +390,49 @@ export component Board inherits Rectangle {
     property <length> two: 2 * root.cw + root.gap;
 
     Tile {
-        n: 0; target: 1; big: root.big; icon: "\u{E767}"; title: "Sound";
-        x: root.px(0); y: root.py(0); height: root.ht(0); width: root.kind == 0 || root.kind == 2 ? root.two : root.cw;
+        n: 0; target: 1; big: root.big; icon: "\u{E767}"; title: @tr("Sound");
+        x: Dir.x(root.px(0), self.width, root.width); y: root.py(0); height: root.ht(0); width: root.kind == 0 || root.kind == 2 ? root.two : root.cw;
         SoundTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 1; target: 3; big: root.big; icon: "\u{E83F}"; title: "Batteries";
-        x: root.px(1); y: root.py(1); width: root.cw; height: root.ht(1);
+        n: 1; target: 3; big: root.big; icon: "\u{E83F}"; title: @tr("Batteries");
+        x: Dir.x(root.px(1), self.width, root.width); y: root.py(1); width: root.cw; height: root.ht(1);
         BatteriesTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 2; target: 4; big: root.big; icon: "\u{E787}"; title: "Prayer times"; switchable: true;
+        n: 2; target: 4; big: root.big; icon: "\u{E787}"; title: @tr("Prayer times"); switchable: true;
         on <=> Prefs.prayer;
         toggled(v) => { Prefs.prayer-toggled(v); }
-        x: root.px(2); y: root.py(2); width: root.kind == 0 ? root.two : root.cw; height: root.ht(2);
+        x: Dir.x(root.px(2), self.width, root.width); y: root.py(2); width: root.kind == 0 ? root.two : root.cw; height: root.ht(2);
         PrayerTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 3; target: 5; big: root.big; icon: "\u{E916}"; title: "Pomodoro"; switchable: true;
+        n: 3; target: 5; big: root.big; icon: "\u{E916}"; title: @tr("Pomodoro"); switchable: true;
         on <=> Prefs.pomodoro;
         toggled(v) => { Prefs.pomodoro-toggled(v); }
-        x: root.px(3); y: root.py(3); width: root.cw; height: root.ht(3);
+        x: Dir.x(root.px(3), self.width, root.width); y: root.py(3); width: root.cw; height: root.ht(3);
         PomodoroTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 4; target: 2; big: root.big; icon: "\u{E706}"; title: "Display";
-        x: root.px(4); y: root.py(4); width: root.cw; height: root.ht(4);
+        n: 4; target: 2; big: root.big; icon: "\u{E706}"; title: @tr("Display");
+        x: Dir.x(root.px(4), self.width, root.width); y: root.py(4); width: root.cw; height: root.ht(4);
         DisplayTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 5; target: 6; big: root.big; icon: "\u{E765}"; title: "Keyboard"; switchable: true;
+        n: 5; target: 6; big: root.big; icon: "\u{E765}"; title: @tr("Keyboard"); switchable: true;
         on <=> Prefs.layout-fix;
         toggled(v) => { Prefs.layout-fix-toggled(v); }
-        x: root.px(5); y: root.py(5); width: root.cw; height: root.ht(5);
+        x: Dir.x(root.px(5), self.width, root.width); y: root.py(5); width: root.cw; height: root.ht(5);
         KeyboardTile { big: root.big; width: 100%; height: 100%; }
     }
     Tile {
-        n: 6; target: 7; big: root.big; icon: "\u{E71B}"; title: "Integrations";
-        x: root.px(6); y: root.py(6); width: root.cw; height: root.ht(6);
+        n: 6; target: 7; big: root.big; icon: "\u{E71B}"; title: @tr("Integrations");
+        x: Dir.x(root.px(6), self.width, root.width); y: root.py(6); width: root.cw; height: root.ht(6);
         IntegrationsTile { big: root.big; width: 100%; height: 100%; }
     }
     if root.big: Tile {
-        n: 7; target: 0; big: true; icon: "\u{E713}"; title: "General";
-        x: root.px(7); y: root.py(7); width: root.cw; height: root.ht(7);
+        n: 7; target: 0; big: true; icon: "\u{E713}"; title: @tr("General");
+        x: Dir.x(root.px(7), self.width, root.width); y: root.py(7); width: root.cw; height: root.ht(7);
         GeneralTile { x: 0; y: 0; width: 100%; height: 100%; }
     }
     if !root.big: GeneralLine {

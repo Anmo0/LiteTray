@@ -1,8 +1,9 @@
 //! Renders LiteTray's real windows with neutral sample data and saves a screenshot of each,
-//! for the README (no real apps, devices or monitors). cargo run -p litetray --release --example demo_shots -- <out dir>
+//! for the README (no real apps, devices or monitors). cargo run -p litetray --release --example demo_shots -- <out dir> [ar]
 slint::include_modules!();
 
 use litetray::{capture, taskbar};
+use litetray_core::lang::{fill, set_arabic, tr};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ fn battery(device: char, name: &str, percent: u32, charging: bool) -> BatteryRow
         name: name.into(),
         percent: format!("{percent}%").into(),
         battery: taskbar::battery_glyph(percent, charging).to_string().into(),
-        status: (if charging { "Charging" } else { "On battery" }).into(),
+        status: (if charging { tr("Charging") } else { tr("On battery") }).into(),
         tint,
         level: percent as i32,
         charging,
@@ -40,7 +41,7 @@ fn batteries() -> Vec<BatteryRow> {
     vec![
         battery('\u{E962}', "Wireless mouse", 82, false),
         battery('\u{E7F6}', "Wireless headset", 64, true),
-        BatteryRow { device: "\u{E7F6}".into(), name: "USB headset".into(), percent: "".into(), battery: "".into(), status: "Connected".into(), tint: Color::from_rgb_u8(255, 255, 255), level: -1, charging: false, low: false },
+        BatteryRow { device: "\u{E7F6}".into(), name: "USB headset".into(), percent: "".into(), battery: "".into(), status: tr("Connected").into(), tint: Color::from_rgb_u8(255, 255, 255), level: -1, charging: false, low: false },
     ]
 }
 
@@ -73,10 +74,15 @@ fn main() {
         let _ = windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_SINGLETHREADED);
     }
 
+    // On the side screen, and never in front of what is being played.
+    let _ = slint::BackendSelector::new().with_winit_window_attributes_hook(|a| a.with_active(false)).select();
     let f = Flyout::new().unwrap();
+    let arabic = std::env::args().nth(2).is_some_and(|a| a == "ar");
+    set_arabic(arabic);
+    slint::select_bundled_translation(if arabic { "ar" } else { "" }).unwrap();
     f.set_setups(choices(&[("Sonar", true), ("Voicemeeter", false), ("Speakers", false)]));
     f.set_outputs(choices(&[("Headset", true), ("Monitor speakers", false), ("Desk speakers", false)]));
-    f.set_output_name("Sonar master".into());
+    f.set_output_name(tr("Sonar master").into());
     f.set_master(0.8);
     // Icons of well-known apps (looked up on this PC; a missing one just shows no icon).
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
@@ -86,13 +92,14 @@ fn main() {
         .map(|p| p.join("Discord.exe").to_string_lossy().into_owned())
         .unwrap_or_default();
     let root = std::env::var("SystemRoot").unwrap_or_default();
+    let (call, sounds) = (fill("{} call", &[&"Discord"]), fill("{} sounds", &[&"Discord"]));
     let apps = [
         ("Browser", 0.7, r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".to_string()),
-        ("Discord call", 1.0, discord.clone()),
-        ("Discord sounds", 0.4, discord),
+        (call.as_str(), 1.0, discord.clone()),
+        (sounds.as_str(), 0.4, discord),
         ("Game", 0.9, r"C:\Program Files (x86)\Steam\steam.exe".to_string()),
         ("Music", 0.55, r"C:\Program Files\Windows Media Player\wmplayer.exe".to_string()),
-        ("System sounds", 0.6, format!(r"{root}\System32\SndVol.exe")),
+        (tr("System sounds"), 0.6, format!(r"{root}\System32\SndVol.exe")),
     ];
     let icon = |p: &str| {
         litetray::appicon::exe_icon(p, 32)
@@ -105,12 +112,12 @@ fn main() {
     f.set_keep_awake(true);
     f.set_batteries(gauges());
     f.set_status("".into());
-    f.window().set_position(slint::PhysicalPosition::new(200, 100));
+    f.window().set_position(slint::PhysicalPosition::new(-1900, 220));
     f.show().unwrap();
 
     let card = BatteryCard::new().unwrap();
     card.set_batteries(model(batteries()));
-    card.window().set_position(slint::PhysicalPosition::new(700, 100));
+    card.window().set_position(slint::PhysicalPosition::new(-1480, 220));
     card.show().unwrap();
 
     let s = SettingsWindow::new().unwrap();
@@ -154,7 +161,7 @@ fn main() {
     p.set_check_updates(true);
     p.set_update_status("You have the latest version.".into());
     s.window().set_size(slint::PhysicalSize::new(940, 660));
-    s.window().set_position(slint::PhysicalPosition::new(1150, 20));
+    s.window().set_position(slint::PhysicalPosition::new(-1100, 220));
     s.show().unwrap();
 
     let (fw, cw, sw) = (f.as_weak(), card.as_weak(), s.as_weak());

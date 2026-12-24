@@ -18,5 +18,6 @@ pub(crate) use helpers::*;
 pub(crate) use menu_glass::MenuGlass;
 pub(crate) use pomodoro::Do;
 pub(crate) use settings_glass::{follow, SettingsGlass};
+pub(crate) use tray::measuring;
 pub(crate) use window::*;
 pub(crate) use wiring::*;

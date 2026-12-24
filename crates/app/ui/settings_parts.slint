@@ -2,6 +2,8 @@
 //
 // One rule for colour: ink for content, the accent for what can be pressed or is chosen, and
 // green or red only for a state (charging, low, focus). One size for each kind of text.
+import { Dir } from "dir.slint";
+import { SliderFromRight } from "from_right.slint";
 import { Slider, Switch, Button, SpinBox, Palette } from "std-widgets.slint";
 import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
 
@@ -37,10 +39,10 @@ export component Glyph inherits Text {
     horizontal-alignment: center;
 }
 
-// The size of each kind of text.
-export component Value inherits Text { font-size: 26px; font-weight: 600; overflow: elide; vertical-alignment: center; height: 32px; }
-export component Small inherits Text { font-size: 12px; color: Tone.dim; overflow: elide; vertical-alignment: center; }
-export component Body inherits Text { font-size: 14px; overflow: elide; vertical-alignment: center; }
+// The size of each kind of text. Arabic hangs lower, so the large one is a step smaller there.
+export component Value inherits Text { horizontal-alignment: Dir.start; font-size: Dir.rtl ? 23px : 26px; font-weight: 600; overflow: elide; vertical-alignment: center; height: 32px; }
+export component Small inherits Text { horizontal-alignment: Dir.start; font-size: 12px; color: Tone.dim; overflow: elide; vertical-alignment: center; }
+export component Body inherits Text { horizontal-alignment: Dir.start; font-size: 14px; overflow: elide; vertical-alignment: center; }
 
 // Something to press: the pointer, the keyboard and a screen reader all reach it.
 export component Press inherits Rectangle {
@@ -95,7 +97,7 @@ export component Level inherits Rectangle {
     height: 3px;
     border-radius: 1.5px;
     background: Tone.track;
-    Rectangle { x: 0; width: parent.width * clamp(root.value, 0, 1); border-radius: 1.5px; background: root.fill; }
+    Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * clamp(root.value, 0, 1); border-radius: 1.5px; background: root.fill; }
 }
 
 // A slider that keeps following its value from outside (a hotkey, another monitor) after a drag,
@@ -107,8 +109,20 @@ export component Follow inherits Rectangle {
     in property <length> out-by: 9px;
     callback moved(float);
     min-height: 20px;
-    s := Slider { x: -root.out-by; width: parent.width + 2 * root.out-by; minimum: 0; maximum: 100; value: root.value; accessible-label: root.label; changed(v) => { root.moved(v); } }
-    changed value => { s.value = root.value; }
+    if !Dir.rtl: Slider {
+        x: -root.out-by; width: parent.width + 2 * root.out-by;
+        minimum: 0; maximum: 100; value: root.value;
+        accessible-label: root.label;
+        property <float> from: root.value;
+        changed from => { self.value = self.from; }
+        changed(v) => { root.moved(v); }
+    }
+    if Dir.rtl: SliderFromRight {
+        x: -root.out-by; width: parent.width + 2 * root.out-by;
+        from: root.value;
+        label: root.label;
+        moved(v) => { root.moved(v); }
+    }
 }
 
 // Name, slider, number: every slider of the window lines up with the others.
@@ -123,17 +137,17 @@ export component SliderLine inherits HorizontalLayout {
     height: 32px;
     spacing: 10px;
     if root.icon != "": Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
-    if root.icon == "" && root.name-width > 0px: VerticalLayout { alignment: center; Image { source: root.picture; width: 18px; height: 18px; image-rendering: smooth; } }
-    if root.name != "": Text { text: root.name; width: root.name-width; font-size: 13px; color: root.ink; vertical-alignment: center; overflow: elide; }
-    Follow { value: root.value; label: root.name == "" ? "Volume" : root.name; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
-    Text { text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: right; vertical-alignment: center; color: Tone.dim; }
+    if root.icon == "" && root.name-width > 0px: VerticalLayout { layout-order: Dir.at(1); alignment: center; Image { source: root.picture; width: 18px; height: 18px; image-rendering: smooth; } }
+    if root.name != "": Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: root.name; width: root.name-width; font-size: 13px; color: root.ink; vertical-alignment: center; overflow: elide; }
+    Follow { layout-order: Dir.at(3); value: root.value; label: root.name == "" ? @tr("Volume") : root.name; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
+    Text { layout-order: Dir.at(4); text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: Dir.end; vertical-alignment: center; color: Tone.dim; }
 }
 
 // A shortcut as the keys you press.
 export component Keys inherits HorizontalLayout {
     in property <[string]> keys;
     spacing: 4px;
-    alignment: start;
+    alignment: Dir.lead;
     for k in root.keys: VerticalLayout {
         alignment: center;
         Rectangle {
@@ -160,8 +174,8 @@ export component ToggleLine inherits HorizontalLayout {
     callback toggled(bool);
     height: 40px;
     spacing: 12px;
-    Text { text: root.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-    Toggle { label: root.text; enabled: root.enabled; checked <=> root.checked; toggled => { root.toggled(self.checked); } }
+    Text { horizontal-alignment: Dir.start; text: root.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    Toggle { layout-order: Dir.at(1); label: root.text; enabled: root.enabled; checked <=> root.checked; toggled => { root.toggled(self.checked); } }
 }
 
 export component Ring inherits Rectangle {
@@ -195,7 +209,7 @@ export component Gauge inherits Rectangle {
     if root.b.level >= 0: Ring { size: root.size; value: root.b.level / 100; fill: Tone.battery(root.b); }
     if !root.number || root.b.level < 0: Glyph { text: root.b.device; font-size: root.size * 0.42; color: Tone.dim; }
     if root.number && root.b.level >= 0: Glyph { text: root.b.device; font-size: root.size * 0.2; y: root.size * 0.19; height: root.size * 0.22; color: Tone.dim; }
-    if root.number && root.b.level >= 0: Text { text: root.b.level + "%"; font-size: root.size * 0.21; font-weight: 600; x: (parent.width - self.width) / 2; y: root.size * 0.44; }
+    if root.number && root.b.level >= 0: Text { horizontal-alignment: Dir.start; text: root.b.level + "%"; font-size: root.size * 0.21; font-weight: 600; x: (parent.width - self.width) / 2; y: root.size * 0.44; }
 }
 
 
@@ -208,15 +222,15 @@ export component DayLine inherits Rectangle {
     property <[int]> stops: [0, 2, 3, 4, 5];
     height: root.times ? 48px : 31px;
     Rectangle { x: 5px; y: 4px; width: root.step * 4; height: 2px; background: Tone.track; }
-    Rectangle { x: 5px; y: 4px; width: root.step * 4 * clamp(Prefs.prayer-now, 0, 1); height: 2px; background: Tone.dim; }
+    Rectangle { x: Dir.x(5px, self.width, root.width); y: 4px; width: root.step * 4 * clamp(Prefs.prayer-now, 0, 1); height: 2px; background: Tone.dim; }
     for n[i] in root.stops: Rectangle {
         property <PrayerTime> p: Prefs.prayer-times[n];
-        property <TextHorizontalAlignment> side: i == 0 ? TextHorizontalAlignment.left : (i == 4 ? TextHorizontalAlignment.right : TextHorizontalAlignment.center);
-        x: i == 0 ? 0px : (i == 4 ? root.width - self.width : 5px + i * root.step - self.width / 2);
+        property <TextHorizontalAlignment> side: i == 0 ? Dir.start : (i == 4 ? Dir.end : TextHorizontalAlignment.center);
+        x: Dir.x(i == 0 ? 0px : (i == 4 ? root.width - self.width : 5px + i * root.step - self.width / 2), self.width, root.width);
         y: 0;
         width: 80px;
         height: 100%;
-        Rectangle { x: i == 0 ? 5px - self.width / 2 : (i == 4 ? parent.width - 5px - self.width / 2 : (parent.width - self.width) / 2); y: 5px - self.height / 2; width: p.next ? 12px : 8px; height: self.width; border-radius: self.width / 2; background: p.next ? Tone.accent : (p.past ? Tone.dim : Tone.ink); }
+        Rectangle { x: Dir.x(i == 0 ? 5px - self.width / 2 : (i == 4 ? parent.width - 5px - self.width / 2 : (parent.width - self.width) / 2), self.width, parent.width); y: 5px - self.height / 2; width: p.next ? 12px : 8px; height: self.width; border-radius: self.width / 2; background: p.next ? Tone.accent : (p.past ? Tone.dim : Tone.ink); }
         Text { y: 14px; width: 100%; text: p.name; font-size: 12px; font-weight: p.next ? 600 : 400; horizontal-alignment: side; color: p.next ? Tone.ink : Tone.dim; }
         if root.times: Text { y: 31px; width: 100%; text: p.time; font-size: 12px; horizontal-alignment: side; color: p.next ? Tone.ink : Tone.dim; }
     }
@@ -229,15 +243,15 @@ export component FocusRing inherits Rectangle {
     VerticalLayout {
         alignment: center;
         Text { text: Prefs.pomodoro-time; font-size: clamp(root.size * 0.15, 24px, 34px); font-weight: 600; horizontal-alignment: center; }
-        Text { text: Prefs.pomodoro-state == 0 ? "Ready" : (Prefs.pomodoro-state == 2 ? "Paused" : (Prefs.pomodoro-tone == 1 ? "Break" : "Focus")); font-size: 13px; color: Tone.dim; horizontal-alignment: center; }
+        Text { text: Prefs.pomodoro-state == 0 ? @tr("Ready") : (Prefs.pomodoro-state == 2 ? @tr("Paused") : (Prefs.pomodoro-tone == 1 ? @tr("Break") : @tr("Focus"))); font-size: 13px; color: Tone.dim; horizontal-alignment: center; }
     }
 }
 
 // The setups to switch between, the one in use filled.
 export component SetupChips inherits HorizontalLayout {
-    alignment: start;
+    alignment: Dir.lead;
     spacing: 8px;
-    for s[i] in Prefs.board-setups: Press {
+    for s[i] in Prefs.board-setups: Press { layout-order: Dir.at(i);
         label: s.name;
         height: 32px;
         ring: 6px;
@@ -249,7 +263,7 @@ export component SetupChips inherits HorizontalLayout {
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
-                Text { text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; font-weight: s.active ? 600 : 400; color: s.active ? Palette.accent-foreground : Palette.foreground; }
+                Text { horizontal-alignment: Dir.start; text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; font-weight: s.active ? 600 : 400; color: s.active ? Palette.accent-foreground : Palette.foreground; }
             }
         }
     }
@@ -257,19 +271,19 @@ export component SetupChips inherits HorizontalLayout {
 
 export component PomodoroButtons inherits HorizontalLayout {
     spacing: 8px;
-    alignment: start;
-    Button { text: Prefs.pomodoro-state == 0 ? "Start" : (Prefs.pomodoro-state == 1 ? "Pause" : "Resume"); primary: Prefs.pomodoro-state != 1; clicked => { Prefs.pomodoro-click(); } }
-    if Prefs.pomodoro-state != 0: Button { text: "Stop"; clicked => { Prefs.pomodoro-stop(); } }
+    alignment: Dir.lead;
+    Button { text: Prefs.pomodoro-state == 0 ? @tr("Start") : (Prefs.pomodoro-state == 1 ? @tr("Pause") : @tr("Resume")); primary: Prefs.pomodoro-state != 1; clicked => { Prefs.pomodoro-click(); } }
+    if Prefs.pomodoro-state != 0: Button { layout-order: Dir.at(1); text: @tr("Stop"); clicked => { Prefs.pomodoro-stop(); } }
 }
 
 // Wrong text on the left, right text on the right.
 export component LayoutSample inherits HorizontalLayout {
     height: 32px;
-    alignment: start;
+    alignment: Dir.lead;
     spacing: 12px;
-    Text { text: "اثممخ"; font-size: 22px; color: Tone.dim; vertical-alignment: center; }
-    Glyph { text: "\u{E76C}"; font-size: 12px; color: Tone.dim; }
-    Text { text: "hello"; font-size: 22px; font-weight: 600; vertical-alignment: center; }
+    Text { horizontal-alignment: Dir.start; text: "اثممخ"; font-size: 22px; color: Tone.dim; vertical-alignment: center; }
+    Glyph { layout-order: Dir.at(1); text: Dir.next; font-size: 12px; color: Tone.dim; }
+    Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: "hello"; font-size: 22px; font-weight: 600; vertical-alignment: center; }
 }
 
 // ---------- A group of settings ----------
@@ -303,14 +317,14 @@ export component Row inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             spacing: 2px;
-            Text { text: root.title; font-size: 14px; wrap: word-wrap; }
-            if root.description != "": Text { text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+            Text { horizontal-alignment: Dir.start; text: root.title; font-size: 14px; wrap: word-wrap; }
+            if root.description != "": Text { horizontal-alignment: Dir.start; text: root.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
         }
-        VerticalLayout {
+        VerticalLayout { layout-order: Dir.at(1);
             alignment: center;
             horizontal-stretch: 0;
             HorizontalLayout {
-                alignment: end;
+                alignment: Dir.trail;
                 spacing: 8px;
                 @children
             }
@@ -320,6 +334,7 @@ export component Row inherits Rectangle {
 
 // The name of a group, above its card.
 export component GroupTitle inherits Text {
+    horizontal-alignment: Dir.start;
     font-size: 14px;
     font-weight: 600;
     height: 22px;
@@ -328,6 +343,7 @@ export component GroupTitle inherits Text {
 
 // A small explanatory line under a card.
 export component Note inherits Text {
+    horizontal-alignment: Dir.start;
     font-size: 12px;
     color: Tone.dim;
     wrap: word-wrap;
@@ -343,8 +359,8 @@ export component PickRow inherits Press {
         padding-left: 18px;
         padding-right: 18px;
         spacing: 12px;
-        Text { text: root.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        Glyph { text: "\u{E76C}"; font-size: 12px; color: Tone.dim; }
+        Text { horizontal-alignment: Dir.start; text: root.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Glyph { layout-order: Dir.at(1); text: Dir.next; font-size: 12px; color: Tone.dim; }
     }
 }
 
@@ -363,10 +379,10 @@ export component Minutes inherits HorizontalLayout {
     in property <int> maximum;
     callback edited(int);
     spacing: 8px;
-    alignment: end;
+    alignment: Dir.trail;
     box := SpinBox { width: 104px; minimum: 1; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
     // An edit gives the box a value of its own; this keeps it following changes from elsewhere
     // (the Pomodoro's controls on the taskbar, the same length on another page).
     changed value => { box.value = root.value; }
-    Text { text: "min"; font-size: 13px; vertical-alignment: center; color: Tone.dim; }
+    Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: @tr("min"); font-size: 13px; vertical-alignment: center; color: Tone.dim; }
 }

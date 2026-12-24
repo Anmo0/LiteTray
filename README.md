@@ -18,6 +18,11 @@ Everything here works with plain Windows: no other app needed. This page follows
 
 <p align="center"><img src="docs/promo/replaces.png" alt="What LiteTray does: sound setups, app volume, brightness, batteries, prayer times, Pomodoro, layout fix, looks and integrations" width="100%"></p>
 
+### English or Arabic
+Settings → General → **Language**. Everything changes at once, with no restart: Settings, the panel, the tray menu, notices and error messages. In Arabic the windows read from the right. A new install starts in Arabic when Windows itself is in Arabic. Choosing Arabic also turns the prayer times and the Pomodoro to Arabic; they keep a language setting of their own (Settings → Prayer times).
+
+<p align="center"><img src="docs/images/settings_ar.png" alt="LiteTray's Settings in Arabic, reading from the right" width="85%"></p>
+
 ### The panel
 Click the tray icon for what you change during the day, in the same glass as Settings: the volume and where the sound goes, a slider for each app, brightness, batteries and Keep Awake. The apps that play now stand first, as many as fit, and *All apps* opens the rest. Press the name of a part (Sound, Display, Batteries) to open its page in Settings; `Esc` goes back or closes.
 
@@ -236,6 +241,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **[حمّل آخر نسخة](../../releases/latest)**، حط `litetray.exe` في مجلد تقدر تكتب فيه، وشغّله. ما يحتاج تثبيت.
 
+- **عربي بالكامل:** من الإعدادات > General > **Language · اللغة** اختر العربية، ويتحوّل كل شي على طول بدون إعادة تشغيل: الإعدادات واللوحة وقائمة الأيقونة والإشعارات، والنوافذ تنقرأ من اليمين. وأي وقت ترجع للإنجليزي من نفس المكان.
 - **كل شي من أيقونة وحدة:** اضغط على الأيقونة جنب الساعة وتطلع لك لوحة فيها الصوت وصوت كل برنامج (الشغّال الحين أول) والسطوع والبطاريات وإبقاء الجهاز صاحي. وتضغط على اسم القسم تنفتح صفحته في الإعدادات.
 - **الصوت بزر واحد:** `Ctrl+Alt+S` يبدّل بين السماعة والسبيكر وغيرها. من أول تشغيل يجهّز لك إعداد لكل مخرج صوت حقيقي عندك (لين أربعة).
 - **الصوت يتبع السماعة (اختياري):** تشغّل السماعة ويتحول الصوت لها، وتطفيها ويرجع. ياخذ ثانيتين إلى ثلاث مع سماعات SteelSeries وHyperX وCorsair وRazer اللاسلكية، وأطول شوي مع البلوتوث وLogitech. مع السونار ينقل مخرج السونار نفسه. تفعّله من الإعدادات > Sound > **Follow the headset**. ولو تستخدم ميزة "Backup device switch" في SteelSeries GG، شغّل وحدة منهم بس.

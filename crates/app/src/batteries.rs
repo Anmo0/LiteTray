@@ -48,12 +48,13 @@ impl Kind {
 
     /// "Charge your …" in the low-battery notice.
     pub fn noun(self) -> &'static str {
+        use litetray_core::lang::tr;
         match self {
-            Kind::Mouse => "mouse",
-            Kind::Headset => "headset",
-            Kind::Keyboard => "keyboard",
-            Kind::Controller => "controller",
-            Kind::Other => "device",
+            Kind::Mouse => tr("mouse"),
+            Kind::Headset => tr("headset"),
+            Kind::Keyboard => tr("keyboard"),
+            Kind::Controller => tr("controller"),
+            Kind::Other => tr("device"),
         }
     }
 }

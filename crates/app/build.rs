@@ -1,5 +1,9 @@
 fn main() {
-    slint_build::compile("ui/app.slint").expect("slint");
+    // The Arabic texts are one file for the windows and the Rust code (litetray_core::lang).
+    let config = slint_build::CompilerConfiguration::new()
+        .with_bundled_translations("../core/lang")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    slint_build::compile_with_config("ui/app.slint", config).expect("slint");
     write_version_header();
     embed_resource::compile("litetray.rc", embed_resource::NONE).manifest_optional().expect("resources");
 }

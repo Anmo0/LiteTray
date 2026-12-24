@@ -45,7 +45,7 @@ impl App {
                     // "Charge your mouse" with the device's own glyph, not a warning sign.
                     let kind = s.kind.noun();
                     let tint = battery_tint(r.percent as u32, false, self.settings.low_battery);
-                    let (title, text) = (format!("Charge your {kind}"), format!("{} is at {}%.", s.name, r.percent));
+                    let (title, text) = (fill("Charge your {}", &[&kind]), fill("{0} is at {1}%.", &[&s.name, &r.percent]));
                     let n = Notice::new(device_glyph(s.kind), notice::RED, &format!("{title}: {text}")).detail(&s.name).value(&format!("{}%", r.percent), Some(r.percent));
                     alerts.push((n, title, text, s.kind, tint));
                 }
@@ -142,9 +142,15 @@ impl App {
             .map(|s| (s.key.clone(), s.name.clone(), s.kind))
             .collect();
         if !k.is_empty() && !out.iter().any(|c| c.0 == *k) {
-            out.push((k.clone(), format!("{} (off now)", self.settings.headset_name), batteries::Kind::Headset));
+            out.push((k.clone(), fill("{} (off now)", &[&self.settings.headset_name]), batteries::Kind::Headset));
         }
         out
+    }
+
+    /// The plain name of a device the headset switch can watch (its label may say more).
+    pub(crate) fn battery_name(&self, key: &str) -> Option<String> {
+        let known = self.batteries.iter().find(|s| s.key == key).map(|s| s.name.clone());
+        known.or_else(|| (self.settings.headset_key == key).then(|| self.settings.headset_name.clone()))
     }
 
     /// The devices this PC has, as listed in Settings (and by index in its toggle callback):
@@ -164,11 +170,11 @@ impl App {
                     batteries::Level::Battery(r) => (
                         format!("{}%", r.percent),
                         taskbar::battery_glyph(r.percent as u32, r.charging).to_string(),
-                        if r.charging { "Charging" } else { "On battery" },
+                        if r.charging { tr("Charging") } else { tr("On battery") },
                         battery_tint(r.percent as u32, r.charging, self.settings.low_battery),
                     ),
-                    batteries::Level::Connected => (String::new(), String::new(), "Connected", 0xFFFFFF),
-                    batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), "Not found", 0xFFFFFF),
+                    batteries::Level::Connected => (String::new(), String::new(), tr("Connected"), 0xFFFFFF),
+                    batteries::Level::Unknown => ("\u{2014}".to_string(), String::new(), tr("Not found"), 0xFFFFFF),
                 };
                 // For the card's other looks: the level to draw, or -1 for no reading.
                 let (level, charging) = match &s.level {

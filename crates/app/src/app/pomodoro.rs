@@ -209,9 +209,9 @@ impl App {
     /// The tray menu's label for the click action.
     pub(crate) fn pomodoro_menu_label(&self) -> &'static str {
         match self.pomodoro.state {
-            State::Ready => "Start Pomodoro",
-            State::Running { .. } => "Pause Pomodoro",
-            State::Paused { .. } => "Resume Pomodoro",
+            State::Ready => tr("Start Pomodoro"),
+            State::Running { .. } => tr("Pause Pomodoro"),
+            State::Paused { .. } => tr("Resume Pomodoro"),
         }
     }
 

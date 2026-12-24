@@ -5,6 +5,7 @@
 //! the download becomes litetray.exe, and the new process (started with `--after-update <pid>`)
 //! waits for this one to exit and deletes the old file.
 
+use litetray_core::lang::{fill, tr};
 use litetray_core::update::{is_newer, parse_latest, parse_newest, parse_sha256_file, Release};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -71,32 +72,32 @@ fn check(beta: bool) -> Result<Option<Release>, String> {
     let url = if beta { RELEASES_URL } else { LATEST_URL };
     let body = crate::net::get(url, "application/vnd.github+json", 15_000)?;
     let text = String::from_utf8_lossy(&body);
-    let r = if beta { parse_newest(&text) } else { parse_latest(&text) }.ok_or("no usable release on GitHub")?;
+    let r = if beta { parse_newest(&text) } else { parse_latest(&text) }.ok_or(tr("no usable release on GitHub"))?;
     Ok(is_newer(&r.version, env!("LT_VERSION")).then_some(r))
 }
 
 fn install(r: &Release) -> Result<(), String> {
     let sums = crate::net::get(&r.sha_url, "application/octet-stream", 15_000)?;
-    let want = parse_sha256_file(&String::from_utf8_lossy(&sums)).ok_or("the release's checksum file is unreadable")?;
+    let want = parse_sha256_file(&String::from_utf8_lossy(&sums)).ok_or(tr("the release's checksum file is unreadable"))?;
     let exe_bytes = crate::net::get(&r.exe_url, "application/octet-stream", 60_000)?;
     let got: String = Sha256::digest(&exe_bytes).iter().map(|b| format!("{b:02x}")).collect();
     if got != want {
-        return Err("the download doesn't match the release's checksum, so it wasn't installed".into());
+        return Err(tr("the download doesn't match the release's checksum, so it wasn't installed").into());
     }
     if exe_bytes.len() < 1024 * 1024 || &exe_bytes[..2] != b"MZ" {
-        return Err("the download isn't a Windows program".into());
+        return Err(tr("the download isn't a Windows program").into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let (new, old) = sidecars(&exe);
-    std::fs::write(&new, &exe_bytes).map_err(|e| format!("can't write next to LiteTray ({e}); download it from the release page instead"))?;
+    std::fs::write(&new, &exe_bytes).map_err(|e| fill("can't write next to LiteTray ({}); download it from the release page instead", &[&e]))?;
     let _ = std::fs::remove_file(&old);
     std::fs::rename(&exe, &old).map_err(|e| {
         let _ = std::fs::remove_file(&new);
-        format!("can't replace LiteTray ({e})")
+        fill("can't replace LiteTray ({})", &[&e])
     })?;
     if let Err(e) = std::fs::rename(&new, &exe) {
         let _ = std::fs::rename(&old, &exe);
-        return Err(format!("can't put the new version in place ({e})"));
+        return Err(fill("can't put the new version in place ({})", &[&e]));
     }
     std::process::Command::new(&exe)
         .args(["--after-update", &std::process::id().to_string()])
@@ -104,7 +105,7 @@ fn install(r: &Release) -> Result<(), String> {
         .map_err(|e| {
             let _ = std::fs::rename(&exe, &new);
             let _ = std::fs::rename(&old, &exe);
-            format!("can't start the new version ({e})")
+            fill("can't start the new version ({})", &[&e])
         })?;
     Ok(())
 }

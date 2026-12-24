@@ -101,7 +101,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
             .or_else(|| if old_key.is_empty() { choices.iter().find(|c| c.2 == batteries::Kind::Headset).or(choices.first()) } else { None });
         if let Some((k, n, _)) = pick {
             a.settings.headset_key = k.clone();
-            a.settings.headset_name = n.trim_end_matches(" (off now)").to_string();
+            a.settings.headset_name = a.battery_name(k).unwrap_or_else(|| n.clone());
         }
         let names: Vec<String> = a.settings.setups.iter().map(|s| s.name.clone()).collect();
         let new_device = a.settings.headset_key != old_key;
@@ -158,14 +158,14 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         if let Some(m) = a.monitors.get(i as usize) {
             a.settings.notice_monitor = m.edid.clone();
             save_settings(&a.settings);
-            a.notice("Notices show here");
+            a.notice(tr("Notices show here"));
         }
     }));
     // A new look shows itself at once.
     w.on_notice_style_changed(|i| with_app(move |a| {
         a.settings.notice_style = (i.max(0) as u32).min(notice::STYLES.len() as u32 - 1);
         save_settings(&a.settings);
-        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, "Brightness 60%").value("60%", Some(60)), osd::SHORT_MS);
+        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), osd::SHORT_MS);
     }));
     w.on_notice_all_toggled(|on| with_app(move |a| {
         a.settings.notice_all = on;
@@ -194,6 +194,8 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.dress_settings();
         a.update_settings_window();
     }));
+    // Posted: the list it was picked from is replaced by the other language's.
+    w.on_language_changed(|i| post(move |a| a.set_language(i == 1)));
     w.on_start_with_windows_toggled(|on| {
         let _ = sys::set_start_with_windows(on);
     });
@@ -219,16 +221,16 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     // Builds the prompt off the UI thread (the device list reads every HID device), then copies it.
     w.on_copy_ai_prompt(|| {
         with_app(|a| {
-            a.ai_prompt_status = "Reading the devices on this PC…".into();
+            a.ai_prompt_status = tr("Reading the devices on this PC…").into();
             a.update_settings_window();
         });
         std::thread::spawn(|| {
             let text = litetray_core::ai_prompt::build(env!("LT_VERSION"), &batteries::device_report());
             post(move |a| {
                 a.ai_prompt_status = if layout_fix::copy_text(a.hwnd, &text) {
-                    "Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini.".into()
+                    tr("Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini.").into()
                 } else {
-                    "Couldn't reach the clipboard. Try again.".into()
+                    tr("Couldn't reach the clipboard. Try again.").into()
                 };
                 a.update_settings_window();
             });
@@ -244,12 +246,12 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
                 open_uri(PCWSTR(p.as_ptr()));
             }
             post(move |a| {
-                a.usage_status = if saved { "Saved to usage.txt in LiteTray's settings folder.".into() } else { "Couldn't save usage.txt.".into() };
+                a.usage_status = if saved { tr("Saved to usage.txt in LiteTray's settings folder.").into() } else { tr("Couldn't save usage.txt.").into() };
                 a.update_settings_window();
             });
         });
         if started {
-            a.usage_status = format!("Measuring for {} minutes. Use your PC as usual; the results open by themselves.", usage::MINUTES);
+            a.usage_status = measuring();
             a.update_settings_window();
         }
     }));
@@ -361,7 +363,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         }
     }));
     w.on_check_now(|| with_app(|a| {
-        a.update_status = "Checking\u{2026}".into();
+        a.update_status = tr("Checking…").into();
         a.update_settings_window();
         let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
     }));

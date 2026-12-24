@@ -1,0 +1,177 @@
+// The slider and the drop-down list for a window that reads from the right. The ones Slint brings
+// always run from the left; these look like them, turned around.
+import { ScrollView, ComboBox, Palette } from "std-widgets.slint";
+import { Dir } from "dir.slint";
+
+// 0 to 100, growing towards the left.
+export component SliderFromRight inherits Rectangle {
+    in property <float> from;
+    in property <string> label;
+    callback moved(float);
+    property <float> value: root.from;
+    changed from => { root.value = root.from; }
+    property <length> span: root.width - 20px;
+    function set(v: float) {
+        let to = clamp(v, 0, 100);
+        if to != root.value { root.value = to; root.moved(to); }
+    }
+    min-height: 20px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.value);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 1;
+    accessible-action-set-value(v) => { if v.is-float() { root.set(v.to-float()); } }
+    accessible-action-increment => { root.set(root.value + 1); }
+    accessible-action-decrement => { root.set(root.value - 1); }
+    forward-focus: keys;
+
+    Rectangle { x: 10px; width: root.span; height: 4px; border-radius: 2px; background: Palette.border; }
+    Rectangle { x: thumb.x + 10px; width: root.width - 10px - self.x; height: 4px; border-radius: 2px; background: Palette.accent-background; }
+    thumb := Rectangle {
+        x: root.span * (1 - clamp(root.value, 0, 100) / 100);
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Palette.border;
+        background: Palette.color-scheme == ColorScheme.dark ? #454545 : #ffffff;
+        Rectangle {
+            width: ta.pressed || keys.has-focus ? 10px : (ta.has-hover ? 14px : 12px);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Palette.accent-background;
+            animate width { duration: 150ms; }
+        }
+    }
+    keys := FocusScope {
+        x: 0; y: 0; width: 0px; height: 0px;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.UpArrow { root.set(root.value + 1); return accept; }
+            if e.text == Key.RightArrow || e.text == Key.DownArrow { root.set(root.value - 1); return accept; }
+            if e.text == Key.Home { root.set(0); return accept; }
+            if e.text == Key.End { root.set(100); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea {
+        // How far from the thumb's middle it was taken hold of.
+        property <length> held;
+        function follow() { root.set((root.width - 10px - (self.mouse-x - self.held)) / root.span * 100); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                keys.focus();
+                let off = self.mouse-x - thumb.x - 10px;
+                self.held = abs(off / 1px) <= 10 ? off : 0px;
+                self.follow();
+            }
+        }
+        moved => { self.follow(); }
+    }
+}
+
+component ListFromRight inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback selected();
+    property <int> lines: min(6, root.model.length);
+    property <length> line: 32px;
+    property <bool> open;
+    function pick(i: int) {
+        if i >= 0 && i < root.model.length { root.current-index = i; root.selected(); }
+    }
+    function show-list() { if root.model.length > 0 { list.show(); } }
+    min-width: 90px;
+    min-height: 32px;
+    horizontal-stretch: 1;
+    accessible-role: combobox;
+    accessible-value: now.text;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-expand => { root.show-list(); }
+    forward-focus: keys;
+    background: ta.has-hover ? Palette.foreground.with-alpha(0.09) : Palette.control-background;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Palette.border;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { root.pick(root.current-index - 1); return accept; }
+            if e.text == Key.DownArrow { root.pick(root.current-index + 1); return accept; }
+            if e.text == Key.Return || e.text == Key.Space { root.show-list(); return accept; }
+            return reject;
+        }
+        ta := TouchArea { clicked => { keys.focus(); root.show-list(); } }
+    }
+    Text { x: 11px; width: 12px; height: 100%; text: "\u{E70D}"; font-family: "Segoe Fluent Icons"; font-size: 10px; vertical-alignment: center; color: Palette.foreground.with-alpha(0.7); }
+    now := Text {
+        x: 30px; width: parent.width - 41px; height: 100%;
+        text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+        color: Palette.control-foreground;
+    }
+    if keys.has-focus: Rectangle { border-radius: 3px; border-width: 2px; border-color: Palette.foreground; }
+
+    list := PopupWindow {
+        x: 0;
+        y: -4px;
+        width: root.width;
+        height: root.lines * root.line + 8px;
+        close-policy: close-on-click-outside;
+        forward-focus: inside;
+        inside := FocusScope {
+            changed has-focus => { root.open = self.has-focus; }
+            key-pressed(e) => {
+                if e.text == Key.UpArrow { root.pick(root.current-index - 1); return accept; }
+                if e.text == Key.DownArrow { root.pick(root.current-index + 1); return accept; }
+                if e.text == Key.Return || e.text == Key.Escape { list.close(); return accept; }
+                return reject;
+            }
+            Rectangle {
+                background: Palette.color-scheme == ColorScheme.dark ? #2c2c2c : #f9f9f9;
+                border-radius: 7px;
+                border-width: 1px;
+                border-color: Palette.border;
+                ScrollView {
+                    // The entry in use is among those in view.
+                    content-y: -max(0, root.current-index - root.lines + 1) * root.line;
+                    VerticalLayout {
+                        alignment: start;
+                        padding: 4px;
+                        for t[i] in root.model: Rectangle {
+                            height: root.line;
+                            border-radius: 4px;
+                            background: over.has-hover || i == root.current-index ? Palette.foreground.with-alpha(0.08) : transparent;
+                            if i == root.current-index: Rectangle { x: parent.width - 3px; width: 3px; height: 16px; border-radius: 1.5px; background: Palette.accent-background; }
+                            Text {
+                                x: 8px;
+                                // Clear of the scroll bar.
+                                width: parent.width - (root.model.length > root.lines ? 26px : 20px);
+                                height: 100%;
+                                text: t;
+                                color: Palette.foreground;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            over := TouchArea { clicked => { root.pick(i); list.close(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The drop-down list of the Settings window, for either direction.
+export component Drop inherits VerticalLayout {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback selected();
+    if !Dir.rtl: ComboBox { min-width: 90px; model: root.model; current-index <=> root.current-index; selected => { root.selected(); } }
+    if Dir.rtl: ListFromRight { model: root.model; current-index <=> root.current-index; selected => { root.selected(); } }
+}

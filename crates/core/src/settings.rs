@@ -46,6 +46,8 @@ pub struct Settings {
     pub obs_sync: bool,
     /// Apollo (game streaming): a panel switch starts and stops its service.
     pub apollo: bool,
+    /// The interface in Arabic (`language = ar`), else in English.
+    pub arabic: bool,
     /// Prayer times on the taskbar, with a card of today's times.
     pub prayer: bool,
     /// City for prayer times (see prayer::CITIES).
@@ -139,6 +141,7 @@ impl Default for Settings {
             voicemeeter: false,
             obs_sync: false,
             apollo: false,
+            arabic: false,
             prayer: true,
             prayer_city: "Riyadh".into(),
             prayer_lang: "ar".into(),
@@ -201,6 +204,7 @@ impl Settings {
         o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
         o += &format!("sonar = {}\nvoicemeeter = {}\nobs_sync = {}\n", self.sonar, self.voicemeeter, self.obs_sync);
         o += &format!("apollo = {}\n", self.apollo);
+        o += &format!("language = {}\n", if self.arabic { "ar" } else { "en" });
         let iq: Vec<String> = self.iqama.iter().map(u32::to_string).collect();
         o += &format!("prayer = {}\nprayer_city = {}\nprayer_lang = {}\niqama = {}\n", self.prayer, self.prayer_city, self.prayer_lang, iq.join(","));
         o += &format!("prayer_style = {}\nprayer_notice = {}\n", PRAYER_STYLES[(self.prayer_style as usize).min(PRAYER_STYLES.len() - 1)], self.prayer_notice);
@@ -318,6 +322,7 @@ impl Settings {
                         }
                     }
                     "apollo" => s.apollo = v == "true",
+                    "language" => s.arabic = v.eq_ignore_ascii_case("ar"),
                     "prayer" => s.prayer = v != "false",
                     "prayer_city" if !v.is_empty() => s.prayer_city = v,
                     "prayer_lang" if !v.is_empty() => s.prayer_lang = v,
@@ -534,6 +539,7 @@ mod tests {
             voicemeeter: false,
             obs_sync: true,
             apollo: true,
+            arabic: true,
             prayer: false,
             prayer_city: "Jazan".into(),
             prayer_lang: "en".into(),

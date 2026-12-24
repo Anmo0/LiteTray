@@ -56,8 +56,8 @@ impl App {
             .flat_map(|s| s.outputs.iter().map(|d| Choice { name: litetray_core::sonar::short_name(&d.name).into(), active: s.current.as_deref() == Some(d.id.as_str()) }))
             .collect();
         sync(f.get_outputs(), outputs, |m| f.set_outputs(m));
-        let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| "Output".into());
-        let short = if self.master_is_sonar() { "Sonar master".to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
+        let out = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.clone()).unwrap_or_else(|| tr("Output").into());
+        let short = if self.master_is_sonar() { tr("Sonar master").to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
         self.update_sliders();
         f.set_link(self.settings.brightness_link);

@@ -1,5 +1,6 @@
 // The way around the Settings window: the sidebar that says what every tool is doing. The tools
 // are in groups that belong together, daily ones first, with General set apart at the bottom.
+import { Dir } from "dir.slint";
 import { Palette } from "std-widgets.slint";
 import { Prefs } from "settings_state.slint";
 import { Tone, Glyph, Press, Level } from "settings_parts.slint";
@@ -9,14 +10,14 @@ export struct PageInfo { icon: string, text: string }
 export global Pages {
     // By page number (Prefs.page).
     out property <[PageInfo]> all: [
-        { icon: "\u{E713}", text: "General" },
-        { icon: "\u{E767}", text: "Sound" },
-        { icon: "\u{E706}", text: "Display" },
-        { icon: "\u{E83F}", text: "Batteries" },
-        { icon: "\u{E787}", text: "Prayer times" },
-        { icon: "\u{E916}", text: "Pomodoro" },
-        { icon: "\u{E765}", text: "Keyboard" },
-        { icon: "\u{E71B}", text: "Integrations" },
+        { icon: "\u{E713}", text: @tr("General") },
+        { icon: "\u{E767}", text: @tr("Sound") },
+        { icon: "\u{E706}", text: @tr("Display") },
+        { icon: "\u{E83F}", text: @tr("Batteries") },
+        { icon: "\u{E787}", text: @tr("Prayer times") },
+        { icon: "\u{E916}", text: @tr("Pomodoro") },
+        { icon: "\u{E765}", text: @tr("Keyboard") },
+        { icon: "\u{E71B}", text: @tr("Integrations") },
     ];
     // The order they are listed in; -1 is the space between two groups. General comes last.
     out property <[int]> order: [1, 2, 3, -1, 4, 5, -1, 6, 7];
@@ -32,18 +33,18 @@ component Item inherits Press {
     Rectangle {
         border-radius: 10px;
         background: root.on ? Tone.chosen : (parent.has-hover ? Tone.hover : transparent);
-        if root.on: Rectangle { x: 0; width: 3px; height: 20px; border-radius: 1.5px; background: Tone.accent; }
+        if root.on: Rectangle { x: Dir.x(0px, self.width, parent.width); width: 3px; height: 20px; border-radius: 1.5px; background: Tone.accent; }
         HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 14px;
+            padding-left: Dir.rtl ? 14px : 16px;
+            padding-right: Dir.rtl ? 16px : 14px;
             spacing: 14px;
             Glyph { text: Pages.all[root.n].icon; font-size: 18px; width: 20px; color: root.on ? Tone.ink : Tone.dim; }
-            VerticalLayout {
+            VerticalLayout { layout-order: Dir.at(1);
                 alignment: center;
                 horizontal-stretch: 1;
                 spacing: 1px;
-                Text { text: Pages.all[root.n].text; font-size: 14px; font-weight: root.on ? 600 : 400; overflow: elide; }
-                if Prefs.live[root.n].text != "": Text { text: Prefs.live[root.n].text; font-size: 12px; color: Prefs.live[root.n].tone == 3 ? Tone.dim : Tone.of(Prefs.live[root.n].tone); overflow: elide; }
+                Text { horizontal-alignment: Dir.start; text: Pages.all[root.n].text; font-size: 14px; font-weight: root.on ? 600 : 400; overflow: elide; }
+                if Prefs.live[root.n].text != "": Text { horizontal-alignment: Dir.start; text: Prefs.live[root.n].text; font-size: 12px; color: Prefs.live[root.n].tone == 3 ? Tone.dim : Tone.of(Prefs.live[root.n].tone); overflow: elide; }
                 if root.bars && root.n != 3 && Prefs.live[root.n].level >= 0: VerticalLayout {
                     padding-top: 7px;
                     Level { value: Prefs.live[root.n].level; fill: Prefs.live[root.n].tone == 0 ? Tone.dim : Tone.of(Prefs.live[root.n].tone); }
@@ -52,7 +53,7 @@ component Item inherits Press {
                 if root.bars && root.n == 3 && Prefs.board-read > 0: HorizontalLayout {
                     padding-top: 7px;
                     spacing: 6px;
-                    for i in min(3, Prefs.board-read): Level { horizontal-stretch: 1; value: Prefs.board-batteries[i].level / 100; fill: Prefs.board-batteries[i].charging ? Tone.green : (Prefs.board-batteries[i].low ? Tone.red : Tone.dim); }
+                    for i in min(3, Prefs.board-read): Level { layout-order: Dir.at(i); horizontal-stretch: 1; value: Prefs.board-batteries[i].level / 100; fill: Prefs.board-batteries[i].charging ? Tone.green : (Prefs.board-batteries[i].low ? Tone.red : Tone.dim); }
                 }
             }
         }

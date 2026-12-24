@@ -78,7 +78,11 @@ impl App {
         let p = w.global::<Prefs>();
         // The same places as in settings_nav.slint and settings_board.slint.
         let panes = match (p.get_style(), p.get_page() < 0) {
-            (0, _) => vec![(8.0 * s, 8.0 * s, 256.0 * s, 0.0, 20.0 * s)],
+            // The sidebar, on the right in Arabic.
+            (0, _) => {
+                let x = if lang::arabic() { w.window().size().width as f32 - 264.0 * s } else { 8.0 * s };
+                vec![(x, 8.0 * s, 256.0 * s, 0.0, 20.0 * s)]
+            }
             (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
             _ => Vec::new(),
         };

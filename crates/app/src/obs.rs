@@ -5,6 +5,7 @@
 //! The port and password come from OBS's own `obs-websocket/config.json` at connect time; the
 //! password is used only for the login handshake and never stored or logged.
 
+use litetray_core::lang::tr;
 use serde_json::{json, Value};
 use std::net::TcpStream;
 use std::sync::mpsc::{channel, Sender};
@@ -99,7 +100,7 @@ impl Conn {
             match self.ws.read().map_err(|e| format!("read: {e}"))? {
                 Message::Text(t) => return serde_json::from_str(&t).map_err(|e| format!("json: {e}")),
                 Message::Ping(_) | Message::Pong(_) => continue,
-                Message::Close(_) => return Err("OBS closed the connection".into()),
+                Message::Close(_) => return Err(tr("OBS closed the connection").into()),
                 _ => continue,
             }
         }
@@ -125,9 +126,9 @@ impl Conn {
 }
 
 fn connect() -> Result<Conn, String> {
-    let (enabled, port, auth, password) = config().ok_or("OBS WebSocket settings not found")?;
+    let (enabled, port, auth, password) = config().ok_or(tr("OBS WebSocket settings not found"))?;
     if !enabled {
-        return Err("OBS WebSocket server is off (OBS: Tools > WebSocket Server Settings)".into());
+        return Err(tr("OBS WebSocket server is off (OBS: Tools > WebSocket Server Settings)").into());
     }
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| format!("connect: {e}"))?;
@@ -139,7 +140,7 @@ fn connect() -> Result<Conn, String> {
     let mut identify = json!({ "rpcVersion": 1, "eventSubscriptions": 0 });
     if let Some(a) = hello["d"]["authentication"].as_object() {
         if !auth || password.is_empty() {
-            return Err("OBS asks for a password but none is set in its config".into());
+            return Err(tr("OBS asks for a password but none is set in its config").into());
         }
         let (salt, challenge) = (a["salt"].as_str().unwrap_or(""), a["challenge"].as_str().unwrap_or(""));
         identify["authentication"] = json!(auth_string(&password, salt, challenge));
@@ -147,7 +148,7 @@ fn connect() -> Result<Conn, String> {
     c.ws.send(Message::Text(json!({ "op": 1, "d": identify }).to_string())).map_err(|e| format!("send: {e}"))?;
     let ok = c.read_json()?;
     if ok["op"] != 2 {
-        return Err("OBS refused the login".into());
+        return Err(tr("OBS refused the login").into());
     }
     Ok(c)
 }
@@ -185,7 +186,7 @@ pub fn apply(scene: &str, audio: &[(String, String)]) -> Outcome {
 /// each named input. Changes nothing.
 pub fn status(inputs: &[&str]) -> Result<String, String> {
     if !obs_running() {
-        return Err("OBS isn't running".into());
+        return Err(tr("OBS isn't running").into());
     }
     let mut c = connect()?;
     let ver = c.request("GetVersion", json!({}))?;

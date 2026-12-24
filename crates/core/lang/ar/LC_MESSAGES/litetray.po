@@ -1,0 +1,1112 @@
+# LiteTray in Arabic. One file for the windows (@tr in crates/app/ui) and the Rust code
+# (litetray_core::lang). A test there says which text has no translation or is used no more.
+msgid ""
+msgstr ""
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
+
+# How this language reads: "ltr" or "rtl" (ui/dir.slint turns the windows around by it).
+msgid "ltr"
+msgstr "rtl"
+
+# ---- Pages and tiles ----
+msgid "General"
+msgstr "عام"
+
+msgid "Sound"
+msgstr "الصوت"
+
+msgid "Display"
+msgstr "الشاشة"
+
+msgid "Batteries"
+msgstr "البطاريات"
+
+msgid "Prayer times"
+msgstr "مواقيت الصلاة"
+
+msgid "Pomodoro"
+msgstr "بومودورو"
+
+msgid "Keyboard"
+msgstr "لوحة المفاتيح"
+
+msgid "Integrations"
+msgstr "التكامل مع البرامج"
+
+msgid "LiteTray Settings"
+msgstr "إعدادات LiteTray"
+
+msgid "{} settings"
+msgstr "إعدادات {}"
+
+msgid "Back"
+msgstr "رجوع"
+
+msgid "Off"
+msgstr "متوقف"
+
+msgid "None"
+msgstr "لا يوجد"
+
+msgid "Not available"
+msgstr "غير متاح"
+
+msgid "Volume"
+msgstr "مستوى الصوت"
+
+msgid "Brightness"
+msgstr "السطوع"
+
+# ---- General ----
+msgid "LiteTray's language"
+msgstr "لغة البرنامج"
+
+msgid "Settings, the menu, messages and notices. Changes at once."
+msgstr "الإعدادات والقائمة والرسائل والتنبيهات. تتغير فورًا."
+
+msgid "Start and taskbar"
+msgstr "بدء التشغيل وشريط المهام"
+
+msgid "Start with Windows"
+msgstr "التشغيل مع ويندوز"
+
+msgid "LiteTray starts as soon as you sign in."
+msgstr "يعمل البرنامج بمجرد تسجيل دخولك."
+
+msgid "Icons next to the clock"
+msgstr "الأيقونات بجانب الساعة"
+
+msgid "Windows decides which ones stay in view."
+msgstr "ويندوز هو من يحدد الأيقونات التي تبقى ظاهرة."
+
+msgid "Choose in Windows"
+msgstr "اختر من ويندوز"
+
+msgid "Countdown size"
+msgstr "حجم العداد"
+
+msgid "The prayer and Pomodoro times on the taskbar."
+msgstr "وقت الصلاة والبومودورو على شريط المهام."
+
+msgid "Normal"
+msgstr "عادي"
+
+msgid "Large"
+msgstr "كبير"
+
+msgid "Larger"
+msgstr "أكبر"
+
+msgid "Messages on the screen"
+msgstr "الرسائل على الشاشة"
+
+msgid "Style"
+msgstr "الشكل"
+
+msgid "Volume, microphone and brightness. Pick one to see it."
+msgstr "الصوت والميكروفون والسطوع. اختر شكلًا لتراه."
+
+msgid "Clear glass"
+msgstr "زجاج شفاف"
+
+msgid "Colour glass"
+msgstr "زجاج ملون"
+
+msgid "Ring"
+msgstr "حلقة"
+
+msgid "Capsule"
+msgstr "كبسولة"
+
+msgid "Use it for every message"
+msgstr "استخدمه لكل الرسائل"
+
+msgid "Battery and updates too, instead of Windows notifications."
+msgstr "للبطارية والتحديثات أيضًا، بدل إشعارات ويندوز."
+
+msgid "Show them on"
+msgstr "الشاشة التي تظهر عليها"
+
+msgid "The main one"
+msgstr "الشاشة الرئيسية"
+
+msgid "This window"
+msgstr "هذه النافذة"
+
+msgid "Look"
+msgstr "المظهر"
+
+msgid "Both have the same settings."
+msgstr "الإعدادات نفسها في الشكلين."
+
+msgid "Live sidebar"
+msgstr "شريط جانبي حي"
+
+msgid "Home board"
+msgstr "لوحة رئيسية"
+
+msgid "Updates"
+msgstr "التحديثات"
+
+msgid "Version {}"
+msgstr "الإصدار {}"
+
+msgid "Version {} is ready"
+msgstr "الإصدار {} جاهز"
+
+msgid "Check now"
+msgstr "تحقق الآن"
+
+msgid "Update now"
+msgstr "حدّث الآن"
+
+msgid "Check for updates"
+msgstr "البحث عن تحديثات"
+
+msgid "Check automatically"
+msgstr "التحقق التلقائي"
+
+msgid "Looks at GitHub for a new version every 3 days."
+msgstr "يبحث في GitHub عن إصدار جديد كل 3 أيام."
+
+msgid "Looks for a new version every 3 days"
+msgstr "يبحث عن إصدار جديد كل 3 أيام"
+
+msgid "Check for updates automatically"
+msgstr "التحقق من التحديثات تلقائيًا"
+
+msgid "LiteTray's own style for every message"
+msgstr "شكل البرنامج لكل الرسائل"
+
+msgid "Get test versions first"
+msgstr "احصل على النسخ التجريبية أولًا"
+
+msgid "Releases marked as pre-release on GitHub, before everyone else."
+msgstr "الإصدارات التجريبية على GitHub، قبل الجميع."
+
+msgid "How light is it?"
+msgstr "ما مدى خفته؟"
+
+msgid "Measure what LiteTray uses"
+msgstr "قياس استهلاك البرنامج"
+
+msgid "Records its CPU, memory and handles for 10 minutes in usage.txt. Nothing is sent anywhere."
+msgstr "يسجل استهلاكه للمعالج والذاكرة والمقابض لمدة 10 دقائق في الملف usage.txt. لا يُرسل شيء لأي جهة."
+
+msgid "Measure"
+msgstr "قِس"
+
+msgid "Measuring for {} minutes. Use your PC as usual; the results open by themselves."
+msgstr "يستمر القياس {} دقائق. استخدم جهازك كالمعتاد، وستُفتح النتائج تلقائيًا."
+
+msgid "Saved to usage.txt in LiteTray's settings folder."
+msgstr "حُفظت النتائج في الملف usage.txt داخل مجلد إعدادات البرنامج."
+
+msgid "Couldn't save usage.txt."
+msgstr "تعذر حفظ الملف usage.txt."
+
+# ---- Sound ----
+msgid "Setups"
+msgstr "أوضاع الصوت"
+
+msgid "Setup {}"
+msgstr "وضع {}"
+
+msgid "Move up"
+msgstr "نقل لأعلى"
+
+msgid "Move down"
+msgstr "نقل لأسفل"
+
+msgid "Delete"
+msgstr "حذف"
+
+msgid "Calls output"
+msgstr "مخرج المكالمات"
+
+msgid "Discord, Teams and calls. Usually the same."
+msgstr "‏Discord وTeams والمكالمات. يكون عادةً المخرج نفسه."
+
+msgid "Pin Release"
+msgstr "تحرير التطبيقات المثبتة"
+
+msgid "Release apps pinned to one output, so every app follows this setup."
+msgstr "يحرر التطبيقات المثبتة على مخرج واحد، فتتبع كلها هذا الوضع."
+
+msgid "No setups yet"
+msgstr "لا توجد أوضاع بعد"
+
+msgid "Add another"
+msgstr "إضافة وضع آخر"
+
+msgid "A setup is where the sound goes. Pick your output in Windows, then add it."
+msgstr "الوضع هو المكان الذي يخرج منه الصوت. اختر المخرج من ويندوز ثم أضفه."
+
+msgid "A setup is where the sound goes. This adds what Windows plays to now."
+msgstr "الوضع هو المكان الذي يخرج منه الصوت. تُضيف هنا المخرج الذي يستخدمه ويندوز الآن."
+
+msgid "Add"
+msgstr "إضافة"
+
+msgid "Hotkey for the next setup"
+msgstr "اختصار الانتقال للوضع التالي"
+
+msgid "For example Ctrl+Alt+S or F13."
+msgstr "مثل Ctrl+Alt+S أو F13."
+
+msgid "Apply"
+msgstr "تطبيق"
+
+msgid "More options for each setup"
+msgstr "خيارات أكثر لكل وضع"
+
+msgid "On because a setup uses them."
+msgstr "مفعّلة لأن أحد الأوضاع يستخدمها."
+
+msgid "A separate calls output, and Pin Release."
+msgstr "مخرج منفصل للمكالمات، وتحرير التطبيقات المثبتة."
+
+msgid "Headset"
+msgstr "السماعة"
+
+msgid "Follow the headset"
+msgstr "اتبع السماعة"
+
+msgid "Turn it on and the sound moves to it; turn it off and it moves back."
+msgstr "شغّل السماعة فينتقل الصوت إليها، وأطفئها فيعود إلى مكانه."
+
+msgid "Which one"
+msgstr "أي سماعة"
+
+msgid "From the devices with a battery."
+msgstr "من الأجهزة التي لها بطارية."
+
+msgid "Pick a device"
+msgstr "اختر جهازًا"
+
+msgid "Setup when it's on"
+msgstr "الوضع عند تشغيلها"
+
+msgid "Setup when it's off"
+msgstr "الوضع عند إطفائها"
+
+msgid "Pick a setup"
+msgstr "اختر وضعًا"
+
+msgid "{} (off now)"
+msgstr "{} (مطفأة الآن)"
+
+msgid "{} (missing)"
+msgstr "{} (غير موجود)"
+
+msgid "Turn the headset on, then pick it here."
+msgstr "شغّل السماعة ثم اخترها من هنا."
+
+msgid "Sonar's output moves to the headset when it turns on, and to your speakers or monitor when it turns off."
+msgstr "ينتقل مخرج Sonar إلى السماعة عند تشغيلها، وإلى المكبرات أو الشاشة عند إطفائها."
+
+msgid "Add a sound setup for the headset and one for the speakers below first."
+msgstr "أضف أولًا وضعًا للسماعة ووضعًا للمكبرات من قسم أوضاع الصوت."
+
+msgid "Pick a setup for when it turns on and one for when it turns off."
+msgstr "اختر وضعًا لحالة التشغيل ووضعًا لحالة الإطفاء."
+
+msgid "Microphone"
+msgstr "الميكروفون"
+
+msgid "Mute it with a hotkey"
+msgstr "كتمه باختصار"
+
+msgid "Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted."
+msgstr "يعمل في أي مكان، حتى داخل الألعاب. تتحول أيقونة البرنامج إلى ميكروفون أحمر أثناء الكتم."
+
+msgid "Hotkey"
+msgstr "الاختصار"
+
+msgid "For the default microphones, the one Discord uses included."
+msgstr "للميكروفونات الافتراضية، ومنها الذي يستخدمه Discord."
+
+msgid "Keep its devices in your order"
+msgstr "تثبيت ترتيب أجهزته"
+
+msgid "Save the order again"
+msgstr "حفظ الترتيب من جديد"
+
+msgid "Arrange the devices in Sonar's Device Manager first, or after adding a headset or mic."
+msgstr "رتّب الأجهزة أولًا في إدارة الأجهزة داخل Sonar، أو بعد إضافة سماعة أو ميكروفون."
+
+msgid "Save"
+msgstr "حفظ"
+
+msgid "Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray puts your arrangement back, keeps your mic, and follows the headset turning on and off."
+msgstr "قد يغيّر Sonar ترتيب الأجهزة أو يعيد أجهزة استبعدتها. يعيد البرنامج ترتيبك، ويحافظ على ميكروفونك، ويتبع تشغيل السماعة وإطفاءها."
+
+msgid "Press Save to remember Sonar's devices as they are now."
+msgstr "اضغط حفظ ليتذكر البرنامج أجهزة Sonar كما هي الآن."
+
+msgid "Saved: {}"
+msgstr "المحفوظ: {}"
+
+msgid "mic {}"
+msgstr "الميكروفون {}"
+
+msgid "No output"
+msgstr "لا يوجد مخرج"
+
+msgid "Output"
+msgstr "المخرج"
+
+msgid "Sonar master"
+msgstr "الصوت العام في Sonar"
+
+msgid "Next setup: {}"
+msgstr "الوضع التالي: {}"
+
+msgid "Apps show here while they play sound."
+msgstr "تظهر التطبيقات هنا أثناء تشغيلها للصوت."
+
+msgid "Apps"
+msgstr "التطبيقات"
+
+msgid "All {} apps"
+msgstr "كل التطبيقات ({})"
+
+msgid "System sounds"
+msgstr "أصوات النظام"
+
+msgid "{} call"
+msgstr "مكالمة {}"
+
+msgid "{} sounds"
+msgstr "أصوات {}"
+
+msgid "Web page in an app"
+msgstr "صفحة ويب داخل تطبيق"
+
+msgid "Steam web pages"
+msgstr "صفحات Steam"
+
+msgid "OBS browser source"
+msgstr "متصفح OBS"
+
+msgid "Discord media"
+msgstr "وسائط Discord"
+
+msgid "File Explorer"
+msgstr "مستكشف الملفات"
+
+# ---- Display ----
+msgid "No monitor answers brightness control"
+msgstr "لا توجد شاشة تستجيب للتحكم بالسطوع"
+
+msgid "No monitor answers brightness control."
+msgstr "لا توجد شاشة تستجيب للتحكم بالسطوع."
+
+msgid "Monitors need DDC/CI turned on in their own menu."
+msgstr "يجب تفعيل DDC/CI من قائمة الشاشة نفسها."
+
+msgid "No answer"
+msgstr "لا تستجيب"
+
+msgid "Brighter or darker"
+msgstr "رفع السطوع وخفضه"
+
+msgid "From anywhere, 10% at a time."
+msgstr "من أي مكان، 10% في كل مرة."
+
+msgid "Move all monitors together"
+msgstr "تحريك كل الشاشات معًا"
+
+msgid "One slider moves them all."
+msgstr "شريط واحد يحركها كلها."
+
+msgid "Together"
+msgstr "معًا"
+
+msgid "{} monitors, together"
+msgstr "كل الشاشات معًا ({})"
+
+msgid "Keep the PC awake"
+msgstr "إبقاء الجهاز مستيقظًا"
+
+msgid "Keep awake"
+msgstr "إبقاء مستيقظًا"
+
+msgid "No sleep and no dark screen until you turn it off or restart."
+msgstr "لا ينام الجهاز ولا تنطفئ الشاشة حتى توقفه أو تعيد التشغيل."
+
+msgid "The range you like"
+msgstr "المدى الذي يناسبك"
+
+msgid "0% is"
+msgstr "‏0% تعني"
+
+msgid "100% is"
+msgstr "‏100% تعني"
+
+msgid "The monitor's own brightness at both ends of LiteTray's slider. Two monitors that differ can look the same this way."
+msgstr "سطوع الشاشة الفعلي عند طرفي شريط البرنامج. بهذا تبدو شاشتان مختلفتان متساويتين."
+
+# ---- Batteries ----
+msgid "Your devices"
+msgstr "أجهزتك"
+
+msgid "None right now"
+msgstr "لا يوجد شيء الآن"
+
+msgid "Connect a wireless mouse, keyboard or headset (Bluetooth, Logitech, Razer, SteelSeries, HyperX or Corsair)."
+msgstr "صِل ماوسًا أو لوحة مفاتيح أو سماعة لاسلكية (Bluetooth أو Logitech أو Razer أو SteelSeries أو HyperX أو Corsair)."
+
+msgid "No device with a battery is connected."
+msgstr "لا يوجد جهاز متصل له بطارية."
+
+msgid "Connected"
+msgstr "متصل"
+
+msgid "Connected, gives no reading"
+msgstr "متصل، ولا يعطي قراءة"
+
+msgid "{} gives no reading."
+msgstr "لا توجد قراءة من {}."
+
+msgid "Charging"
+msgstr "يشحن"
+
+msgid "On battery"
+msgstr "على البطارية"
+
+msgid "Low"
+msgstr "منخفضة"
+
+msgid "Low, charge it soon"
+msgstr "منخفضة، اشحنه قريبًا"
+
+msgid "Not found"
+msgstr "غير موجود"
+
+msgid "{}, hidden"
+msgstr "{}، مخفي"
+
+msgid "Show {} on the taskbar"
+msgstr "إظهار {} على شريط المهام"
+
+msgid "Turn one off to keep it off the taskbar."
+msgstr "أوقف أي جهاز لإخفائه من شريط المهام."
+
+msgid "Notice and card"
+msgstr "التنبيه والبطاقة"
+
+msgid "Tell me when one drops below"
+msgstr "نبهني عندما تنخفض عن"
+
+msgid "Once, then again after a charge."
+msgstr "مرة واحدة، ثم مرة أخرى بعد الشحن."
+
+msgid "Card style"
+msgstr "شكل البطاقة"
+
+msgid "The card you get from the batteries on the taskbar."
+msgstr "البطاقة التي تظهر عند الضغط على البطاريات في شريط المهام."
+
+msgid "Classic"
+msgstr "كلاسيكي"
+
+msgid "Bars"
+msgstr "أشرطة"
+
+msgid "Rings"
+msgstr "حلقات"
+
+msgid "Cells"
+msgstr "خلايا"
+
+msgid "Segments"
+msgstr "مقاطع"
+
+msgid "Is a device missing?"
+msgstr "هل ينقص جهاز؟"
+
+msgid "Send its details"
+msgstr "إرسال بياناته"
+
+msgid "Saves a list of the receivers and devices on this PC. Send it to the developer so the battery can be added."
+msgstr "يحفظ قائمة بالمستقبلات والأجهزة على هذا الجهاز. أرسلها إلى المطور ليضيف البطارية."
+
+msgid "Save list"
+msgstr "حفظ القائمة"
+
+msgid "Let your AI add it"
+msgstr "دع ذكاءك الاصطناعي يضيفه"
+
+msgid "Paste the prompt into an AI that can work on this PC, like Codex, Claude Code or Antigravity. It writes batteries.ini for LiteTray."
+msgstr "الصق النص في ذكاء اصطناعي يستطيع العمل على هذا الجهاز، مثل Codex أو Claude Code أو Antigravity. سيكتب ملف batteries.ini للبرنامج."
+
+msgid "Copy prompt"
+msgstr "نسخ النص"
+
+msgid "Reading the devices on this PC…"
+msgstr "جارٍ قراءة الأجهزة على هذا الجهاز…"
+
+msgid "Copied. Paste it into your AI, then open the battery flyout once it has written batteries.ini."
+msgstr "تم النسخ. الصقه في الذكاء الاصطناعي، ثم افتح بطاقة البطاريات بعد أن يكتب ملف batteries.ini."
+
+msgid "Couldn't reach the clipboard. Try again."
+msgstr "تعذر الوصول إلى الحافظة. حاول مرة أخرى."
+
+msgid "{} has no devices yet."
+msgstr "لا توجد أجهزة في {} بعد."
+
+msgid "{}: 1 device added."
+msgstr "أُضيف جهاز واحد من {}."
+
+msgid "{0}: {1} devices added."
+msgstr "عدد الأجهزة المضافة من {0}: {1}."
+
+msgid "Battery Status"
+msgstr "حالة البطاريات"
+
+msgid "Charge your {}"
+msgstr "اشحن {}"
+
+msgid "{0} is at {1}%."
+msgstr "بقي {1}% في {0}."
+
+msgid "mouse"
+msgstr "الماوس"
+
+msgid "headset"
+msgstr "السماعة"
+
+msgid "keyboard"
+msgstr "لوحة المفاتيح"
+
+msgid "controller"
+msgstr "يد التحكم"
+
+msgid "device"
+msgstr "الجهاز"
+
+# ---- Prayer times ----
+msgid "On the taskbar"
+msgstr "على شريط المهام"
+
+msgid "Show the next prayer on the taskbar"
+msgstr "إظهار الصلاة القادمة على شريط المهام"
+
+msgid "Turn it on to see the next prayer here and on the taskbar."
+msgstr "فعّلها لترى الصلاة القادمة هنا وعلى شريط المهام."
+
+msgid "{0}, {1}"
+msgstr "{0}، {1}"
+
+msgid "in {}"
+msgstr "بعد {}"
+
+msgid "Iqama in {}"
+msgstr "الإقامة بعد {}"
+
+msgid "City"
+msgstr "المدينة"
+
+msgid "Your city"
+msgstr "مدينتك"
+
+msgid "125 Saudi cities and towns. Umm al-Qura method, computed on this PC."
+msgstr "‏125 مدينة وبلدة سعودية. تُحسب على جهازك بطريقة أم القرى."
+
+msgid "Somewhere else"
+msgstr "مكان آخر"
+
+msgid "All 4,553 Saudi towns and villages are built in. For cities elsewhere only the name you type goes to open-meteo.com."
+msgstr "كل المدن والقرى السعودية (4,553) موجودة في البرنامج. للمدن خارجها يُرسل الاسم الذي تكتبه فقط إلى open-meteo.com."
+
+msgid "Search"
+msgstr "بحث"
+
+msgid "Searching…"
+msgstr "جارٍ البحث…"
+
+msgid "Pick your city:"
+msgstr "اختر مدينتك:"
+
+msgid "Pick your city (still looking outside Saudi Arabia…)"
+msgstr "اختر مدينتك (ما زال البحث جاريًا خارج السعودية…)"
+
+msgid "Pick your city (cities outside Saudi Arabia need an internet connection)"
+msgstr "اختر مدينتك (المدن خارج السعودية تحتاج إلى اتصال بالإنترنت)"
+
+msgid "No city found by that name."
+msgstr "لا توجد مدينة بهذا الاسم."
+
+msgid "Search failed: {}"
+msgstr "فشل البحث: {}"
+
+msgid "What you see"
+msgstr "ما يظهر لك"
+
+msgid "Notice at prayer time"
+msgstr "تنبيه عند دخول الوقت"
+
+msgid "On the screen for 3 seconds, in the look picked in General."
+msgstr "يظهر على الشاشة 3 ثوانٍ، بالشكل المختار في صفحة عام."
+
+msgid "Language"
+msgstr "اللغة"
+
+msgid "Of the prayer times and the Pomodoro."
+msgstr "لغة مواقيت الصلاة والبومودورو."
+
+msgid "The card you get from the prayer time on the taskbar."
+msgstr "البطاقة التي تظهر عند الضغط على وقت الصلاة في شريط المهام."
+
+msgid "Timeline"
+msgstr "خط زمني"
+
+msgid "Mihrab"
+msgstr "محراب"
+
+# ---- Pomodoro ----
+msgid "Show the timer on the taskbar"
+msgstr "إظهار المؤقت على شريط المهام"
+
+msgid "Turn it on for a focus timer here and on the taskbar."
+msgstr "فعّله ليظهر مؤقت التركيز هنا وعلى شريط المهام."
+
+msgid "Lengths"
+msgstr "المدد"
+
+msgid "Focus"
+msgstr "تركيز"
+
+msgid "Break"
+msgstr "استراحة"
+
+msgid "Starts on its own after each focus."
+msgstr "تبدأ تلقائيًا بعد كل جولة تركيز."
+
+msgid "min"
+msgstr "دقيقة"
+
+msgid "Now"
+msgstr "الآن"
+
+msgid "Ready"
+msgstr "جاهز"
+
+msgid "Paused"
+msgstr "متوقف مؤقتًا"
+
+msgid "Stopped"
+msgstr "توقفت"
+
+msgid "Start"
+msgstr "ابدأ"
+
+msgid "Pause"
+msgstr "إيقاف مؤقت"
+
+msgid "Resume"
+msgstr "استئناف"
+
+msgid "Stop"
+msgstr "إنهاء"
+
+msgid "Ready when you are"
+msgstr "جاهز متى ما أردت"
+
+msgid "Round finished"
+msgstr "اكتملت الجولة"
+
+msgid "Round stopped before the end"
+msgstr "توقفت الجولة قبل أن تكتمل"
+
+msgid "Focus paused"
+msgstr "التركيز متوقف مؤقتًا"
+
+msgid "Break paused"
+msgstr "الاستراحة متوقفة مؤقتًا"
+
+msgid "{0}, {1} left"
+msgstr "{0}، باقي {1}"
+
+msgid "Focus, then a break of {}"
+msgstr "تركيز، ثم استراحة {}"
+
+msgid "Click the timer"
+msgstr "اضغط على المؤقت"
+
+msgid "Starts, pauses or resumes a focus."
+msgstr "يبدأ التركيز أو يوقفه مؤقتًا أو يستأنفه."
+
+msgid "Right-click the timer"
+msgstr "اضغط عليه بالزر الأيمن"
+
+msgid "Stops it."
+msgstr "ينهيه."
+
+msgid "Hold the timer down"
+msgstr "اضغط عليه مطولًا"
+
+msgid "Opens its controls: skip, restart, minutes and lengths."
+msgstr "يفتح أدوات التحكم: التخطي والإعادة والدقائق والمدد."
+
+msgid "Sound at the end"
+msgstr "صوت عند النهاية"
+
+msgid "With the message that a focus or a break is over."
+msgstr "مع رسالة انتهاء التركيز أو الاستراحة."
+
+msgid "Start Pomodoro"
+msgstr "بدء البومودورو"
+
+msgid "Pause Pomodoro"
+msgstr "إيقاف البومودورو مؤقتًا"
+
+msgid "Resume Pomodoro"
+msgstr "استئناف البومودورو"
+
+msgid "Stop Pomodoro"
+msgstr "إنهاء البومودورو"
+
+msgid "Pomodoro controls"
+msgstr "أدوات البومودورو"
+
+# ---- Keyboard ----
+msgid "Shortcuts"
+msgstr "الاختصارات"
+
+msgid "Fix text typed in the wrong layout"
+msgstr "تصحيح النص المكتوب باللغة الخطأ"
+
+msgid "What it does"
+msgstr "ماذا يفعل"
+
+msgid "Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."
+msgstr "كتبت واللوحة على لغة أخرى؟ حدد النص واضغط الاختصار، فيُعاد كتابته وتتبدل لغة اللوحة أيضًا."
+
+msgid "Select the text, then press"
+msgstr "حدد النص ثم اضغط"
+
+msgid "Select the text, then press one of these."
+msgstr "حدد النص ثم اضغط أحد هذه الاختصارات."
+
+msgid "Off. Fixes text typed in the wrong layout."
+msgstr "متوقف. يصحح النص المكتوب باللغة الخطأ."
+
+msgid "Fix the selected text"
+msgstr "تصحيح النص المحدد"
+
+msgid "Always to Arabic"
+msgstr "تحويل إلى العربية دائمًا"
+
+msgid "Always to English"
+msgstr "تحويل إلى الإنجليزية دائمًا"
+
+msgid "Undo"
+msgstr "تراجع"
+
+msgid "In use by another app (radd?): {}"
+msgstr "يستخدمه برنامج آخر (ربما radd): {}"
+
+msgid "{} is used by another app (radd?). Close it and LiteTray's layout fix takes over."
+msgstr "الاختصار {} يستخدمه برنامج آخر (ربما radd). أغلقه ليعمل تصحيح اللغة في LiteTray."
+
+msgid "Layout fix: select the text first, then press the shortcut."
+msgstr "تصحيح اللغة: حدد النص أولًا ثم اضغط الاختصار."
+
+msgid "Layout fix can't type into an app run as administrator."
+msgstr "لا يستطيع تصحيح اللغة الكتابة في برنامج يعمل بصلاحيات المسؤول."
+
+msgid "Layout fix: the clipboard is busy, try again."
+msgstr "تصحيح اللغة: الحافظة مشغولة، حاول مرة أخرى."
+
+msgid "Can't read hotkey \"{}\"."
+msgstr "الاختصار \"{}\" غير مفهوم."
+
+msgid "{} is already used by another app."
+msgstr "الاختصار {} يستخدمه برنامج آخر."
+
+# ---- Integrations ----
+msgid "On this PC"
+msgstr "على هذا الجهاز"
+
+msgid "None of them"
+msgstr "لا يوجد أي منها"
+
+msgid "LiteTray works on its own; these only add to it."
+msgstr "يعمل البرنامج وحده، وهذه تضيف إليه فقط."
+
+msgid "Not installed"
+msgstr "غير مثبتة"
+
+msgid "Not on this PC: {}"
+msgstr "غير موجودة على هذا الجهاز: {}"
+
+msgid "Apps on this PC that LiteTray works with"
+msgstr "برامج على هذا الجهاز يعمل معها LiteTray"
+
+msgid "{} on"
+msgstr "المفعّل: {}"
+
+msgid "None on"
+msgstr "لا شيء مفعّل"
+
+msgid "Turn on the apps LiteTray should work with."
+msgstr "فعّل البرامج التي تريد أن يعمل معها LiteTray."
+
+msgid "Pick Sonar's output in the panel; the volume slider sets Sonar's master."
+msgstr "اختر مخرج Sonar من القائمة، ويتحكم شريط الصوت بالصوت العام في Sonar."
+
+msgid "Started in the background when a sound setup plays to it."
+msgstr "يعمل في الخلفية عندما يستخدمه أحد أوضاع الصوت."
+
+msgid "Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini)."
+msgstr "يبدّل المشهد ومداخل الصوت مع وضع الصوت (قواعد [obs] في ملف settings.ini)."
+
+msgid "Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck."
+msgstr "يُعاد تشغيله إذا توقف، مع خيار إعادة تشغيل المستكشف إذا علق تأثيره على شريط المهام."
+
+msgid "Its picture stays as your Windows wallpaper when you turn it off."
+msgstr "تبقى صورته خلفيةً لويندوز عندما تطفئه."
+
+msgid "A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once)."
+msgstr "زر في القائمة يشغّل بث الألعاب ويوقفه، ولا يعود Apollo يبدأ مع ويندوز (يطلب صلاحية المسؤول مرة واحدة)."
+
+# ---- The tray icon and its menu ----
+msgid "Settings"
+msgstr "الإعدادات"
+
+msgid "Mute microphone"
+msgstr "كتم الميكروفون"
+
+msgid "Update to {}"
+msgstr "التحديث إلى {}"
+
+msgid "Restart Explorer (clear the taskbar again)"
+msgstr "إعادة تشغيل المستكشف (لإعادة شفافية شريط المهام)"
+
+msgid "Exit"
+msgstr "خروج"
+
+msgid " · Mic muted"
+msgstr " · الميكروفون مكتوم"
+
+msgid " · Keep Awake on"
+msgstr " · الجهاز مستيقظ"
+
+# ---- Notices ----
+msgid "Notices show here"
+msgstr "تظهر التنبيهات هنا"
+
+msgid "Brightness {}"
+msgstr "السطوع {}"
+
+msgid "No DDC/CI monitors"
+msgstr "لا توجد شاشات تدعم DDC/CI"
+
+msgid "Microphone muted"
+msgstr "الميكروفون مكتوم"
+
+msgid "Microphone on"
+msgstr "الميكروفون يعمل"
+
+msgid "No microphone"
+msgstr "لا يوجد ميكروفون"
+
+msgid "Mic"
+msgstr "الميكروفون"
+
+msgid "No Sound Setups yet"
+msgstr "لا توجد أوضاع صوت بعد"
+
+msgid "Sound setup"
+msgstr "وضع الصوت"
+
+msgid "Sonar output"
+msgstr "مخرج Sonar"
+
+msgid "Sonar devices saved"
+msgstr "تم حفظ أجهزة Sonar"
+
+msgid "Sonar not reachable"
+msgstr "تعذر الوصول إلى Sonar"
+
+msgid "Sonar order restored"
+msgstr "أُعيد ترتيب أجهزة Sonar"
+
+msgid "New in Sonar: {}"
+msgstr "جديد في Sonar: {}"
+
+msgid "OBS → {0} (fixed {1})"
+msgstr "‏OBS → {0} (صُحح {1})"
+
+msgid "Starting Apollo…"
+msgstr "جارٍ تشغيل Apollo…"
+
+msgid "Stopping Apollo…"
+msgstr "جارٍ إيقاف Apollo…"
+
+msgid "Apollo is on"
+msgstr "تم تشغيل Apollo"
+
+msgid "Apollo is off"
+msgstr "تم إيقاف Apollo"
+
+msgid "Apollo didn't start"
+msgstr "لم يعمل Apollo"
+
+msgid "Apollo is still running"
+msgstr "ما زال Apollo يعمل"
+
+msgid "Apollo: use the switch in the panel to start and stop it"
+msgstr "‏Apollo: شغّله وأوقفه من الزر في القائمة"
+
+msgid "Apollo not set up: {}"
+msgstr "لم يكتمل إعداد Apollo: {}"
+
+msgid "TranslucentTB keeps closing. Tray menu: Restart Explorer"
+msgstr "يتكرر إغلاق TranslucentTB. من قائمة الأيقونة: إعادة تشغيل المستكشف"
+
+msgid "TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer"
+msgstr "أُعيد تشغيل TranslucentTB. الشريط ليس شفافًا؟ من قائمة الأيقونة: إعادة تشغيل المستكشف"
+
+msgid "Wallpaper kept for when Wallpaper Engine is off"
+msgstr "حُفظت الخلفية لوقت إطفاء Wallpaper Engine"
+
+msgid "LiteTray update"
+msgstr "تحديث LiteTray"
+
+msgid "LiteTray {} is ready"
+msgstr "الإصدار {} من LiteTray جاهز"
+
+msgid "Right-click the tray icon to update"
+msgstr "اضغط على الأيقونة بالزر الأيمن للتحديث"
+
+msgid "Version {} is ready. Right-click the tray icon and choose Update."
+msgstr "الإصدار {} جاهز. اضغط على الأيقونة بالزر الأيمن واختر التحديث."
+
+msgid "LiteTray {0} is available (you have {1})."
+msgstr "يتوفر الإصدار {0} (لديك {1})."
+
+msgid "You have the latest version ({})."
+msgstr "لديك أحدث إصدار ({})."
+
+msgid "Checking…"
+msgstr "جارٍ التحقق…"
+
+msgid "Couldn't check for updates: {}"
+msgstr "تعذر البحث عن تحديثات: {}"
+
+msgid "Downloading {}…"
+msgstr "جارٍ تنزيل {}…"
+
+msgid "Updating to {}…"
+msgstr "جارٍ التحديث إلى {}…"
+
+msgid "Update failed: {}"
+msgstr "فشل التحديث: {}"
+
+msgid "Update failed"
+msgstr "فشل التحديث"
+
+# ---- What went wrong ----
+msgid "App Pins can't be saved on this Windows build ({}). Sound Setups still switch outputs."
+msgstr "لا يمكن حفظ تثبيت التطبيقات على هذه النسخة من ويندوز ({}). ما زالت أوضاع الصوت تبدّل المخارج."
+
+msgid "App Pins can't be changed on this Windows build."
+msgstr "لا يمكن تغيير تثبيت التطبيقات على هذه النسخة من ويندوز."
+
+msgid "Couldn't save App Pins: {}"
+msgstr "تعذر حفظ تثبيت التطبيقات: {}"
+
+msgid "Couldn't restore App Pins: {}"
+msgstr "تعذرت استعادة تثبيت التطبيقات: {}"
+
+msgid "Output not found: {}"
+msgstr "المخرج غير موجود: {}"
+
+msgid "no usable release on GitHub"
+msgstr "لا يوجد إصدار صالح على GitHub"
+
+msgid "the release's checksum file is unreadable"
+msgstr "تعذرت قراءة ملف التحقق الخاص بالإصدار"
+
+msgid "the download doesn't match the release's checksum, so it wasn't installed"
+msgstr "الملف المنزّل لا يطابق ملف التحقق، لذلك لم يُثبَّت"
+
+msgid "the download isn't a Windows program"
+msgstr "الملف المنزّل ليس برنامج ويندوز"
+
+msgid "can't write next to LiteTray ({}); download it from the release page instead"
+msgstr "تعذرت الكتابة في مجلد البرنامج ({})، نزّله من صفحة الإصدارات"
+
+msgid "can't replace LiteTray ({})"
+msgstr "تعذر استبدال البرنامج ({})"
+
+msgid "can't put the new version in place ({})"
+msgstr "تعذر وضع الإصدار الجديد مكانه ({})"
+
+msgid "can't start the new version ({})"
+msgstr "تعذر تشغيل الإصدار الجديد ({})"
+
+msgid "can't reach {}"
+msgstr "تعذر الوصول إلى {}"
+
+msgid "request failed"
+msgstr "فشل الطلب"
+
+msgid "no connection ({})"
+msgstr "لا يوجد اتصال ({})"
+
+msgid "no reply ({})"
+msgstr "لا يوجد رد ({})"
+
+msgid "bad reply ({})"
+msgstr "رد غير صالح ({})"
+
+msgid "download cut off ({})"
+msgstr "انقطع التنزيل ({})"
+
+msgid "download too large"
+msgstr "الملف أكبر من المتوقع"
+
+msgid "couldn't read the service's permissions"
+msgstr "تعذرت قراءة صلاحيات الخدمة"
+
+msgid "administrator permission was not given"
+msgstr "لم تُمنح صلاحية المسؤول"
+
+msgid "the setup step didn't start"
+msgstr "لم تبدأ خطوة الإعداد"
+
+msgid "the setup step failed (code {})"
+msgstr "فشلت خطوة الإعداد (الرمز {})"
+
+msgid "the service still can't be controlled"
+msgstr "ما زال التحكم بالخدمة غير ممكن"
+
+msgid "LiteTray isn't allowed to control Apollo (turn the integration off and on in Settings)"
+msgstr "لا يملك البرنامج صلاحية التحكم في Apollo (أوقف التكامل ثم فعّله من الإعدادات)"
+
+msgid "OBS closed the connection"
+msgstr "أغلق OBS الاتصال"
+
+msgid "OBS WebSocket settings not found"
+msgstr "لم يُعثر على إعدادات OBS WebSocket"
+
+msgid "OBS WebSocket server is off (OBS: Tools > WebSocket Server Settings)"
+msgstr "خادم OBS WebSocket متوقف (في OBS: Tools > WebSocket Server Settings)"
+
+msgid "OBS asks for a password but none is set in its config"
+msgstr "يطلب OBS كلمة مرور لكنها غير موجودة في إعداداته"
+
+msgid "OBS refused the login"
+msgstr "رفض OBS تسجيل الدخول"
+
+msgid "OBS isn't running"
+msgstr "‏OBS لا يعمل"
+
