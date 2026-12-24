@@ -193,7 +193,7 @@ impl App {
         if style != 1 && p.get_page() < 0 {
             p.set_page(0);
         }
-        self.ask_glass(false, false);
+        self.ask_glass();
     }
 
     pub(crate) fn board_battery(&self, s: &batteries::Status) -> BoardBattery {

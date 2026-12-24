@@ -3,12 +3,15 @@
 //! screenshots and recordings. It is a window of its own right under the one with the text
 //! (Windows.UI.Composition's host backdrop brush, cut to rounded corners). It never takes the
 //! focus or the mouse.
+//!
+//! A whole window (Settings, the menu) gets its glass with `behind_window` instead: it then moves,
+//! resizes and minimizes with the window, corners included.
 
 use std::cell::RefCell;
-use windows::core::{w, Interface, Result, BOOL, PCWSTR};
+use windows::core::{s, w, Interface, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_HOSTBACKDROPBRUSH};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -33,6 +36,38 @@ fn maker() -> Result<Compositor> {
         *m = Some((c.clone(), queue));
         Ok(c)
     })
+}
+
+/// Has Windows blur what lies behind `hwnd` wherever its picture is see-through, or stops it. False
+/// when it doesn't: not wanted, transparency effects are off, or this Windows can't.
+///
+/// The call isn't documented (nor is ADR 0002's); TranslucentTB and others rely on it. The
+/// documented system backdrop turns flat grey whenever the window isn't in front.
+pub fn behind_window(hwnd: HWND, on: bool) -> bool {
+    #[repr(C)]
+    struct Policy {
+        state: u32,
+        flags: u32,
+        colour: u32,
+        animation: u32,
+    }
+    #[repr(C)]
+    struct Data {
+        what: u32,
+        policy: *mut Policy,
+        size: usize,
+    }
+    type Set = unsafe extern "system" fn(HWND, *mut Data) -> BOOL;
+    const ACCENT_POLICY: u32 = 19;
+    const BLUR_BEHIND: u32 = 3;
+    let on = on && crate::sys::transparency();
+    unsafe {
+        let Some(set) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("SetWindowCompositionAttribute"))) else { return false };
+        let set: Set = std::mem::transmute(set);
+        let mut policy = Policy { state: if on { BLUR_BEHIND } else { 0 }, flags: 0, colour: 0, animation: 0 };
+        let mut data = Data { what: ACCENT_POLICY, policy: &mut policy, size: std::mem::size_of::<Policy>() };
+        set(hwnd, &mut data).as_bool() && on
+    }
 }
 
 pub struct Pane {

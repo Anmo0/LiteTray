@@ -108,6 +108,6 @@ impl App {
                 let _ = SetForegroundWindow(hwnd);
             }
         }
-        self.ask_glass(false, false);
+        self.ask_glass();
     }
 }

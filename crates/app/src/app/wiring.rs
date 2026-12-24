@@ -186,7 +186,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
     w.on_pomodoro_click(|| with_app(|a| a.pomodoro_do(Do::Click)));
     w.on_pomodoro_stop(|| with_app(|a| a.pomodoro_do(Do::Stop)));
-    win.on_glass_changed(|| with_app(|a| a.ask_glass(false, false)));
+    win.on_glass_changed(|| with_app(|a| a.ask_glass()));
     win.global::<Panes>().on_placed(|n, x, y, w, h| with_app(move |a| a.tile_placed(n.max(0) as usize, (x, y, w, h))));
     w.on_settings_style_changed(|i| with_app(move |a| {
         a.settings.settings_style = (i.max(0) as u32).min(litetray_core::settings::SETTINGS_STYLES.len() as u32 - 1);

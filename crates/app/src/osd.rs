@@ -368,27 +368,6 @@ impl Drop for Dib {
     }
 }
 
-/// A part of the screen shrunk by `cell` each way (0x00RRGGBB, top row first). None when it can't
-/// be read.
-pub fn grab(r: RECT, cell: i32) -> Option<Vec<u32>> {
-    let (w, h) = ((r.right - r.left) / cell, (r.bottom - r.top) / cell);
-    if w <= 0 || h <= 0 {
-        return None;
-    }
-    let mut dib = Dib::new(w, h).ok()?;
-    unsafe {
-        let screen = GetDC(None);
-        SetStretchBltMode(dib.hdc, HALFTONE);
-        let _ = SetBrushOrgEx(dib.hdc, 0, 0, None);
-        let ok = StretchBlt(dib.hdc, 0, 0, w, h, Some(screen), r.left, r.top, w * cell, h * cell, SRCCOPY);
-        ReleaseDC(None, screen);
-        if !ok.as_bool() {
-            return None;
-        }
-    }
-    Some(dib.px().to_vec())
-}
-
 /// Puts a finished picture in a layered window, edges and shadow included, `alpha` of it.
 fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows::core::Result<()> {
     let mut dib = Dib::new(pic.w, pic.h)?;

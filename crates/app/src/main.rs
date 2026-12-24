@@ -258,11 +258,6 @@ fn main() {
     if std::env::args().any(|a| a == "--wallpaper-snapshot") {
         std::process::exit(litetray::wallpaper::snapshot());
     }
-    // Child process: what lies behind the Settings window, for its glass (see behind).
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == litetray::behind::ARG) {
-        std::process::exit(litetray::behind::child(&args[1..]));
-    }
     // The UI thread is a COM STA: ShellExecute (and winit's OLE use) need it.
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);

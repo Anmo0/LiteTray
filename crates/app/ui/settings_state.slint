@@ -25,8 +25,8 @@ export global Prefs {
     // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard, 7 Integrations;
     // -1 the home board (board look only).
     in-out property <int> page: 1;
-    // The glass: the screen behind the window seen through it, painted by LiteTray (glass.rs) at
-    // the window's own size, for dark or light text.
+    // The glass: a see-through picture painted by LiteTray (glass.rs) at the window's own size, for
+    // dark or light text. What shows through it is the screen behind, blurred live by Windows.
     in property <image> glass;
     in property <bool> glass-dark;
     // Drawn this much larger than the monitor asks for (a very large window).
