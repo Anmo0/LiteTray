@@ -102,11 +102,32 @@ foreach($c in '050','100'){ State "edges-light-$c" "clear=$([int]$c) colour=auto
 Stop-Process $p -Force; Start-Sleep 1
 # ---- maximized, and the real control with a real mouse, saved and there after a restart ----
 Theme 0; Back 'wall'; Park
-Remove-Item Env:LITETRAY_DEMO -EA SilentlyContinue; Ini 'en'
-function Run { $p=Start-Process $exe -PassThru; Start-Sleep 5; Start-Process $exe -EA SilentlyContinue; Start-Sleep 1; $p }
 $p=Go 'en'; $s=Win 'LiteTray Settings'; [W]::ShowWindow($s,3)|Out-Null; Start-Sleep 2; Cmd 'page=0'; Cmd 'clear=100 colour=c040ff'; Start-Sleep 1; Shot 'max-c040ff-100'; Cmd 'clear=50 colour=auto'; Start-Sleep 1; Shot 'max-auto-050'
 Cmd 'look=1 page=-1 clear=100'; Start-Sleep 1; Shot 'max-board-100'
 Stop-Process $p -Force; Start-Sleep 1
+
+# The app as it is, no sample data: a real mouse on the real control.
+Remove-Item Env:LITETRAY_DEMO -EA SilentlyContinue
+Set-Content "$d\settings.ini" "[general]
+first_run_done = false
+check_updates = false
+" -Encoding ascii
+function Mouse($x,$y){ [W]::SetCursorPos($x,$y)|Out-Null; Start-Sleep -Milliseconds 120 }
+function Press($x,$y){ Mouse $x $y; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 500 }
+function Said($n){ $script:log+="${n}: $((Select-String -Path "$d\settings.ini" -Pattern '^glass').Line -join ' | ')" }
+$p=Start-Process $exe -PassThru; Start-Sleep 7
+Get-Process SystemSettings -EA SilentlyContinue | Stop-Process -Force
+$s=Win 'LiteTray Settings'; [W]::ShowWindow($s,9)|Out-Null; [W]::SetWindowPos($s,[IntPtr](-1),372,8,890,1010,0)|Out-Null; [W]::SetForegroundWindow($s)|Out-Null; Start-Sleep 1
+Press 460 952; Start-Sleep 1; Shot 'real-1-before'; Said 'before'
+Press 956 814; Start-Sleep -Milliseconds 300; Shot 'real-2-rose'; Start-Sleep 1; Said 'rose'
+Mouse 945 918; [W]::mouse_event(2,0,0,0,[IntPtr]::Zero); foreach($x in 960,985,1010,1040,1070,1100){ Mouse $x 918 }; Shot 'real-3-dragging'; [W]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 700; Shot 'real-4-message'; Start-Sleep 1; Said 'dragged'
+Press 1081 814; Start-Sleep 1; Shot 'real-5-own'; Said 'own'
+Press 945 980; Start-Sleep 1; Said 'original pressed (below, after the strips opened)'; Shot 'real-6-original'
+Mouse 700 400; foreach($k in 1..4){ [W]::SetWindowPos($s,[IntPtr](-1),372+$k*60,8,890,900,0)|Out-Null; Start-Sleep -Milliseconds 60 }; Shot 'real-7-moved'
+$b=(Get-Process -Id $p.Id); $log+="memory private MB: $([math]::Round($b.PrivateMemorySize64/1MB,1))"
+Stop-Process $p -Force; Start-Sleep 1; (Get-Content "$d\settings.ini") -replace '^glass = .*','glass = 90' | Set-Content "$d\settings.ini" -Encoding ascii; Said 'at restart'
+$p=Start-Process $exe -PassThru; Start-Sleep 5; Start-Process $exe; Start-Sleep 2; Shot 'real-8-after-restart'; Said 'after restart'
+Stop-Process $p -Force
 Copy-Item "$d\log.txt" "$out\app-log.txt" -EA SilentlyContinue
 if(Test-Path "$d\crash.txt"){ $log+='CRASH'; $log+=(Get-Content "$d\crash.txt" -TotalCount 30) }
 $log | Set-Content "$out\log.txt" -Encoding utf8
