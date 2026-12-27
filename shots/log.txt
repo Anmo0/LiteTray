@@ -11,11 +11,11 @@ menu 1274,456,1674,1020
 card 12,781,352,1020
 menu 1274,456,1674,1020
 card 12,781,352,1020
-before: glass = 50 | glass_colour = auto
-rose: glass = 50 | glass_colour = #FF5C8A
-dragged: glass = 80 | glass_colour = #FF5C8A
-own: glass = 80 | glass_colour = #FF5C8A
-original pressed (below, after the strips opened): glass = 50 | glass_colour = #FF5C8A
-memory private MB: 14.7
-at restart: glass = 90 | glass_colour = #FF5C8A
-after restart: glass = 90 | glass_colour = #FF5C8A
+menu 1274,456,1674,1020
+card 12,781,352,1020
+menu 1274,456,1674,1020
+card 12,781,352,1020
+menu 1274,456,1674,1020
+card 12,781,352,1020
+menu 1274,456,1674,1020
+card 12,781,352,1020
