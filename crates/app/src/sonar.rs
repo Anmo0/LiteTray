@@ -385,14 +385,14 @@ impl Pace {
     /// Sonar was looked at. `found`: something had changed; `listening`: its line is open.
     fn looked(&mut self, found: bool, listening: bool) {
         let recent = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < TOGETHER);
+        self.trust.settle(listening);
         if found {
             // After the PC slept, word of what happened meanwhile may come late or never.
             let slept = self.watch.elapsed() > TRUST_WATCH;
             self.trust.found(recent(self.said), slept || recent(self.stirred) || gg_in_front());
         }
-        self.trust.settle(listening);
         // Right after some news things may still be moving.
-        self.easy = self.trust.earned() && listening && !recent(self.said) && !recent(self.stirred) && !gg_in_front();
+        self.easy = self.trust.earned() && self.trust.open.is_none() && listening && !recent(self.said) && !recent(self.stirred) && !gg_in_front();
         let now = Instant::now();
         self.watch = now + if self.easy { TRUST_WATCH } else { WATCH_TICK };
         if !self.easy {
@@ -873,6 +873,10 @@ mod tests {
         p.looked(false, true);
         p.stir();
         assert!(p.wait(true).is_zero());
+        // One that came unannounced: closely again from then on.
+        (p.said, p.stirred) = (None, None);
+        p.looked(true, true);
+        assert!(soon(&p) && !p.easy);
         let _ = std::fs::remove_file(&p.trust.file);
     }
 
