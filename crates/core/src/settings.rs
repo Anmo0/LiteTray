@@ -89,6 +89,9 @@ pub struct Settings {
     /// Look of the battery card, an index into BATTERY_STYLES (owner, 2026-12-15: every
     /// design offered, picked in Settings).
     pub battery_style: u32,
+    /// The battery card has a Razer mouse's DPI and polling rate (owner, 2026-12-27: off until
+    /// turned on).
+    pub mouse_on_card: bool,
     /// Look of LiteTray's on-screen notices, an index into notice::STYLES.
     pub notice_style: u32,
     /// Battery and update messages as on-screen notices too, instead of Windows
@@ -163,6 +166,7 @@ impl Default for Settings {
             sonar_keep: false,
             sonar_saved: crate::sonar::Saved::default(),
             battery_style: 0,
+            mouse_on_card: false,
             notice_style: 0,
             notice_all: false,
             settings_style: 0,
@@ -228,6 +232,7 @@ impl Settings {
             sv.mics_excluded.join(" | ")
         );
         o += &format!("battery_style = {}\n", BATTERY_STYLES[(self.battery_style as usize).min(BATTERY_STYLES.len() - 1)]);
+        o += &format!("mouse_on_card = {}\n", self.mouse_on_card);
         o += &format!("notice_style = {}\n", crate::notice::STYLES[(self.notice_style as usize).min(crate::notice::STYLES.len() - 1)]);
         o += &format!("notice_all = {}\n", self.notice_all);
         o += &format!("settings_style = {}\n", SETTINGS_STYLES[(self.settings_style as usize).min(SETTINGS_STYLES.len() - 1)]);
@@ -364,6 +369,7 @@ impl Settings {
                             s.settings_style = i as u32;
                         }
                     }
+                    "mouse_on_card" => s.mouse_on_card = v == "true",
                     "battery_style" => {
                         if let Some(i) = BATTERY_STYLES.iter().position(|n| *n == v) {
                             s.battery_style = i as u32;
@@ -573,6 +579,7 @@ mod tests {
                 mics_excluded: vec![],
             },
             battery_style: 3,
+            mouse_on_card: true,
             notice_style: 2,
             notice_all: true,
             settings_style: 1,
@@ -658,6 +665,7 @@ mod tests {
         assert_eq!(s.counter_size, 15, "a size not offered keeps the default");
         assert_eq!(d.prayer_style, 0, "the classic card by default");
         assert_eq!(d.battery_style, 0);
+        assert!(!d.mouse_on_card, "the mouse's settings are off until turned on");
         // An update changes nobody's notices by itself; Settings opens on the live sidebar.
         assert_eq!((d.notice_style, d.notice_all, d.settings_style), (0, false, 0));
         let s = Settings::from_text("[general]\nnotice_style = ring\nsettings_style = board\n");

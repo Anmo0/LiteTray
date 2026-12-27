@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// The battery card's corners, as the menu's panes.
+const CARD_RADIUS: f32 = 14.0;
+
 impl App {
     pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
         paths::log(&format!("on_batteries {v:?}"));
@@ -64,6 +67,69 @@ impl App {
         self.refresh_battery_icons();
         self.update_flyout();
         self.update_settings_window();
+    }
+
+    /// The Razer mouse's settings, read or just changed (`change`: the last change it knows of).
+    pub(crate) fn on_mouse(&mut self, seen: batteries::MouseSeen, change: u32) {
+        use batteries::MouseSeen::*;
+        paths::log(&format!("mouse {seen:?}"));
+        // Turned off meanwhile.
+        if !self.settings.mouse_on_card {
+            return;
+        }
+        // True even when a newer change is on its way.
+        match seen {
+            Gone => self.mouse_read = None,
+            Is(m) | Refused(Some(m)) => self.mouse_read = Some(m),
+            Silent | Refused(None) => {}
+        }
+        // Asleep: it wakes up with the settings it had.
+        if change != self.mouse_change || seen == Silent {
+            return;
+        }
+        self.mouse = self.mouse_read;
+        let note = match seen {
+            Refused(None) => tr("The mouse didn't answer. Move it and try again."),
+            Refused(_) => tr("The mouse didn't take it. Try again."),
+            _ => "",
+        };
+        self.card.set_mouse_note(note.into());
+        self.show_mouse();
+    }
+
+    /// A change from the card: shown at once, then made in the mouse.
+    pub(crate) fn change_mouse(&mut self, change: batteries::Change) {
+        let Some(m) = self.mouse.as_mut() else { return };
+        m.dpi = change.dpi.unwrap_or(m.dpi);
+        m.rate = change.rate.unwrap_or(m.rate);
+        let id = m.id;
+        self.mouse_change = self.mouse_change.wrapping_add(1);
+        let _ = self.battery_tx.send(batteries::Cmd::ChangeMouse(change, id, self.mouse_change));
+        self.card.set_mouse_note("".into());
+        self.show_mouse();
+    }
+
+    /// Settings > Batteries: whether the card has the mouse's settings (after a change of it and
+    /// at start). Off, the mouse is never asked for them.
+    pub(crate) fn mouse_on_card(&mut self) {
+        let on = self.settings.mouse_on_card;
+        let _ = self.battery_tx.send(batteries::Cmd::MouseOnCard(on));
+        if !on {
+            (self.mouse, self.mouse_read) = (None, None);
+            self.show_mouse();
+        }
+    }
+
+    fn show_mouse(&self) {
+        use litetray_core::battery::{OLD_RATES, RATES};
+        let rates: &[u16] = match self.mouse {
+            Some(m) if m.rate == 0 => &[],
+            Some(m) if !m.fast => &OLD_RATES,
+            _ => &RATES,
+        };
+        sync(self.card.get_rates(), rates.iter().map(|r| *r as i32).collect(), |m| self.card.set_rates(m));
+        self.card.set_rate(self.mouse.map_or(0, |m| m.rate) as i32);
+        self.card.set_dpi(self.mouse.map_or(0, |m| m.dpi) as i32);
     }
 
     /// The headset switch: one check of the watched device (from a battery round or the
@@ -228,43 +294,84 @@ impl App {
             self.card_anchor = Some(r);
         }
         if self.card.window().is_visible() {
-            let _ = self.card.hide();
+            self.hide_card();
             return;
         }
         if self.card_hidden_at.elapsed() < Duration::from_millis(300) {
             return;
         }
         let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
+        self.card.set_mouse_note("".into());
         self.update_flyout();
+        self.paint_card();
         self.card.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
         let _ = self.card.show();
         if self.card_hwnd.is_none() {
-            if let Ok(h) = self.card.window().window_handle().window_handle() {
-                if let RawWindowHandle::Win32(w) = h.as_raw() {
-                    let hwnd = HWND(w.hwnd.get() as _);
-                    unsafe {
-                        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
-                        let _ = SetWindowSubclass(hwnd, Some(popup_subclass), 2, POPUP_CARD);
-                        let round: i32 = 2; // DWMWCP_ROUND
-                        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as _, 4);
-                    }
-                    self.card_hwnd = Some(hwnd);
+            self.card_hwnd = popup_setup(self.card.window(), POPUP_CARD);
+            use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+            self.card.window().on_winit_window_event(|_, e| {
+                if matches!(e, WindowEvent::ScaleFactorChanged { .. }) {
+                    post(|a| {
+                        if a.card.window().is_visible() {
+                            a.paint_card();
+                            a.lay_card();
+                        }
+                    });
                 }
-            }
+                EventResult::Propagate
+            });
+        }
+        if let Some(h) = self.card_hwnd {
+            super::menu_glass::stand_alone(h, !self.card_solid);
         }
         post(|a| a.place_card());
     }
 
 
+    pub(crate) fn hide_card(&mut self) {
+        self.card_hidden_at = Instant::now();
+        self.card_glass.clear();
+        let _ = self.card.hide();
+        self.card.set_glass(Default::default());
+    }
+
+    /// The card moved, changed its size or came to the front: its glass goes with it.
+    pub(crate) fn lay_card(&mut self) {
+        let Some(h) = self.card_hwnd.filter(|_| self.card.window().is_visible() && !self.card_solid) else { return };
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(h, &mut r) }.is_ok() {
+            self.card_glass.lay(h, &[(0.0, 0.0, (r.right - r.left) as f32, (r.bottom - r.top) as f32, CARD_RADIUS * self.card.window().scale_factor())]);
+        }
+    }
+
+    fn card_size(&self, scale: f32) -> (i32, i32) {
+        ((340.0 * scale).round() as i32, (self.card.get_tall() * scale).round() as i32)
+    }
+
+    /// The card's glass: one pane as large as the card, a see-through picture over Windows' live
+    /// blur, as in the menu. Painted before it opens and again when its shape changes.
+    pub(crate) fn paint_card(&mut self) {
+        self.card_solid = !self.card_glass.ready(1);
+        let (scale, c) = (self.card.window().scale_factor(), &self.card);
+        let (w, h) = self.card_size(scale);
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let pane = (0.0, 0.0, w as f32, h as f32, CARD_RADIUS * scale);
+        let px = litetray_core::glass::floating(w, h, &[pane], c.get_dark(), self.card_solid, scale);
+        c.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+    }
+
     /// Above the battery strip, left edges aligned (the strip sits at the taskbar's far left),
-    /// inside the work area of that taskbar's monitor.
+    /// inside the work area of that taskbar's monitor. (When it grows later, `popup_subclass` keeps
+    /// it above the taskbar.)
     pub(crate) fn place_card(&mut self) {
-        let size = self.card.window().size();
         let anchor = self.card_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
+        // The size it will have on that monitor, which may have another scale than the last one.
+        let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
+        let (w, h) = self.card_size(dpi.max(96) as f32 / 96.0);
         let work = popup_work(&anchor);
         let gap = 12;
-        let (w, h) = (size.width as i32, size.height as i32);
         let x = anchor.left.clamp(work.left + gap, (work.right - w - gap).max(work.left));
         let y = (work.bottom - h - gap).max(work.top);
         self.card.window().set_position(slint::PhysicalPosition::new(x, y));

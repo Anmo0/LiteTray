@@ -110,6 +110,13 @@ struct App {
     fix_taken_told: bool,
     batteries: Vec<batteries::Status>,
     battery_tx: Sender<batteries::Cmd>,
+    /// The Razer mouse's settings as the card shows them (None: no such mouse, it hasn't answered
+    /// yet, or the card isn't to show them).
+    mouse: Option<batteries::Mouse>,
+    /// What the mouse itself last said, to go back to when it doesn't take a change.
+    mouse_read: Option<batteries::Mouse>,
+    /// The number of the last change asked for: an answer from before it is out of date.
+    mouse_change: u32,
     /// Battery Icons in the tray, by device key.
     strip: taskbar::Strip,
     sonar_tx: Sender<sonar::Cmd>,
@@ -123,6 +130,9 @@ struct App {
     master_dragged_until: Instant,
     card: BatteryCard,
     card_hwnd: Option<HWND>,
+    /// The live glass under the card; `card_solid`: Windows has none to give, so it is solid.
+    card_glass: litetray::live_glass::Panes,
+    card_solid: bool,
     card_hidden_at: Instant,
     /// Screen rectangle of the strip that opened the card.
     card_anchor: Option<RECT>,
@@ -368,7 +378,10 @@ fn main() {
         fix_status: String::new(),
         fix_taken_told: false,
         batteries: Vec::new(),
-        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on))),
+        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on)), |m, n| post(move |a| a.on_mouse(m, n))),
+        mouse: None,
+        mouse_read: None,
+        mouse_change: 0,
         strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
         sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
         obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
@@ -396,8 +409,14 @@ fn main() {
         sonar: None,
         sonar_save_pending: false,
         master_dragged_until: Instant::now(),
-        card: BatteryCard::new().expect("battery card"),
+        card: {
+            let c = BatteryCard::new().expect("battery card");
+            wire_card(&c);
+            c
+        },
         card_hwnd: None,
+        card_glass: Default::default(),
+        card_solid: false,
         card_hidden_at: Instant::now() - Duration::from_secs(1),
         card_anchor: None,
         low_armed: Vec::new(),
@@ -424,6 +443,7 @@ fn main() {
         a.register_hotkeys();
         a.read_mic();
         a.watch_headset();
+        a.mouse_on_card();
         a.sync_sonar_keep();
         paths::log("start: monitors");
         a.load_monitors();

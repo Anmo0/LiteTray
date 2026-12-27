@@ -11,15 +11,26 @@ export { PomodoroPanel, PomodoroWords }
 // low-battery level and not charging. Used by the battery card's other looks.
 export struct BatteryRow { device: string, name: string, percent: string, battery: string, status: string, tint: color, level: int, charging: bool, low: bool }
 
+// A tile on the card's glass: no lighter than the glass, or its text would fade over a white page;
+// a fine edge marks it instead.
+global Sheet {
+    public pure function fill(dark: bool) -> color { return dark ? #0000001f : #ffffff59; }
+    public pure function line(dark: bool) -> color { return dark ? #ffffff24 : #ffffffb0; }
+}
+
 // One device in the battery card (after the Windows 11 Battery Status card):
 // device glyph, name, big percentage with a battery glyph, status underneath.
 // Radius 6px: the window rounds at 8px and tiles sit 12px in, past half of 8, so they keep
 // a small radius of their own rather than going square (concentric rule, large-gap case).
 component BatteryTile inherits Rectangle {
     in property <BatteryRow> info;
+    in property <bool> glass;
     height: 58px;
     border-radius: 6px;
-    background: Palette.control-background;
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    background: root.glass ? Sheet.fill(root.dark) : Palette.control-background;
+    border-width: root.glass ? 1px : 0px;
+    border-color: Sheet.line(root.dark);
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
@@ -34,7 +45,7 @@ component BatteryTile inherits Rectangle {
                 Text { horizontal-alignment: Dir.start; text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
                 if root.info.battery != "": Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
             }
-            Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(0.6); }
+            Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(0.84); }
         }
     }
 }
@@ -52,9 +63,12 @@ global BatteryLook {
 // Bars: a Windows 11 tile per device with a charge bar under its name.
 component BarTile inherits Rectangle {
     in property <BatteryRow> b;
-    height: 64px;
+    in property <bool> glass;
+    height: 70px;
     border-radius: 8px;
-    background: #2b2b2b;
+    background: root.glass ? Sheet.fill(true) : #2b2b2b;
+    border-width: root.glass ? 1px : 0px;
+    border-color: Sheet.line(true);
     HorizontalLayout {
         padding: 12px;
         spacing: 12px;
@@ -74,7 +88,7 @@ component BarTile inherits Rectangle {
                 background: #ffffff1a;
                 Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * root.b.level / 100; height: 100%; border-radius: 3px; background: BatteryLook.fill(root.b, BatteryLook.blue); }
             }
-            Text { horizontal-alignment: Dir.start; text: root.b.status; font-size: 11px; color: #ffffff80; }
+            Text { horizontal-alignment: Dir.start; text: root.b.status; font-size: 11px; color: #ffffffd6; }
         }
     }
 }
@@ -82,9 +96,12 @@ component BarTile inherits Rectangle {
 // Rings: a ring per device, the level drawn clockwise from the top.
 component RingTile inherits Rectangle {
     in property <BatteryRow> b;
+    in property <bool> glass;
     height: 150px;
     border-radius: 12px;
-    background: #ffffff0a;
+    background: root.glass ? Sheet.fill(true) : #ffffff0a;
+    border-width: root.glass ? 1px : 0px;
+    border-color: Sheet.line(true);
     property <float> f: max(0, root.b.level) / 100;
     property <angle> a: min(root.f, 0.9999) * 360deg;
     VerticalLayout {
@@ -166,6 +183,112 @@ component SegmentRow inherits HorizontalLayout {
     }
 }
 
+// One press area of the mouse part: a rounded key with a word or a sign on it.
+component MouseKey inherits Rectangle {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> active;
+    in property <bool> icon;
+    in property <color> ink;
+    callback clicked;
+    height: 30px;
+    border-radius: 6px;
+    background: root.ink.with-alpha(root.active ? 0.20 : (touch.pressed ? 0.05 : (touch.has-hover ? 0.13 : 0.07)));
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: root.ink;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        text: root.text;
+        font-family: root.icon ? "Segoe Fluent Icons" : "Segoe UI Variable Text";
+        font-size: root.icon ? 12px : 13px;
+        font-weight: root.active ? 600 : 400;
+        color: root.ink;
+    }
+}
+
+// The Razer mouse's settings, under the devices in every look of the card (Settings > Batteries
+// turns them on). DPI: a step down or up, any number typed, or one of the usual ones; then the
+// polling rate. Set in the mouse's own memory.
+component MousePart inherits Rectangle {
+    in property <int> dpi;
+    in property <int> rate;
+    in property <[int]> rates;
+    in property <string> note;
+    in property <color> ink;
+    callback step(bool);
+    callback picked(int);
+    callback typed(string);
+    callback rate-picked(int);
+    // Typed text comes loose from the property, so it is put back by hand.
+    changed dpi => { field.text = root.dpi; }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text { horizontal-alignment: Dir.start; text: @tr("Mouse sensitivity"); font-size: 13px; color: root.ink; overflow: elide; }
+                Text { horizontal-alignment: Dir.start; text: "DPI"; font-size: 11px; color: root.ink.with-alpha(0.84); }
+            }
+            MouseKey { layout-order: Dir.at(1); width: 34px; icon: true; text: "\u{E738}"; label: @tr("Lower DPI"); ink: root.ink; clicked => { root.step(false); } }
+            // Not a LineEdit: that one follows the Windows theme, and most looks are always dark.
+            Rectangle {
+                layout-order: Dir.at(2);
+                width: 78px;
+                height: 30px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: root.ink.with-alpha(field.has-focus ? 0.8 : 0.25);
+                field := TextInput {
+                    x: 6px;
+                    width: parent.width - 12px;
+                    height: parent.height;
+                    text: root.dpi;
+                    color: root.ink;
+                    font-size: 14px;
+                    font-weight: 600;
+                    single-line: true;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-role: text-input;
+                    accessible-label: "DPI";
+                    // Left without Enter: nothing was asked for.
+                    changed has-focus => { if !self.has-focus { self.text = root.dpi; } }
+                    accepted => {
+                        root.typed(self.text);
+                        self.text = root.dpi;
+                    }
+                }
+                // Over the field: a press picks the whole number, so typing replaces it. (Under it,
+                // 1650 typed at 800 came out as 8001650.)
+                TouchArea { mouse-cursor: text; clicked => { field.focus(); field.select-all(); } }
+            }
+            MouseKey { layout-order: Dir.at(3); width: 34px; icon: true; text: "\u{E710}"; label: @tr("Higher DPI"); ink: root.ink; clicked => { root.step(true); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            for d[i] in [400, 800, 1600, 3200]: MouseKey { layout-order: Dir.at(i); horizontal-stretch: 1; text: d; active: d == root.dpi; ink: root.ink; clicked => { root.picked(d); field.text = root.dpi; } }
+        }
+        if root.rate > 0: Text { horizontal-alignment: Dir.start; text: @tr("Polling rate (Hz)"); font-size: 13px; color: root.ink; }
+        if root.rate > 0: HorizontalLayout {
+            spacing: 5px;
+            for r[i] in root.rates: MouseKey { layout-order: Dir.at(i); horizontal-stretch: 1; text: r; label: @tr("Polling rate (Hz)") + " " + r; active: r == root.rate; ink: root.ink; clicked => { root.rate-picked(r); } }
+        }
+        if root.note != "": Text { horizontal-alignment: Dir.start; text: root.note; font-size: 12px; color: root.ink.with-alpha(0.8); wrap: word-wrap; }
+    }
+}
+
 export component BatteryCard inherits Window {
     title: "LiteTray Batteries";
     no-frame: true;
@@ -173,15 +296,36 @@ export component BatteryCard inherits Window {
     width: 340px;
     // 0 classic, 1 bars, 2 rings, 3 cells, 4 segments (Settings > Batteries > Card style).
     in property <int> style;
-    background: root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #121513 : Palette.background;
+    // LiteTray paints the glass (app/battery.rs), over Windows' live blur; without it
+    // the card is solid. All looks but the first are always dark.
+    in property <image> glass;
+    out property <bool> dark: root.style != 0 || Palette.color-scheme == ColorScheme.dark;
+    property <bool> painted: root.glass.width > 0;
+    background: root.painted ? transparent : root.style == 1 ? #202020 : root.style == 2 ? #1b1d22 : root.style == 3 ? #15171b : root.style == 4 ? #121513 : Palette.background;
+    property <length> gap: root.style == 0 ? 6px : 8px;
+    property <length> shape: root.tall + (root.dark ? 0.25px : 0px);
+    changed shape => { root.shaped(); }
+    callback shaped();
+    if root.painted: Image { width: 100%; height: 100%; source: root.glass; image-fit: fill; }
     in property <[BatteryRow]> batteries;
+    // The Razer mouse's DPI (0 = no such mouse, and no part for it) and polling rate (0 = it
+    // doesn't say).
+    in property <int> dpi;
+    in property <int> rate;
+    in property <[int]> rates;
+    in property <string> mouse-note;
+    callback dpi-step(bool);
+    callback dpi-picked(int);
+    callback dpi-typed(string);
+    callback rate-picked(int);
+    out property <length> tall: body.preferred-height;
     // The window is exactly as tall as what it shows. Left to itself it keeps an older, taller
     // size (another look, more devices), and the spare space pushed the header down.
-    height: body.preferred-height;
+    height: root.tall;
     body := VerticalLayout {
         alignment: start;
         padding: 12px;
-        spacing: root.style == 0 ? 6px : 8px;
+        spacing: root.gap;
         HorizontalLayout {
             alignment: Dir.lead;
             spacing: 8px;
@@ -198,11 +342,11 @@ export component BatteryCard inherits Window {
         }
         if root.style == 0: VerticalLayout {
             spacing: 6px;
-            for b in root.batteries: BatteryTile { info: b; }
+            for b in root.batteries: BatteryTile { info: b; glass: root.painted; }
         }
         if root.style == 1: VerticalLayout {
             spacing: 8px;
-            for b in root.batteries: BarTile { b: b; }
+            for b in root.batteries: BarTile { b: b; glass: root.painted; }
         }
         // Two rings to a row; a lone last ring sits in the middle.
         if root.style == 2: VerticalLayout {
@@ -213,7 +357,7 @@ export component BatteryCard inherits Window {
                 for k in min(2, root.batteries.length - row * 2): Rectangle { layout-order: Dir.at(k);
                     width: (340px - 24px - 10px) / 2;
                     height: 150px;
-                    RingTile { b: root.batteries[row * 2 + k]; }
+                    RingTile { b: root.batteries[row * 2 + k]; glass: root.painted; }
                 }
             }
         }
@@ -223,13 +367,30 @@ export component BatteryCard inherits Window {
         }
         if root.style == 4: Rectangle {
             border-radius: 12px;
-            background: #ffffff0f;
+            background: root.painted ? Sheet.fill(true) : #ffffff0f;
+            border-width: root.painted ? 1px : 0px;
+            border-color: Sheet.line(true);
             VerticalLayout {
                 for b[i] in root.batteries: VerticalLayout {
                     if i > 0: Rectangle { height: 1px; background: #ffffff1a; }
                     SegmentRow { b: b; }
                 }
             }
+        }
+        if root.dpi > 0: MousePart {
+            dpi: root.dpi;
+            rate: root.rate;
+            rates: root.rates;
+            note: root.mouse-note;
+            ink: root.style == 0 ? Palette.foreground : white;
+            border-radius: root.style == 0 ? 6px : root.style == 1 ? 8px : 12px;
+            border-width: root.painted ? 1px : 0px;
+            border-color: Sheet.line(root.dark);
+            background: root.painted ? Sheet.fill(root.dark) : root.style == 0 ? Palette.control-background : root.style == 1 ? #2b2b2b : #ffffff0f;
+            step(up) => { root.dpi-step(up); }
+            picked(d) => { root.dpi-picked(d); }
+            typed(t) => { root.dpi-typed(t); }
+            rate-picked(r) => { root.rate-picked(r); }
         }
     }
 }

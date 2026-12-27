@@ -56,6 +56,7 @@ impl App {
         p.set_prayer(self.settings.prayer);
         p.set_low_battery(self.settings.low_battery as i32);
         p.set_battery_style(self.settings.battery_style as i32);
+        p.set_mouse_on_card(self.settings.mouse_on_card);
         p.set_pomodoro(self.settings.pomodoro);
         p.set_pomodoro_focus(self.settings.pomodoro_focus as i32);
         p.set_pomodoro_break(self.settings.pomodoro_break as i32);

@@ -25,6 +25,30 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     f.on_shaped(|| with_app(|a| a.shape_menu()));
 }
 
+pub(crate) fn wire_card(c: &BatteryCard) {
+    use batteries::Change;
+    use litetray_core::battery::{dpi_step, dpi_typed};
+    let dpi = |d: u16| Change { dpi: Some(d), ..Default::default() };
+    c.on_dpi_step(move |up| with_app(move |a| {
+        if let Some(m) = a.mouse {
+            a.change_mouse(dpi(dpi_step(m.dpi, up)));
+        }
+    }));
+    c.on_dpi_picked(move |d| with_app(move |a| a.change_mouse(dpi(d as u16))));
+    // Not a DPI: the field goes back to the DPI in use by itself.
+    c.on_dpi_typed(move |t| {
+        if let Some(d) = dpi_typed(&t) {
+            with_app(move |a| a.change_mouse(dpi(d)));
+        }
+    });
+    c.on_shaped(|| with_app(|a| {
+        if a.card.window().is_visible() {
+            a.paint_card();
+        }
+    }));
+    c.on_rate_picked(|r| with_app(move |a| a.change_mouse(Change { rate: Some(r as u16), ..Default::default() })));
+}
+
 pub(crate) fn wire_settings(win: &SettingsWindow) {
     let w = win.global::<Prefs>();
     w.on_add_from_current(|| with_app(|a| {
@@ -265,10 +289,11 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.settings.battery_style = (i.max(0) as u32).min(litetray_core::settings::BATTERY_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
         a.card.set_style(a.settings.battery_style as i32);
-        // An open card changes size with its look: place it again.
-        if a.card.window().is_visible() {
-            post(|a| a.place_card());
-        }
+    }));
+    w.on_mouse_on_card_toggled(|on| with_app(move |a| {
+        a.settings.mouse_on_card = on;
+        save_settings(&a.settings);
+        a.mouse_on_card();
     }));
     w.on_low_battery_changed(|v| with_app(move |a| {
         use litetray_core::battery::{LOW_MAX, LOW_MIN};

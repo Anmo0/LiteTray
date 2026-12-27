@@ -28,8 +28,45 @@ pub(crate) fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
     Some(hwnd)
 }
 
+/// Every popup, whatever makes it grow or move: Windows asks before it does, and the place is put
+/// right then, so not one frame of it lies behind the taskbar. (Placing a popup again after it grew
+/// went wrong more than once: its new size comes later than one thinks.)
+unsafe fn keep_above_taskbar(hwnd: HWND, p: &mut WINDOWPOS) {
+    let (moved, sized) = (!p.flags.contains(SWP_NOMOVE), !p.flags.contains(SWP_NOSIZE));
+    let mut was = RECT::default();
+    if !(moved || sized) || GetWindowRect(hwnd, &mut was).is_err() {
+        return;
+    }
+    let (x, y) = if moved { (p.x, p.y) } else { (was.left, was.top) };
+    let (mut w, mut h) = if sized { (p.cx, p.cy) } else { (was.right - was.left, was.bottom - was.top) };
+    // Popups wait off the screen until they are ready.
+    if x <= -30000 || w <= 0 || h <= 0 {
+        return;
+    }
+    // Moved to a monitor with another scale it gets that one's size right after.
+    if moved && !sized {
+        let there = monitor_info(MonitorFromRect(&RECT { left: x, top: y, right: x + w, bottom: y + h }, MONITOR_DEFAULTTONEAREST)).2 as i32;
+        let here = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(1) as i32;
+        (w, h) = (w * there / here, h * there / here);
+    }
+    let work = popup_work(&if moved { RECT { left: x, top: y, right: x + w, bottom: y + h } } else { was });
+    let (nx, ny) = litetray_core::placement::keep_in((was.left, was.top, was.right, was.bottom), (x, y, w, h), moved, (work.left, work.top, work.right, work.bottom), 12);
+    if (nx, ny) != (x, y) {
+        (p.x, p.y) = (nx, ny);
+        p.flags &= !SWP_NOMOVE;
+    }
+}
+
 /// The flyout and the battery card hide when they lose focus, like Windows' own flyouts.
 pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, which: usize) -> LRESULT {
+    if msg == WM_WINDOWPOSCHANGING && lp.0 != 0 {
+        let r = DefSubclassProc(hwnd, msg, wp, lp);
+        keep_above_taskbar(hwnd, &mut *(lp.0 as *mut WINDOWPOS));
+        return r;
+    }
+    if msg == WM_WINDOWPOSCHANGED && (which == POPUP_CARD || which == POPUP_FLYOUT) {
+        with_app(move |a| if which == POPUP_CARD { a.lay_card() } else { a.lay_menu() });
+    }
     // LITETRAY_KEEP_FLYOUT keeps them open for screenshots during testing.
     if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE && std::env::var_os("LITETRAY_KEEP_FLYOUT").is_none() {
         post(move |a| {
@@ -37,8 +74,7 @@ pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WP
                 a.prayer_hidden_at = Instant::now();
                 let _ = a.prayer_card.hide();
             } else if which == POPUP_CARD {
-                a.card_hidden_at = Instant::now();
-                let _ = a.card.hide();
+                a.hide_card();
             } else if which == POPUP_POMODORO {
                 a.pomodoro_hidden_at = Instant::now();
                 a.hide_pomodoro_panel();

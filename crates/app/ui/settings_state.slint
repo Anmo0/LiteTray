@@ -104,10 +104,13 @@ export global Prefs {
     in-out property <int> low-battery: 10;
     // Battery card look: 0 = Classic, 1 = Bars, 2 = Rings, 3 = Cells, 4 = Segments.
     in-out property <int> battery-style;
+    // The card also has a Razer mouse's DPI and polling rate.
+    in-out property <bool> mouse-on-card;
     in property <string> ai-prompt-status;
     callback battery-toggled(int, bool);
     callback low-battery-changed(int);
     callback battery-style-changed(int);
+    callback mouse-on-card-toggled(bool);
     callback save-device-list();
     callback copy-ai-prompt();
 
