@@ -166,6 +166,24 @@ def settings(exe,name,out):
     time.sleep(1.5); a.shot("page-sound")
     for step in PLAN: ctl(a,*step)
     a.fp(1,"settings open"); a.stop()
+def ends(exe,name,out):
+    """The language changed from a window, a drag on a slider, Exit from the menu, and the resident process killed."""
+    a=App(exe,name,OWNER,out,True); time.sleep(8); st=a.strips() or 0; r=W.RECT(); u.GetWindowRect(st,C.byref(r)); y=(r.top+r.bottom)//2
+    def ask(nth):
+        a.click(r.right-30,y,right=True); time.sleep(.3); a.move(600,300); a.post(0x8001,0,0x7B); time.sleep(1)
+        for _ in range(nth): a.key(0x28)
+        a.key(0x0D); time.sleep(.6)
+    ask(1); w=[x for x in a.until("settings",True) if x[1]!="#32768"]; time.sleep(1)
+    u.SetWindowPos.argtypes=[W.HWND,W.HWND,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT]; u.SetWindowPos(w[0][0],None,0,0,1000,715,4); time.sleep(1)
+    ctl(a,"general",880,655); ctl(a,"language list",70,162); a.key(0x26); time.sleep(.3); a.key(0x0D); time.sleep(1.5); a.shot("english"); ini(a,"language","prayer_lang")
+    u.PostMessageW(w[0][0],0x10,0,0); a.until("settings closed",False); time.sleep(1); a.shot("after-close"); log(a)
+    a.post(FLY); a.until("menu",True); time.sleep(1.5); a.shot("menu-english"); a.key(0x1B); time.sleep(1)
+    a.key(0x11,0x12,0x26); time.sleep(.5); a.shot("brightness-hotkey"); log(a); time.sleep(2)
+    a.post(FLY); a.until("menu",True); ks=a.kids(); ask(5); time.sleep(3)
+    live=[p for p,_,_ in procs() if p in ks+[a.pid]]; a.say(f"after Exit: resident {a.p.poll()}, still running {live}, strip {a.strips()}")
+    a.stop()
+    b=App(exe,name+"2",OWNER,out,True); time.sleep(6); b.post(FLY); b.until("menu",True); ks=b.kids(); subprocess.run(["taskkill","/F","/PID",str(b.pid)],capture_output=True); time.sleep(2)
+    b.say(f"resident killed: windows process still running {[p for p,_,_ in procs() if p in ks]}"); b.stop()
 PLAN=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"steps.json")))
 if __name__=="__main__":
     exe,name,what,out=sys.argv[1:5]; os.makedirs(out,exist_ok=True)
