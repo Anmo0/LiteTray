@@ -402,6 +402,7 @@ impl App {
             let _ = w.child.wait();
             usage::without(HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&w.child)));
         }
+        sys::tidy_heap();
         // The click came while it was on its way out.
         if let Some((what, false)) = self.below.asked.take() {
             self.order(what, true);
