@@ -105,7 +105,10 @@ impl IGraphicsEffectD2D1Interop_Impl for Transfer_Impl {
 /// The live blur, through the lens.
 fn blur(c: &Compositor, lens: Lens) -> Result<CompositionBrush> {
     let plain = c.CreateHostBackdropBrush()?;
-    let Some((strength, offset)) = lens else { return plain.cast() };
+    let Some((strength, offset)) = lens else {
+        GROUND.take();
+        return plain.cast();
+    };
     let name = HSTRING::from("behind");
     let factory = GROUND.with_borrow_mut(|g| match g {
         Some((l, f)) if *l == (strength, offset) => Ok(f.clone()),
