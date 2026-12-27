@@ -42,7 +42,7 @@ pub(crate) fn wire_card(c: &BatteryCard) {
         }
     });
     c.on_shaped(|| with_app(|a| {
-        if a.card.window().is_visible() {
+        if a.card.is_open() {
             a.paint_card();
         }
     }));
@@ -270,25 +270,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
             });
         });
     });
-    // Samples LiteTray's own CPU, memory and handles for ten minutes, then opens usage.txt.
-    w.on_measure_usage(|| with_app(|a| {
-        let started = usage::start(|text| {
-            let path = paths::dir().join("usage.txt");
-            let saved = paths::write_atomic(&path, &text).is_ok();
-            if saved {
-                let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
-                open_uri(PCWSTR(p.as_ptr()));
-            }
-            post(move |a| {
-                a.usage_status = if saved { tr("Saved to usage.txt in LiteTray's settings folder.").into() } else { tr("Couldn't save usage.txt.").into() };
-                a.update_settings_window();
-            });
-        });
-        if started {
-            a.usage_status = measuring();
-            a.update_settings_window();
-        }
-    }));
+    w.on_measure_usage(|| with_app(|a| a.measure_usage()));
     w.on_layout_fix_toggled(|on| with_app(move |a| {
         a.settings.layout_fix = on;
         save_settings(&a.settings);
@@ -298,7 +280,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_battery_style_changed(|i| with_app(move |a| {
         a.settings.battery_style = (i.max(0) as u32).min(litetray_core::settings::BATTERY_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
-        a.card.set_style(a.settings.battery_style as i32);
+        a.update_flyout();
     }));
     w.on_mouse_on_card_toggled(|on| with_app(move |a| {
         a.settings.mouse_on_card = on;
@@ -356,7 +338,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.settings.prayer_style = (i.max(0) as u32).min(litetray_core::settings::PRAYER_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
         // An open card changes size with its style: redraw it and place it again.
-        if a.prayer_card.window().is_visible() {
+        if a.prayer_card.is_open() {
             a.tick_prayer();
             post(|a| a.place_prayer());
         }
@@ -394,13 +376,13 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         save_settings(&a.settings);
         // Switched on: look for a test version now rather than in up to 3 days.
         if on && a.settings.check_updates {
-            let _ = a.updater_tx.send(updater::Cmd::Check { beta: true });
+            a.check_updates();
         }
     }));
     w.on_check_now(|| with_app(|a| {
         a.update_status = tr("Checking…").into();
         a.update_settings_window();
-        let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
+        a.check_updates();
     }));
     w.on_install_update(|| with_app(|a| a.install_update()));
 }

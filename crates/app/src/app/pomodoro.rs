@@ -26,7 +26,7 @@ fn now_ms() -> u64 {
 }
 
 /// What a button in the controls, a notice or a menu asks for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Do {
     /// Start, pause or resume.
     Click,
@@ -60,6 +60,9 @@ impl App {
     pub(crate) fn pomodoro_do(&mut self, what: Do) {
         if !self.settings.pomodoro {
             return;
+        }
+        if in_windows() {
+            return self.tell(Act::Pomodoro(what));
         }
         let (now, focus, rest) = (now_ms(), self.settings.pomodoro_focus, self.settings.pomodoro_break);
         // It may have run out since the last wake: that comes first.
@@ -163,14 +166,15 @@ impl App {
         let now = now_ms();
         let lang = p::Lang::from_code(&self.settings.prayer_lang);
         let ar = lang == p::Lang::Ar;
-        if let Some(ended) = self.pomodoro.tick(now, self.settings.pomodoro_break) {
+        // Beside the windows it only shows; the resident process moves it on.
+        if let Some(ended) = (!in_windows()).then(|| self.pomodoro.tick(now, self.settings.pomodoro_break)).flatten() {
             self.pomodoro_notice(ended);
         }
         let open = self.pomodoro_open();
         // `fix_suspended`: a full-screen app is in front.
         let seen = open || !self.fix_suspended || taskbar::taskbars().len() > 1;
         match self.pomodoro.next_wake_ms(now, seen) {
-            Some(ms) => self.pomodoro_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro())),
+            Some(ms) => self.pomodoro_timer.once(Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro())),
             None => self.pomodoro_timer.stop(),
         }
         let left = self.pomodoro.left_secs(now, self.settings.pomodoro_focus);
@@ -221,15 +225,19 @@ impl App {
         self.pomodoro_panel.as_ref().is_some_and(|w| w.window().is_visible())
     }
 
-    pub(crate) fn hide_pomodoro_panel(&self) {
+    pub(crate) fn hide_pomodoro_panel(&mut self) {
         if let Some(w) = &self.pomodoro_panel {
             let _ = w.hide();
+            self.rest();
         }
     }
 
     /// Opens the controls beside the taskbar that holds `strip`, over the counter (whose middle is
     /// `x` pixels into it); with no strip, over the tray icon. Closes them if they are open.
     pub(crate) fn toggle_pomodoro_panel(&mut self, strip: Option<(HWND, i32)>) {
+        if self.hand_over(Open::Pomodoro(strip.map(|(h, x)| (h.0 as isize, x)))) {
+            return;
+        }
         if self.pomodoro_open() {
             self.hide_pomodoro_panel();
             return;
@@ -245,8 +253,9 @@ impl App {
             _ => self.tray.rect().map(|r| POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }).unwrap_or_default(),
         };
         if self.pomodoro_panel.is_none() {
-            NEXT_IS_POPUP.store(true, std::sync::atomic::Ordering::Relaxed);
+            next_is_popup();
             let Ok(w) = PomodoroPanel::new() else { return };
+            speak(lang::arabic());
             wire_pomodoro(&w);
             self.pomodoro_panel = Some(w);
         }
@@ -267,7 +276,7 @@ impl App {
         }
         let Some(hwnd) = self.pomodoro_hwnd else {
             if tries > 0 {
-                slint::Timer::single_shot(Duration::from_millis(15), move || with_app(move |a| a.place_pomodoro_panel(tries - 1)));
+                after(Duration::from_millis(15), move || with_app(move |a| a.place_pomodoro_panel(tries - 1)));
             }
             return;
         };

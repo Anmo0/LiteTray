@@ -1,12 +1,13 @@
 //! LiteTray: one small tray app for Sound Setups, app volume, monitor brightness,
-//! Keep Awake and device batteries. The UI thread runs Slint's event loop; a hidden
-//! Win32 window on the same thread receives tray, hotkey and system messages.
+//! Keep Awake and device batteries. A hidden Win32 window receives tray, hotkey and system
+//! messages; the windows, and the UI library they need, are in a second process that exists only
+//! while one is open (`app::link`).
 #![windows_subsystem = "windows"]
 
 slint::include_modules!();
 
 use litetray::audio_thread::{self, Event, Snapshot};
-use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
+use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, ondemand::OnDemand, pump, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::lang::{self, fill, tr};
 use litetray_core::brightness::{step, Calibration};
 use litetray_core::notice::{self, glyph, Notice};
@@ -14,7 +15,7 @@ use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
@@ -40,6 +41,7 @@ const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
 const WM_STRIP_CLICK: u32 = WM_APP + 3;
 const TIMER_DISPLAY: usize = 1;
 const TIMER_RESUME: usize = 2;
+const TIMER_HOVER: usize = 3;
 const MENU_SETTINGS: usize = 1;
 const MENU_STARTUP: usize = 2;
 const MENU_EXIT: usize = 3;
@@ -57,7 +59,8 @@ const MIC_OFF_RED: u32 = 0xFF6B6B;
 struct Mon {
     edid: String,
     name: String,
-    tx: Sender<ddc::Cmd>,
+    /// To its worker. None beside the windows.
+    tx: Option<OnDemand<ddc::Cmd>>,
     /// Level 0..=100 the owner sees; -1 until read.
     level: i32,
     hw_max: u32,
@@ -87,15 +90,15 @@ struct App {
     current: Option<usize>,
     monitors: Vec<Mon>,
     keep_awake: bool,
-    flyout: Flyout,
+    flyout: Made<Flyout>,
     flyout_hwnd: Option<HWND>,
     flyout_hidden_at: Instant,
     /// Its glass while it is open, and the order of its apps.
     menu: Option<app::MenuGlass>,
     menu_apps: Vec<String>,
     settings_win: Option<SettingsWindow>,
-    /// When Settings was closed, and the page it showed then.
-    settings_left: Option<(Instant, i32)>,
+    /// The page Settings showed when it was closed.
+    settings_left: Option<i32>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
     /// When the glass was last changed in Settings, until that is saved.
@@ -119,18 +122,23 @@ struct App {
     mouse_read: Option<batteries::Mouse>,
     /// The number of the last change asked for: an answer from before it is out of date.
     mouse_change: u32,
-    /// Battery Icons in the tray, by device key.
-    strip: taskbar::Strip,
+    /// The readouts on the taskbar (None beside the windows).
+    strip: Option<taskbar::Strip>,
     sonar_tx: Sender<sonar::Cmd>,
-    obs_tx: Sender<obs::Cmd>,
+    obs_tx: OnDemand<obs::Cmd>,
     /// Sonar's outputs and the current one; None while Sonar isn't reachable.
     sonar: Option<sonar::State>,
     /// A "Save Sonar's arrangement" waits for the Sonar thread's reply.
     sonar_save_pending: bool,
+    /// Sonar's devices are being kept, and GG was the window in front when last looked.
+    sonar_kept: bool,
+    gg_in_front: bool,
     /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
     /// in progress must not be pulled back by a slightly older reading).
     master_dragged_until: Instant,
-    card: BatteryCard,
+    card: Made<BatteryCard>,
+    /// The line under the mouse's settings.
+    mouse_note: String,
     card_hwnd: Option<HWND>,
     /// The live glass under the card; `card_solid`: Windows has none to give, so it is solid.
     card_glass: litetray::live_glass::Panes,
@@ -146,7 +154,7 @@ struct App {
     keeper_tx: Sender<keeper::Cmd>,
     /// App icons for the volume rows.
     icons: IconCache,
-    updater_tx: Sender<updater::Cmd>,
+    updater_tx: OnDemand<updater::Cmd>,
     /// A newer release found on GitHub.
     update: Option<litetray_core::update::Release>,
     update_status: String,
@@ -164,7 +172,7 @@ struct App {
     apollo_on: bool,
     /// A start, stop or setup of Apollo is in progress.
     apollo_busy: bool,
-    prayer_card: PrayerCard,
+    prayer_card: Made<PrayerCard>,
     prayer_hwnd: Option<HWND>,
     prayer_hidden_at: Instant,
     prayer_anchor: Option<RECT>,
@@ -173,7 +181,7 @@ struct App {
     /// Today's prayer times and Hijri date, worked out once per date and place.
     prayer_day: Option<litetray_core::prayer::Day>,
     /// The next prayer tick: at the turn of each minute, or each second while the card is open.
-    prayer_timer: slint::Timer,
+    prayer_timer: Tick,
     prayer_caller: litetray_core::prayer::Caller,
     /// The default microphones are muted (shown on the tray icon).
     mic_muted: bool,
@@ -186,7 +194,7 @@ struct App {
     /// The Pomodoro timer, its readout last sent to the strip, and its next wake.
     pomodoro: litetray_core::pomodoro::Pomodoro,
     pomodoro_item: Option<taskbar::Item>,
-    pomodoro_timer: slint::Timer,
+    pomodoro_timer: Tick,
     /// The readout's sign and the minutes left when Settings last heard of them.
     pomodoro_minute: Option<(char, u32)>,
     /// Its controls (made when first opened) and the point on the taskbar they open at.
@@ -194,6 +202,14 @@ struct App {
     pomodoro_hwnd: Option<HWND>,
     pomodoro_hidden_at: Instant,
     pomodoro_anchor: POINT,
+    /// The process with the windows, and what it is to hear of (`app::link`).
+    below: Below,
+    /// Counts the times Settings has to be filled anew, and the Sound Setups applied.
+    refill: Cell<u32>,
+    applied: u32,
+    /// Beside the windows: since when none is open, and whether this process is on its way out.
+    rests_since: Instant,
+    leaving: bool,
 }
 
 thread_local! {
@@ -201,7 +217,7 @@ thread_local! {
 }
 static mut TASKBAR_CREATED: u32 = 0;
 
-/// Runs `f` on the app; if it's busy (re-entrant call), retries on the next loop turn.
+/// Runs `f` on the app; if it's busy (re-entrant call), tries again a moment later.
 fn with_app(f: impl FnOnce(&mut App) + 'static) {
     let f = RefCell::new(Some(f));
     let done = APP.with(|a| match a.try_borrow_mut() {
@@ -215,22 +231,62 @@ fn with_app(f: impl FnOnce(&mut App) + 'static) {
     });
     if !done {
         if let Some(f) = f.into_inner() {
-            slint::Timer::single_shot(Duration::ZERO, move || with_app(f));
+            after(Duration::from_millis(10), move || with_app(f));
         }
     }
 }
 
 fn post(f: impl FnOnce(&mut App) + Send + 'static) {
-    let _ = slint::invoke_from_event_loop(move || with_app(f));
+    if in_windows() {
+        let _ = slint::invoke_from_event_loop(move || with_app(f));
+    } else {
+        pump::post(move || with_app(f));
+    }
+}
+
+/// Runs `f` once, that much later, on the UI thread.
+fn after(wait: Duration, f: impl FnOnce() + 'static) {
+    if in_windows() {
+        slint::Timer::single_shot(wait, f);
+    } else {
+        pump::after(wait, f);
+    }
+}
+
+/// One appointment at a time, on whichever event loop runs here.
+#[derive(Default)]
+struct Tick {
+    pump: pump::Timer,
+    slint: slint::Timer,
+}
+
+impl Tick {
+    fn once(&self, wait: Duration, f: fn()) {
+        if in_windows() {
+            self.slint.start(slint::TimerMode::SingleShot, wait, f);
+        } else {
+            self.pump.once(wait, f);
+        }
+    }
+
+    fn stop(&self) {
+        self.pump.stop();
+        self.slint.stop();
+    }
 }
 
 /// The language of everything on screen from now on.
 fn speak(arabic: bool) {
     lang::set_arabic(arabic);
-    let _ = slint::select_bundled_translation(if arabic { "ar" } else { "" });
+    if in_windows() {
+        let _ = slint::select_bundled_translation(if arabic { "ar" } else { "" });
+    }
 }
 
 fn save_settings(s: &Settings) {
+    if in_windows() {
+        return tell_settings(s);
+    }
     let _ = paths::write_atomic(&paths::settings_file(), &s.to_text());
 }
 
@@ -271,18 +327,183 @@ fn open_uri(uri: PCWSTR) {
     });
 }
 
+/// A new component is made in the language in use: left alone, Slint goes by that of Windows, and
+/// it can be told only once there is one.
+fn spoken<T>(c: Result<T, slint::PlatformError>) -> T {
+    let c = c.expect("window");
+    speak(lang::arabic());
+    c
+}
+
+impl App {
+    fn new(settings: Settings, hwnd: HWND) -> App {
+        let beside = in_windows();
+        let long_ago = Instant::now() - Duration::from_secs(1);
+        let (keep_ttb, keep_wp) = (settings.keep_translucenttb, settings.keep_wallpaper);
+        // Beside the windows nothing is watched: these have no one at the other end.
+        fn nobody<T>() -> Sender<T> {
+            std::sync::mpsc::channel().0
+        }
+        App {
+            released: settings.pins_released,
+            tray: TrayIcon::new(hwnd, 1),
+            osd: if beside { None } else { Osd::new().ok() },
+            audio: audio_thread::spawn(settings.pins_released, beside, |ev| post(move |a| a.on_audio(ev))),
+            settings,
+            hwnd,
+            snap: Snapshot::default(),
+            current: None,
+            monitors: Vec::new(),
+            keep_awake: false,
+            flyout: Made::new(|| {
+                next_is_popup();
+                let f = spoken(Flyout::new());
+                wire_flyout(&f);
+                app::as_dressed(f.global());
+                f
+            }),
+            flyout_hwnd: None,
+            flyout_hidden_at: long_ago,
+            menu: None,
+            menu_apps: Vec::new(),
+            settings_win: None,
+            settings_left: None,
+            glass: None,
+            glass_at: None,
+            board_tiles: Default::default(),
+            status: String::new(),
+            hotkey_status: String::new(),
+            fix_tx: layout_fix::sender(|o| {
+                // Say why nothing happened, or the shortcut just looks broken.
+                let why = match o {
+                    layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
+                    layout_fix::Outcome::Skipped("admin window") => Some(tr("Layout fix can't type into an app run as administrator.")),
+                    layout_fix::Outcome::Skipped("clipboard busy") => Some(tr("Layout fix: the clipboard is busy, try again.")),
+                    _ => None,
+                };
+                if let Some(t) = why {
+                    post(move |a| a.warn(t));
+                }
+                paths::log(&match o {
+                    layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
+                    layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
+                    layout_fix::Outcome::Skipped(why) => format!("layout fix: skipped ({why})"),
+                });
+            }),
+            fix_suspended: false,
+            fix_status: String::new(),
+            fix_taken_told: false,
+            batteries: Vec::new(),
+            battery_tx: if beside { nobody() } else { batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on)), |m, n| post(move |a| a.on_mouse(m, n))) },
+            mouse: None,
+            mouse_read: None,
+            mouse_change: 0,
+            strip: (!beside).then(|| taskbar::spawn(hwnd, WM_STRIP_CLICK)),
+            sonar_tx: if beside { nobody() } else { sonar::spawn(|s| post(move |a| a.on_sonar(s))) },
+            obs_tx: obs::worker(|o| post(move |a| a.on_obs(o))),
+            keeper_tx: if beside { nobody() } else { keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))) },
+            ttb_stuck: false,
+            apollo_on: false,
+            apollo_busy: false,
+            prayer_card: Made::new(|| {
+                next_is_popup();
+                spoken(PrayerCard::new())
+            }),
+            prayer_hwnd: None,
+            prayer_hidden_at: long_ago,
+            prayer_anchor: None,
+            prayer_item: None,
+            prayer_day: None,
+            prayer_timer: Tick::default(),
+            prayer_caller: Default::default(),
+            icons: IconCache::default(),
+            updater_tx: updater::worker(|e| post(move |a| a.on_updater(e))),
+            update: None,
+            update_status: String::new(),
+            usage_status: String::new(),
+            found: Vec::new(),
+            city_search_status: String::new(),
+            update_told: None,
+            update_now: std::env::args().any(|a| a == "--update-now"),
+            sonar: None,
+            sonar_save_pending: false,
+            sonar_kept: false,
+            gg_in_front: false,
+            master_dragged_until: Instant::now(),
+            card: Made::new(|| {
+                next_is_popup();
+                let c = spoken(BatteryCard::new());
+                wire_card(&c);
+                app::as_dressed(c.global());
+                c
+            }),
+            mouse_note: String::new(),
+            card_hwnd: None,
+            card_glass: Default::default(),
+            card_solid: false,
+            card_hidden_at: long_ago,
+            card_anchor: None,
+            low_armed: Vec::new(),
+            battery_last: Vec::new(),
+            mic_muted: false,
+            headset_watch: Default::default(),
+            mic_status: String::new(),
+            ai_prompt_status: String::new(),
+            pomodoro: Default::default(),
+            pomodoro_item: None,
+            pomodoro_timer: Tick::default(),
+            pomodoro_minute: None,
+            pomodoro_panel: None,
+            pomodoro_hwnd: None,
+            pomodoro_hidden_at: long_ago,
+            pomodoro_anchor: POINT::default(),
+            below: Below::default(),
+            refill: Cell::new(0),
+            applied: 0,
+            rests_since: Instant::now(),
+            leaving: false,
+        }
+    }
+
+    /// The taskbars may have changed: the strips look again.
+    fn recheck_strip(&self) {
+        if let Some(s) = &self.strip {
+            s.recheck();
+        }
+    }
+}
+
+/// A hidden top-level window (not HWND_MESSAGE) so broadcasts like TaskbarCreated arrive.
+fn hidden_window(class: PCWSTR, proc_: WNDPROC) -> HWND {
+    unsafe {
+        let hinst: HINSTANCE = GetModuleHandleW(None).expect("module").into();
+        let wc = WNDCLASSW { lpfnWndProc: proc_, hInstance: hinst, lpszClassName: class, ..Default::default() };
+        RegisterClassW(&wc);
+        CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("LiteTray"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None).expect("window")
+    }
+}
+
 fn main() {
     paths::install_crash_logger();
+    let args: Vec<String> = std::env::args().collect();
+    let asked = |what: &str| args.iter().any(|a| a == what);
     // Child process: photograph Wallpaper Engine's wallpaper, set it, and exit (see keeper).
-    if std::env::args().any(|a| a == "--wallpaper-snapshot") {
+    if asked("--wallpaper-snapshot") {
         std::process::exit(litetray::wallpaper::snapshot());
+    }
+    // Child process: one HTTPS request, its answer on the output (see apart).
+    if let Some(code) = litetray::apart::serve(&args) {
+        std::process::exit(code);
     }
     // The UI thread is a COM STA: ShellExecute (and winit's OLE use) need it.
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     }
+    if asked(WINDOWS_ARG) {
+        return windows_main();
+    }
     // After an update the new exe waits here for the old process to exit (it holds the mutex).
-    updater::finish_update(&std::env::args().collect::<Vec<_>>());
+    updater::finish_update(&args);
     let Some(_mutex) = sys::single_instance() else {
         unsafe {
             if let Ok(h) = FindWindowW(w!("LiteTrayMsg"), PCWSTR::null()) {
@@ -297,147 +518,13 @@ fn main() {
         settings.layout_fix = sys::has_arabic_layout();
         settings.arabic = sys::windows_in_arabic();
     }
-
-    // The flyout and the battery card must never get a taskbar button. Winit re-applies its own
-    // styles on every show (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at
-    // creation instead: Windows never gives owned windows a taskbar button. They are the first
-    // three Slint windows created (flyout here, then the prayer and battery cards in App below);
-    // the Pomodoro's controls, made on demand, say so with NEXT_IS_POPUP. Settings, created later
-    // on demand too, stays a normal window.
-    {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static CREATED: AtomicUsize = AtomicUsize::new(0);
-        let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayOwner"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap_or_default();
-        let owner = owner.0 as isize;
-        let _ = slint::BackendSelector::new()
-            .with_winit_window_attributes_hook(move |a| {
-                use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
-                if CREATED.fetch_add(1, Ordering::Relaxed) < POPUP_WINDOWS || NEXT_IS_POPUP.swap(false, Ordering::Relaxed) {
-                    a.with_owner_window(owner)
-                } else {
-                    a
-                }
-            })
-            .select();
-    }
-
-    let flyout = Flyout::new().expect("flyout");
-    // Said in English too: left alone, Slint goes by the language of Windows.
     speak(settings.arabic);
-    wire_flyout(&flyout);
-
-    let hwnd = unsafe {
+    pump::start();
+    unsafe {
         TASKBAR_CREATED = RegisterWindowMessageW(w!("TaskbarCreated"));
-        let hinst: HINSTANCE = GetModuleHandleW(None).expect("module").into();
-        let wc = WNDCLASSW { lpfnWndProc: Some(msg_proc), hInstance: hinst, lpszClassName: w!("LiteTrayMsg"), ..Default::default() };
-        RegisterClassW(&wc);
-        // A hidden top-level window (not HWND_MESSAGE) so broadcasts like TaskbarCreated arrive.
-        CreateWindowExW(WS_EX_TOOLWINDOW, w!("LiteTrayMsg"), w!("LiteTray"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None).expect("window")
-    };
-
-    let audio = audio_thread::spawn(settings.pins_released, |ev| post(move |a| a.on_audio(ev)));
-    let (keep_ttb, keep_wp) = (settings.keep_translucenttb, settings.keep_wallpaper);
-    let app = App {
-        released: settings.pins_released,
-        settings,
-        hwnd,
-        tray: TrayIcon::new(hwnd, 1),
-        osd: Osd::new().ok(),
-        audio,
-        snap: Snapshot::default(),
-        current: None,
-        monitors: Vec::new(),
-        keep_awake: false,
-        flyout,
-        flyout_hwnd: None,
-        flyout_hidden_at: Instant::now() - Duration::from_secs(1),
-        menu: None,
-        menu_apps: Vec::new(),
-        settings_win: None,
-        settings_left: None,
-        glass: None,
-        glass_at: None,
-        board_tiles: Default::default(),
-        status: String::new(),
-        hotkey_status: String::new(),
-        fix_tx: layout_fix::spawn(|o| {
-            // Say why nothing happened, or the shortcut just looks broken.
-            let why = match o {
-                layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
-                layout_fix::Outcome::Skipped("admin window") => Some(tr("Layout fix can't type into an app run as administrator.")),
-                layout_fix::Outcome::Skipped("clipboard busy") => Some(tr("Layout fix: the clipboard is busy, try again.")),
-                _ => None,
-            };
-            if let Some(t) = why {
-                post(move |a| a.warn(t));
-            }
-            paths::log(&match o {
-                layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
-                layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
-                layout_fix::Outcome::Skipped(why) => format!("layout fix: skipped ({why})"),
-            });
-        }),
-        fix_suspended: false,
-        fix_status: String::new(),
-        fix_taken_told: false,
-        batteries: Vec::new(),
-        battery_tx: batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on)), |m, n| post(move |a| a.on_mouse(m, n))),
-        mouse: None,
-        mouse_read: None,
-        mouse_change: 0,
-        strip: taskbar::spawn(hwnd, WM_STRIP_CLICK),
-        sonar_tx: sonar::spawn(|s| post(move |a| a.on_sonar(s))),
-        obs_tx: obs::spawn(|o| post(move |a| a.on_obs(o))),
-        keeper_tx: keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))),
-        ttb_stuck: false,
-        apollo_on: false,
-        apollo_busy: false,
-        prayer_card: PrayerCard::new().expect("prayer card"),
-        prayer_hwnd: None,
-        prayer_hidden_at: Instant::now() - Duration::from_secs(1),
-        prayer_anchor: None,
-        prayer_item: None,
-        prayer_day: None,
-        prayer_timer: slint::Timer::default(),
-        prayer_caller: Default::default(),
-        icons: IconCache::default(),
-        updater_tx: updater::spawn(|e| post(move |a| a.on_updater(e))),
-        update: None,
-        update_status: String::new(),
-        usage_status: String::new(),
-        found: Vec::new(),
-        city_search_status: String::new(),
-        update_told: None,
-        update_now: std::env::args().any(|a| a == "--update-now"),
-        sonar: None,
-        sonar_save_pending: false,
-        master_dragged_until: Instant::now(),
-        card: {
-            let c = BatteryCard::new().expect("battery card");
-            wire_card(&c);
-            c
-        },
-        card_hwnd: None,
-        card_glass: Default::default(),
-        card_solid: false,
-        card_hidden_at: Instant::now() - Duration::from_secs(1),
-        card_anchor: None,
-        low_armed: Vec::new(),
-        battery_last: Vec::new(),
-        mic_muted: false,
-        headset_watch: Default::default(),
-        mic_status: String::new(),
-        ai_prompt_status: String::new(),
-        pomodoro: Default::default(),
-        pomodoro_item: None,
-        pomodoro_timer: slint::Timer::default(),
-        pomodoro_minute: None,
-        pomodoro_panel: None,
-        pomodoro_hwnd: None,
-        pomodoro_hidden_at: Instant::now() - Duration::from_secs(1),
-        pomodoro_anchor: POINT::default(),
-    };
-    APP.with(|a| *a.borrow_mut() = Some(app));
+    }
+    let hwnd = hidden_window(w!("LiteTrayMsg"), Some(msg_proc));
+    APP.with(|a| *a.borrow_mut() = Some(App::new(settings, hwnd)));
 
     with_app(|a| {
         a.dress_glass();
@@ -473,21 +560,47 @@ fn main() {
     // Update check: a minute after start, then hourly (it only asks GitHub every 3 days).
     with_app(|a| {
         if a.update_now {
-            let _ = a.updater_tx.send(updater::Cmd::Check { beta: a.settings.beta_updates });
+            a.check_updates();
         }
     });
-    slint::Timer::single_shot(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
+    after(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
+    after(Duration::from_secs(40), sys::tidy_heap);
     // Prayer readout and card countdowns (each tick schedules the next one).
     with_app(|a| a.tick_prayer());
     with_app(|a| a.tick_pomodoro());
-    let hourly = slint::Timer::default();
-    hourly.start(slint::TimerMode::Repeated, Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
+    let hourly = pump::Timer::default();
+    hourly.every(Duration::from_secs(3600), || with_app(|a| a.maybe_check_updates()));
 
     // An install that starts through the Run key moves to the sign-in task (starts at once).
     std::thread::spawn(sys::upgrade_startup);
 
     paths::log("start: event loop");
-    let _ = slint::run_event_loop_until_quit();
+    pump::run();
     paths::log("event loop ended");
+    APP.with(|a| a.borrow_mut().take());
+}
+
+/// The process with the windows (`app::link`).
+fn windows_main() {
+    // The popups must never get a taskbar button. Winit re-applies its own styles on every show
+    // (dropping WS_EX_TOOLWINDOW), so they get a hidden owner window at creation instead: Windows
+    // never gives owned windows a taskbar button. Settings stays a normal window.
+    let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayOwner"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap_or_default();
+    let owner = owner.0 as isize;
+    let _ = slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(move |a| {
+            use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+            if is_popup() {
+                a.with_owner_window(owner)
+            } else {
+                a
+            }
+        })
+        .select();
+    let hwnd = hidden_window(w!("LiteTrayWindows"), Some(beside_proc));
+    begin_windows();
+    APP.with(|a| *a.borrow_mut() = Some(App::new(Settings::default(), hwnd)));
+    with_app(|a| a.rest());
+    let _ = slint::run_event_loop_until_quit();
     APP.with(|a| a.borrow_mut().take());
 }

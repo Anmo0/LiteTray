@@ -13,8 +13,9 @@
 //! busy, the taskbar never waits on it. Explorer restarts and monitor changes destroy or add
 //! taskbars. The main window hears about those (TaskbarCreated, a display change, the work area
 //! changing) and calls `Strip::recheck`, which looks again a few times over the next seconds
-//! (Explorer brings secondary taskbars up a little after the primary one). Between events a
-//! slow 30 s check catches anything missed, and nothing runs while the strip has no items.
+//! (Explorer brings secondary taskbars up a little after the primary one), and so does losing a
+//! strip with its taskbar. A check every five minutes catches anything missed, and nothing runs
+//! while the strip has no items.
 //!
 //! Arabic countdowns are drawn in a face of their own (`ARABIC_FONT`): Segoe UI Variable has no
 //! Arabic, and what GDI put in its place was hinted for old screens, with jagged, cramped letters.
@@ -58,7 +59,11 @@ pub const RIGHT_CLICK: isize = 0x100;
 pub const LONG_PRESS: isize = 0x200;
 /// How long the button is held for that. Longer than a slow click, short enough not to wait for.
 pub const LONG_PRESS_MS: u32 = 500;
+/// Alone with the group: the mouse rests on it, and a click may follow.
+pub const HOVER: isize = 0x400;
+const HOVER_MS: u32 = 60;
 const TIMER_HOLD: usize = 1;
+const TIMER_HOVER: usize = 2;
 /// The battery percentages' text size (like Windows' own clock).
 pub const TEXT_PX: u8 = 12;
 /// `device` value that draws a minaret (Segoe Fluent Icons has none) instead of a glyph.
@@ -100,8 +105,8 @@ pub struct Strip {
 const WM_RECHECK: u32 = WM_APP + 1;
 /// After a recheck: look again after each of these waits (ms), then fall back to `STEADY_MS`.
 const BURST_MS: [u32; 4] = [500, 1500, 4000, 8000];
-/// The slow fallback check while the strip shows something (it used to be every 2 s).
-const STEADY_MS: u32 = 30_000;
+/// The slow fallback check while the strip shows something.
+const STEADY_MS: u32 = 300_000;
 
 impl Strip {
     pub fn set(&self, items: Vec<Item>) {
@@ -178,6 +183,9 @@ struct State {
     /// Arabic texts as drawn, for (dpi, text px, light): the Pomodoro counts every second, and the
     /// prayer countdown beside it needn't be drawn again for that.
     pictures: Vec<((i32, u8, bool, String), std::rc::Rc<Drawn>)>,
+    parts: Vec<Part>,
+    /// The glyphs and other texts on the taskbars now, as drawn.
+    cells: Vec<Cell>,
     /// The taskbar is light, so what is on it is drawn dark.
     light: bool,
 }
@@ -221,8 +229,113 @@ unsafe fn arabic_font(st: &mut State, dpi: i32, px: u8) -> HFONT {
     f
 }
 
-/// Draws the pieces from right to left. `em` is the text size in screen pixels.
-unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Option<Drawn> {
+/// The same before it is turned into ink: for each pixel the sum over its `OVER` by `OVER` dots.
+struct Dots {
+    w: i32,
+    h: i32,
+    base: i32,
+    sums: Vec<u16>,
+}
+
+impl Dots {
+    fn ink(&self, light: bool) -> Drawn {
+        // Light strokes on a dark bar look thinner than dark ones on a light bar.
+        let power = if light { 1.0 } else { 0.84 };
+        let ink = |&sum: &u16| if sum == 0 { 0 } else { ((sum as f32 / (OVER * OVER * 255) as f32).min(1.0).powf(power) * 255.0) as u8 };
+        Drawn { w: self.w, h: self.h, base: self.base, px: self.sums.iter().map(ink).collect() }
+    }
+}
+
+/// A word, or a digit or sign of a number, drawn once: the countdowns only change their digits, so
+/// a new one is mostly put together from these.
+struct Part {
+    dpi: i32,
+    px: u8,
+    text: String,
+    /// Where it starts within its first pixel, in dots.
+    phase: i32,
+    /// How far on the next one starts, in dots.
+    advance: i32,
+    dots: std::rc::Rc<Dots>,
+}
+
+/// More than a day of countdowns takes; then it starts over.
+const MAX_PARTS: usize = 96;
+
+/// Draws the pieces from right to left: what `dots` draws in one go, from its parts.
+unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light: bool) -> Option<Drawn> {
+    let font = arabic_font(st, dpi, px);
+    let em = px as f32 * dpi as f32 / 96.0;
+    if st.parts.len() > MAX_PARTS {
+        st.parts.clear();
+    }
+    // Measured only the first time, as drawing a text is most of the work.
+    let known: Vec<(String, i32)> = st.parts.iter().filter(|p| p.px == px && p.dpi == dpi).map(|p| (p.text.clone(), p.advance)).collect();
+    let advance = |t: &str| known.iter().find(|k| k.0 == t).map_or_else(|| advance(font, t), |k| k.1);
+    let parts = &mut st.parts;
+    let mut part = |text: &str, phase: i32| -> Option<(i32, std::rc::Rc<Dots>)> {
+        if let Some(p) = parts.iter().find(|p| p.text == text && p.phase == phase && p.px == px && p.dpi == dpi) {
+            return Some((p.advance, p.dots.clone()));
+        }
+        let (dots, advance) = dots(font, em, &[Piece { text: text.to_string(), gap: 0.0 }], Some(phase))?;
+        let dots = std::rc::Rc::new(dots);
+        parts.push(Part { dpi, px, text: text.to_string(), phase, advance, dots: dots.clone() });
+        Some((advance, dots))
+    };
+    // (its parts, the gap to its right, its width) for each piece. A word's letters join, so it stays whole.
+    let mut words: Vec<(Vec<&str>, i32, i32)> = Vec::new();
+    for p in pieces {
+        let number = p.text.chars().all(|c| c.is_ascii_digit() || c == ':');
+        let split: Vec<&str> = if number { p.text.split_inclusive(|_| true).collect() } else { vec![&p.text] };
+        let mut width = 0;
+        for t in &split {
+            width += advance(t);
+        }
+        words.push((split, (p.gap * em * OVER as f32) as i32, width));
+    }
+    // One pixel on each side for tails that reach past their letter.
+    let w = (words.iter().map(|x| x.1 + x.2).sum::<i32>() + OVER - 1) / OVER + 2;
+    let mut all: Option<Dots> = None;
+    let mut end = w * OVER - OVER;
+    for (split, gap, width) in &words {
+        end -= gap + width;
+        let mut x = end;
+        for t in split {
+            let (advance, d) = part(t, x % OVER)?;
+            let all = all.get_or_insert_with(|| Dots { w, h: d.h, base: d.base, sums: vec![0; (w * d.h) as usize] });
+            let left = x / OVER - part_side(em);
+            for (i, sum) in d.sums.iter().enumerate().filter(|(_, s)| **s > 0) {
+                let at = left + i as i32 % d.w;
+                if (0..w).contains(&at) {
+                    all.sums[(i as i32 / d.w * w + at) as usize] += sum;
+                }
+            }
+            x += advance;
+        }
+    }
+    Some(all?.ink(light))
+}
+
+/// How far on from `text` the next one starts, in dots.
+unsafe fn advance(font: HFONT, text: &str) -> i32 {
+    let dc = CreateCompatibleDC(None);
+    let old = SelectObject(dc, font.into());
+    let t: Vec<u16> = text.encode_utf16().collect();
+    let mut sz = SIZE::default();
+    let _ = GetTextExtentPoint32W(dc, &t, &mut sz);
+    SelectObject(dc, old);
+    let _ = DeleteDC(dc);
+    sz.cx
+}
+
+/// Pixels on each side of a part drawn by itself, for tails that reach under its neighbours.
+fn part_side(em: f32) -> i32 {
+    em as i32 / 3 + 1
+}
+
+/// The pieces' dots and their width. With `phase`, the text starts that many dots into the pixel
+/// after its left side instead of ending at the last but one.
+unsafe fn dots(font: HFONT, em: f32, pieces: &[Piece], phase: Option<i32>) -> Option<(Dots, i32)> {
     let dc = CreateCompatibleDC(None);
     let old_font = SelectObject(dc, font.into());
     let big = em * OVER as f32;
@@ -236,7 +349,9 @@ unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Op
         })
         .collect();
     // One pixel on each side for tails that reach past their letter.
-    let w = (words.iter().map(|x| x.1 + x.2).sum::<i32>() + OVER - 1) / OVER + 2;
+    let width = words.iter().map(|x| x.1 + x.2).sum::<i32>();
+    let side = if phase.is_some() { part_side(em) } else { 1 };
+    let w = (width + phase.unwrap_or(0) + OVER - 1) / OVER + 2 * side;
     let h = (em * 2.0) as i32;
     let base = (em * 1.35) as i32;
     let (bw, bh) = (w * OVER, h * OVER);
@@ -250,26 +365,100 @@ unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Op
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00FFFFFF));
         SetTextAlign(dc, TA_BASELINE | TA_LEFT);
-        let mut x = bw - OVER;
+        let mut x = phase.map_or(bw - OVER, |p| side * OVER + p + width);
         for (t, gap, width) in &words {
             x -= gap + width;
             let _ = TextOutW(dc, x, base * OVER, t);
         }
         let _ = GdiFlush();
-        let mut px = vec![0u8; (w * h) as usize];
-        for (i, p) in px.iter_mut().enumerate() {
-            let (cx, cy) = (i as i32 % w * OVER, i as i32 / w * OVER);
-            let sum: u32 = (cy..cy + OVER).map(|y| src[(y * bw + cx) as usize..(y * bw + cx + OVER) as usize].iter().map(|c| c >> 8 & 0xFF).sum::<u32>()).sum();
-            let c = sum as f32 / (OVER * OVER * 255) as f32;
-            // Light strokes on a dark bar look thinner than dark ones on a light bar.
-            *p = (c.powf(if light { 1.0 } else { 0.84 }) * 255.0) as u8;
+        let mut sums = vec![0u16; (w * h) as usize];
+        for (y, line) in src.chunks(bw as usize).enumerate() {
+            let row = &mut sums[y / OVER as usize * w as usize..][..w as usize];
+            for (sum, dots) in row.iter_mut().zip(line.chunks(OVER as usize)) {
+                *sum += dots.iter().map(|c| (c >> 8 & 0xFF) as u16).sum::<u16>();
+            }
         }
         SelectObject(dc, old_bmp);
         let _ = DeleteObject(dib.into());
-        Drawn { w, h, base, px }
+        (Dots { w, h, base, sums }, width)
     });
     SelectObject(dc, old_font);
     let _ = DeleteDC(dc);
+    drawn
+}
+
+/// A text as GDI draws it in the middle of its place, white on black, and how wide it is.
+struct Cell {
+    font: HFONT,
+    text: String,
+    h: i32,
+    drawn: std::rc::Rc<Drawn>,
+    used: bool,
+}
+
+/// `text` in `font` on a bar `h` high: drawn the first time only.
+unsafe fn cell(st: &mut State, font: HFONT, text: &str, h: i32) -> std::rc::Rc<Drawn> {
+    if let Some(c) = st.cells.iter_mut().find(|c| c.font == font && c.h == h && c.text == text) {
+        c.used = true;
+        return c.drawn.clone();
+    }
+    let dc = CreateCompatibleDC(None);
+    let old_font = SelectObject(dc, font.into());
+    let mut t: Vec<u16> = text.encode_utf16().collect();
+    let mut sz = SIZE::default();
+    let _ = GetTextExtentPoint32W(dc, &t, &mut sz);
+    let w = sz.cx.max(1);
+    let mut px = vec![0u8; (w * h) as usize];
+    let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    if let Ok(dib) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+        let old_bmp = SelectObject(dc, dib.into());
+        let src = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+        src.fill(0);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, COLORREF(0x00FFFFFF));
+        let mut rc = RECT { left: 0, top: 0, right: w, bottom: h };
+        DrawTextW(dc, &mut t, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        let _ = GdiFlush();
+        for (p, s) in px.iter_mut().zip(src.iter()) {
+            *p = ((s >> 16) & 0xFF).max((s >> 8) & 0xFF).max(s & 0xFF) as u8;
+        }
+        SelectObject(dc, old_bmp);
+        let _ = DeleteObject(dib.into());
+    }
+    SelectObject(dc, old_font);
+    let _ = DeleteDC(dc);
+    let drawn = std::rc::Rc::new(Drawn { w: sz.cx, h, base: 0, px });
+    st.cells.push(Cell { font, text: text.to_string(), h, drawn: drawn.clone(), used: true });
+    drawn
+}
+
+/// The minaret `w` by `mh` in the middle of a bar `h` high (4x4 dots a pixel).
+fn minaret(st: &mut State, w: i32, mh: i32, h: i32) -> std::rc::Rc<Drawn> {
+    let (font, text) = (HFONT::default(), MINARET.to_string());
+    if let Some(c) = st.cells.iter_mut().find(|c| c.font == font && c.h == h && c.drawn.w == w && c.text == text) {
+        c.used = true;
+        return c.drawn.clone();
+    }
+    let mut px = vec![0u8; (w * h) as usize];
+    let top = (h - mh) / 2;
+    for y in 0..mh {
+        for x in 0..w {
+            let mut hits = 0u32;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let u = x as f32 + (sx as f32 + 0.5) / 4.0;
+                    let v = y as f32 + (sy as f32 + 0.5) / 4.0;
+                    if minaret_at(u / w as f32, v / mh as f32) {
+                        hits += 1;
+                    }
+                }
+            }
+            px[((top + y) * w + x) as usize] = (hits * 255 / 16) as u8;
+        }
+    }
+    let drawn = std::rc::Rc::new(Drawn { w, h, base: 0, px });
+    st.cells.push(Cell { font, text, h, drawn: drawn.clone(), used: true });
     drawn
 }
 
@@ -356,7 +545,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), light: light_taskbar() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), parts: Vec::new(), cells: Vec::new(), light: light_taskbar() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -368,7 +557,11 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
                         if let Some(items) = rx.try_iter().last().filter(|i| *i != st.items) {
                             let was_empty = st.items.is_empty();
                             st.items = items;
-                            ensure(st);
+                            // New and lost taskbars are told (`WM_RECHECK`), so a counter's next
+                            // second needn't go looking for them.
+                            if was_empty || st.items.is_empty() || st.strips.iter().any(|o| !IsWindow(Some(o.hwnd)).as_bool()) {
+                                ensure(st);
+                            }
                             for i in 0..st.strips.len() {
                                 render(st, i);
                             }
@@ -484,36 +677,45 @@ unsafe fn render(st: &mut State, idx: usize) {
             if let Some((_, d)) = st.pictures.iter().find(|p| p.0 == key) {
                 return Some(d.clone());
             }
-            let font = arabic_font(st, dpi, it.text_px);
-            let d = std::rc::Rc::new(draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)?);
+            let d = std::rc::Rc::new(draw_arabic(st, dpi, it.text_px, &pieces, light)?);
             st.pictures.push((key, d.clone()));
             Some(d)
         })
         .collect();
     // Only what is on the taskbars now is worth keeping.
     st.pictures.retain(|(k, _)| items.iter().any(|i| i.text == k.3));
-    let font_for = |px: u8| text_fonts.iter().find(|f| f.0 == px).map(|f| f.1).unwrap_or_default();
-    let one = &st.strips[idx];
-    let s = |v: i32| v * dpi / 96;
     let mut pr = RECT::default();
-    let _ = GetWindowRect(one.parent, &mut pr);
+    let _ = GetWindowRect(st.strips[idx].parent, &mut pr);
     let h = pr.bottom - pr.top;
     if h <= 0 {
         return;
     }
+    // The device's glyph, the battery's and the text of each item (the text only if not Arabic).
+    let glyphs: Vec<(std::rc::Rc<Drawn>, Option<std::rc::Rc<Drawn>>, Option<std::rc::Rc<Drawn>>)> = items
+        .iter()
+        .zip(&arabic)
+        .map(|(it, arabic)| {
+            let device = if it.device == MINARET { minaret(st, 13 * dpi / 96, (18 * dpi / 96).min(h), h) } else { cell(st, icon_font, &it.device.to_string(), h) };
+            let battery = it.battery.map(|b| cell(st, icon_font, &b.to_string(), h));
+            let text = arabic.is_none().then(|| {
+                let font = text_fonts.iter().find(|f| f.0 == it.text_px).map(|f| f.1).unwrap_or_default();
+                cell(st, font, &it.text, h)
+            });
+            (device, battery, text)
+        })
+        .collect();
+    // A second taskbar of another height has its own, drawn again only when both change.
+    if idx + 1 == st.strips.len() {
+        st.cells.retain_mut(|c| std::mem::take(&mut c.used));
+    }
+    let one = &st.strips[idx];
+    let s = |v: i32| v * dpi / 96;
     let (gap, between) = (s(4), s(14));
     // Countdowns stand further apart than the batteries of one group.
     let pad_of = |g: u8| if g == GROUP_BATTERIES { s(6) } else { s(9) };
 
     let dc = CreateCompatibleDC(None);
-    let measure = |font: HFONT, t: &str| -> i32 {
-        let old = SelectObject(dc, font.into());
-        let w: Vec<u16> = t.encode_utf16().collect();
-        let mut sz = SIZE::default();
-        let _ = GetTextExtentPoint32W(dc, &w, &mut sz);
-        SelectObject(dc, old);
-        sz.cx
-    };
+    let width_of = |d: &Option<std::rc::Rc<Drawn>>| d.as_ref().map_or(0, |d| d.w);
     // Groups are drawn as separate buttons: each gets its own padding and hover highlight.
     let mut width = 0;
     let mut parts = Vec::new();
@@ -531,9 +733,10 @@ unsafe fn render(st: &mut State, idx: usize) {
         } else {
             width += between;
         }
-        let dw = if it.device == MINARET { s(13) } else { measure(icon_font, &it.device.to_string()) };
-        let bw = it.battery.map(|b| measure(icon_font, &b.to_string()) + gap).unwrap_or(0);
-        let tw = arabic[i].as_ref().map_or_else(|| measure(font_for(it.text_px), &it.text), |a| a.w);
+        let (device, battery, text) = &glyphs[i];
+        let dw = device.w;
+        let bw = if it.battery.is_some() { width_of(battery) + gap } else { 0 };
+        let tw = arabic[i].as_ref().map_or_else(|| width_of(text), |a| a.w);
         let gap = if it.battery.is_some() { gap } else { s(6) };
         parts.push((width, dw, bw, tw, gap));
         width += dw + gap + bw + tw;
@@ -556,73 +759,36 @@ unsafe fn render(st: &mut State, idx: usize) {
     let old_bmp = SelectObject(dc, dib.into());
     let px = std::slice::from_raw_parts_mut(bits as *mut u32, (width * h) as usize);
     px.fill(0);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, COLORREF(0x00FFFFFF));
     let mut tints: Vec<(i32, i32, u32)> = Vec::new();
-    let mut minarets: Vec<(i32, i32)> = Vec::new();
     let ink = |c: u32| if light { on_light(c) } else { c };
     let text_col = ink(0xFFFFFF);
-    let mut pictures: Vec<(i32, &Drawn)> = Vec::new();
-    for ((it, (x, dw, bw, tw, gap)), arabic) in st.items.iter().zip(&parts).zip(&arabic) {
-        let draw = |font: HFONT, t: &str, x: i32, w: i32| {
-            let old = SelectObject(dc, font.into());
-            let mut buf: Vec<u16> = t.encode_utf16().collect();
-            let mut rc = RECT { left: x, top: 0, right: x + w, bottom: h };
-            DrawTextW(dc, &mut buf, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(dc, old);
-        };
-        if it.device == MINARET {
-            minarets.push((*x, *dw));
-        } else {
-            draw(icon_font, &it.device.to_string(), *x, *dw);
-        }
+    // (left edge, top edge, picture)
+    let mut pictures: Vec<(i32, i32, &Drawn)> = Vec::new();
+    for (i, (it, (x, dw, bw, tw, gap))) in st.items.iter().zip(&parts).enumerate() {
+        let (device, battery, text) = &glyphs[i];
+        pictures.push((*x, 0, device));
         tints.push((*x, *x + dw, if it.battery.is_some() { text_col } else { ink(it.tint) }));
         let bx = x + dw + gap;
-        if let Some(b) = it.battery {
-            draw(icon_font, &b.to_string(), bx, bw - gap);
+        if let Some(b) = battery {
+            pictures.push((bx, 0, b));
             tints.push((bx, bx + bw - gap, ink(it.tint)));
         }
         let tx = bx + bw;
-        match arabic {
-            Some(a) => pictures.push((tx, a)),
-            None => draw(font_for(it.text_px), &it.text, tx, *tw),
+        if let Some(a) = &arabic[i] {
+            // Its digits centred on the bar, like the batteries' own.
+            let em = a.h as f32 / 2.0;
+            pictures.push((tx, (h as f32 / 2.0 + em * ARABIC_DIGITS / 2.0).round() as i32 - a.base, a));
+        } else if let Some(t) = text {
+            pictures.push((tx, 0, t));
         }
         tints.push((tx, tx + tw, text_col));
     }
-    let _ = GdiFlush();
-    // Arabic: its digits centred on the bar, like the batteries' own.
-    for (tx, a) in pictures {
-        let em = a.h as f32 / 2.0;
-        let top = (h as f32 / 2.0 + em * ARABIC_DIGITS / 2.0).round() as i32 - a.base;
-        for (i, c) in a.px.iter().enumerate().filter(|(_, c)| **c > 0) {
-            let (x, y) = (tx + i as i32 % a.w, top + i as i32 / a.w);
+    for (left, top, d) in pictures {
+        for (i, c) in d.px.iter().enumerate().filter(|(_, c)| **c > 0) {
+            let (x, y) = (left + i as i32 % d.w, top + i as i32 / d.w);
             if y >= 0 && y < h && x < width {
                 let (p, c) = (&mut px[(y * width + x) as usize], *c as u32);
                 *p = (*p).max(c << 16 | c << 8 | c);
-            }
-        }
-    }
-    // Minarets: 4x4 supersampled coverage, white like the glyphs (alpha comes from luminance).
-    let mh = s(18).min(h);
-    for (mx, mw) in minarets {
-        let top = (h - mh) / 2;
-        for y in top..top + mh {
-            for x in mx..mx + mw {
-                let mut hits = 0u32;
-                for sy in 0..4 {
-                    for sx in 0..4 {
-                        let u = (x - mx) as f32 + (sx as f32 + 0.5) / 4.0;
-                        let v = (y - top) as f32 + (sy as f32 + 0.5) / 4.0;
-                        if minaret_at(u / mw as f32, v / mh as f32) {
-                            hits += 1;
-                        }
-                    }
-                }
-                let g = hits * 255 / 16;
-                let i = (y * width + x) as usize;
-                if g > 0 && i < px.len() {
-                    px[i] = px[i].max((g << 16) | (g << 8) | g);
-                }
             }
         }
     }
@@ -643,6 +809,11 @@ unsafe fn render(st: &mut State, idx: usize) {
         for x in 0..width {
             let i = (y * width + x) as usize;
             let p = px[i];
+            // Nearly all of it: nothing drawn here (alpha 1, see below).
+            if p == 0 && hover.is_none() {
+                px[i] = 1 << 24;
+                continue;
+            }
             let a = ((p >> 16) & 0xFF).max((p >> 8) & 0xFF).max(p & 0xFF);
             let c = tints.iter().find(|(l, r, _)| x >= *l && x < *r).map(|t| t.2).unwrap_or(text_col);
             let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
@@ -661,7 +832,14 @@ unsafe fn render(st: &mut State, idx: usize) {
         }
     }
 
-    let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), origin(one.parent), 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Explorer's thread takes part in this, so only when something of it isn't so already.
+    let mut r = RECT::default();
+    let _ = GetWindowRect(one.hwnd, &mut r);
+    let x = origin(one.parent);
+    let there = (r.left, r.top, r.right, r.bottom) == (pr.left + x, pr.top, pr.left + x + width, pr.top + h);
+    if !there || !IsWindowVisible(one.hwnd).as_bool() || GetWindow(one.hwnd, GW_HWNDPREV).is_ok_and(|w| !w.is_invalid()) {
+        let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), x, 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
     st.strips[idx].ranges = ranges;
     let one = &st.strips[idx];
     let size = SIZE { cx: width, cy: h };
@@ -689,6 +867,9 @@ unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
         st.strips[i].pressed = None;
         let _ = KillTimer(Some(hwnd), TIMER_HOLD);
     }
+    if g.is_some() {
+        SetTimer(Some(hwnd), TIMER_HOVER, HOVER_MS, None);
+    }
     if was.is_none() {
         let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
         let _ = TrackMouseEvent(&mut tme);
@@ -698,6 +879,11 @@ unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
 
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        // Its taskbar went (or this thread dropped it, which the check finds in order).
+        WM_NCDESTROY => {
+            let _ = PostThreadMessageW(windows::Win32::System::Threading::GetCurrentThreadId(), WM_RECHECK, WPARAM(0), LPARAM(0));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         // A click is told when the button comes up; on the Pomodoro it may turn out a long press.
         WM_LBUTTONDOWN => {
             let x = (lp.0 & 0xFFFF) as i16 as i32;
@@ -723,6 +909,16 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     if let Some((g, l, r)) = held.and_then(|h| o.ranges.iter().find(|r| r.0 == h)) {
                         let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(*g as isize | LONG_PRESS | ((l + r) as isize / 2) << 16));
                     }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wp.0 == TIMER_HOVER => {
+            let _ = KillTimer(Some(hwnd), TIMER_HOVER);
+            #[allow(static_mut_refs)]
+            if let Some(st) = STATE.as_ref() {
+                if let Some(g) = st.strips.iter().find(|o| o.hwnd == hwnd).and_then(|o| o.hover) {
+                    let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize | HOVER));
                 }
             }
             LRESULT(0)
@@ -765,5 +961,31 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texts_put_together_are_the_ones_drawn_whole() {
+        for (dpi, px) in [(96, 15u8), (120, 17), (144, 15), (192, 13)] {
+            for text in ["24:59", "05:00", "11:47", "العصر ٢ س ٠٥ د", "العصر 2 س 05 د", "المغرب 47 د"] {
+                for light in [false, true] {
+                    unsafe {
+                        let mut st = State { strips: Vec::new(), items: Vec::new(), notify: HWND::default(), click_msg: 0, hinst: HINSTANCE::default(), timer: 0, burst: 0, fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), parts: Vec::new(), cells: Vec::new(), light };
+                        let pieces = arabic_pieces(text).unwrap_or_else(|| vec![Piece { text: text.into(), gap: 0.0 }]);
+                        let whole = dots(arabic_font(&mut st, dpi, px), px as f32 * dpi as f32 / 96.0, &pieces, None).unwrap().0.ink(light);
+                        for _ in 0..2 {
+                            let made = draw_arabic(&mut st, dpi, px, &pieces, light).unwrap();
+                            assert_eq!((made.w, made.h, made.base), (whole.w, whole.h, whole.base), "{text} {dpi} {px}");
+                            assert!(whole.px.iter().any(|p| *p > 200));
+                            assert!(made.px == whole.px, "{text} {dpi} {px}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

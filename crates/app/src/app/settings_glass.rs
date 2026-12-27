@@ -35,7 +35,7 @@ impl App {
     /// the first glass is in it, so it doesn't open empty.
     fn start_glass(&mut self, hwnd: isize) {
         attribute(hwnd, DWMWA_CLOAK, 1);
-        slint::Timer::single_shot(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
+        after(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
         let (tx, rx) = channel();
         std::thread::spawn(move || work(rx));
         let solid = !live_glass::behind_window(HWND(hwnd as _), true);
@@ -94,16 +94,26 @@ impl App {
     /// Everything of glass is as picked in Settings, also what is open now.
     pub(crate) fn dress_glass(&mut self) {
         let look = self.look(true, false, 1.0);
-        osd::dress(look.clear, look.tint);
-        tell(self.flyout.global(), &look);
-        tell(self.card.global(), &look);
+        // The notices are in the resident process, and nothing else of glass is.
+        if !in_windows() {
+            return osd::dress(look.clear, look.tint);
+        }
+        DRESSED.set(Some(look));
+        if let Some(w) = self.flyout.made() {
+            tell(w.global(), &look);
+        }
+        if let Some(w) = self.card.made() {
+            tell(w.global(), &look);
+        }
         if let Some(w) = &self.settings_win {
             tell(w.global(), &look);
         }
         self.tell_glass();
         self.ask_glass();
-        self.shape_menu();
-        if self.card.window().is_visible() {
+        if self.flyout.made().is_some() {
+            self.shape_menu();
+        }
+        if self.card.is_open() {
             self.paint_card();
         }
     }
@@ -124,9 +134,11 @@ impl App {
     /// moment rather than at every step of the slider.
     pub(crate) fn glass_picked(&mut self) {
         self.dress_glass();
+        // A notice on the screen follows too.
+        self.tell_only(Act::Glass(self.settings.glass.percent(), self.settings.glass_colour));
         let at = Instant::now();
         self.glass_at = Some(at);
-        slint::Timer::single_shot(Duration::from_millis(450), move || with_app(move |a| {
+        after(Duration::from_millis(450), move || with_app(move |a| {
             if a.glass_at == Some(at) {
                 a.glass_at = None;
                 save_settings(&a.settings);
@@ -152,6 +164,18 @@ impl App {
                 self.ask_glass();
             }
         }
+    }
+}
+
+thread_local! {
+    /// The glass as last picked, for a window that is made after that.
+    static DRESSED: std::cell::Cell<Option<Look>> = const { std::cell::Cell::new(None) };
+}
+
+/// Gives a window made just now the glass that is picked.
+pub(crate) fn as_dressed(to: Glass) {
+    if let Some(look) = DRESSED.get() {
+        tell(to, &look);
     }
 }
 
@@ -256,7 +280,7 @@ fn work(rx: Receiver<Ask>) {
             p.set_glass_dark(dark);
             win.global::<Panes>().set_painted(true);
             if first {
-                slint::Timer::single_shot(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
+                after(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
             }
         });
     }

@@ -103,7 +103,7 @@ impl App {
         }
         let since = self.menu.as_ref().map(|m| m.since);
         for wait in [APPS_WAIT, PATIENCE] {
-            slint::Timer::single_shot(wait, move || with_app(move |a| {
+            after(wait, move || with_app(move |a| {
                 if a.menu.as_ref().map(|m| m.since) == since {
                     a.reveal_menu();
                 }
@@ -119,6 +119,7 @@ impl App {
         self.flyout_hidden_at = Instant::now();
         self.menu = None;
         self.flyout.set_glass(Default::default());
+        self.rest();
     }
 
     fn hook_flyout(&mut self) {
@@ -171,7 +172,7 @@ impl App {
 
     /// Its content changed its shape, or the theme or scaling changed.
     pub(crate) fn shape_menu(&mut self) {
-        if self.menu.is_none() || !self.flyout.window().is_visible() {
+        if self.menu.is_none() || !self.flyout.is_open() {
             return;
         }
         let scale = self.flyout.window().scale_factor();

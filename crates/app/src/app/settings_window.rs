@@ -2,9 +2,6 @@
 
 use crate::*;
 
-/// How long Settings stays in memory after it was closed.
-const KEEP_CLOSED: Duration = Duration::from_secs(120);
-
 impl App {
     /// (id, display name) for the device pickers: active outputs, plus any missing device a
     /// setup still uses (setups are never deleted because a device is missing).
@@ -21,6 +18,10 @@ impl App {
     }
 
     pub(crate) fn update_settings_window(&self) {
+        if !in_windows() {
+            self.refill.set(self.refill.get() + 1);
+            return self.show_below();
+        }
         let Some(w) = &self.settings_win else { return };
         let p = w.global::<Prefs>();
         let devs = self.device_list();
@@ -145,11 +146,15 @@ impl App {
 
     pub(crate) fn open_settings(&mut self) {
         paths::log("open_settings");
+        if self.hand_over(Open::Settings) {
+            return;
+        }
         if self.settings_win.is_none() {
             let Ok(w) = SettingsWindow::new() else { return };
+            speak(lang::arabic());
             wire_settings(&w);
             follow(&w);
-            if let Some((_, page)) = self.settings_left {
+            if let Some(page) = self.settings_left {
                 w.global::<Prefs>().set_page(page);
             }
             self.settings_win = Some(w);
@@ -167,25 +172,19 @@ impl App {
             }
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        self.tell(Act::Opened(Kind::Settings));
         self.update_settings_window();
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
     }
 
-    /// Settings was closed. It is kept a while, so opening it again is instant, and then given
-    /// back: most days it isn't opened at all, and it is the largest thing in memory.
+    /// Settings was closed: the next time it opens on the same page.
     pub(crate) fn settings_closed(&mut self) {
-        let Some(w) = &self.settings_win else { return };
-        self.settings_left = Some((Instant::now(), w.global::<Prefs>().get_page()));
-        slint::Timer::single_shot(KEEP_CLOSED + Duration::from_secs(1), || with_app(|a| {
-            // Opened, or opened and closed again, in the meantime: then it isn't time yet.
-            let due = a.settings_left.is_some_and(|(at, _)| at.elapsed() >= KEEP_CLOSED);
-            if due && a.settings_win.as_ref().is_some_and(|w| !w.window().is_visible()) {
-                a.settings_win = None;
-                paths::log("settings: given back");
-            }
-        }));
+        let Some(page) = self.settings_win.as_ref().map(|w| w.global::<Prefs>().get_page()) else { return };
+        self.settings_left = Some(page);
+        self.tell(Act::SettingsLeft(page));
+        self.rest();
     }
 
     /// Puts the window in its look.
@@ -219,6 +218,9 @@ impl App {
     pub(crate) fn update_live(&self) {
         use litetray_core::pomodoro::{minutes, Last, Phase, State};
         use litetray_core::prayer as p;
+        if !in_windows() {
+            return self.show_below();
+        }
         let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible() || w.global::<Prefs>().get_live().row_count() == 0) else { return };
         let out = w.global::<Prefs>();
         let s = &self.settings;
@@ -386,6 +388,9 @@ impl App {
     }
 
     pub(crate) fn set_integration(&mut self, i: usize, on: bool) {
+        if in_windows() {
+            return self.tell(Act::Integration(i, on));
+        }
         match i {
             0 => {
                 self.settings.sonar = on;

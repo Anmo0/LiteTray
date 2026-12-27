@@ -8,7 +8,8 @@
 //! interrupt a running program).
 
 use litetray_core::layout_fix::{convert, detect, Direction, KeyMap};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -111,7 +112,7 @@ fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize) {
     }
 }
 
-/// Sleeps while still answering messages sent to the clipboard window (see `spawn`).
+/// Sleeps while still answering messages sent to the clipboard window (see `work`).
 fn pump_sleep(d: Duration) {
     let end = Instant::now() + d;
     loop {
@@ -348,7 +349,7 @@ fn switch_layout(h: HWND, hkl: isize) {
 }
 
 struct Last {
-    window: HWND,
+    window: isize,
     original: String,
     converted_chars: usize,
     back_to: isize,
@@ -437,7 +438,7 @@ impl Worker {
         paste(self.owner, &out);
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, hkl);
-        self.last = Some(Last { window: fg, original: text, converted_chars: out.chars().count(), back_to: back });
+        self.last = Some(Last { window: fg.0 as isize, original: text, converted_chars: out.chars().count(), back_to: back });
         Outcome::Converted(dir)
     }
 
@@ -447,7 +448,7 @@ impl Worker {
         }
         let fg = unsafe { GetForegroundWindow() };
         let Some(last) = self.last.take() else { return Outcome::Skipped("nothing to undo") };
-        if last.window != fg {
+        if last.window != fg.0 as isize {
             return Outcome::Skipped("other window");
         }
         let Some(saved) = save_clipboard(self.owner) else {
@@ -463,64 +464,94 @@ impl Worker {
     }
 }
 
-/// Sends commands to the worker and wakes its message loop.
-pub struct FixSender {
-    tx: Sender<Cmd>,
-    thread: u32,
+/// How long the worker waits for another shortcut before it goes.
+const QUIET_MS: u32 = 20_000;
+
+struct Shared {
+    /// To the worker, and its thread, while there is one.
+    slot: Mutex<Option<(Sender<Cmd>, u32)>>,
+    /// The last conversion, for undo. It outlives the worker.
+    last: Mutex<Option<Last>>,
+    done: Box<dyn Fn(Outcome) + Send + Sync>,
+}
+
+/// Sends commands to the worker and wakes its message loop. The worker is there only around a
+/// shortcut: the first one starts it.
+pub struct FixSender(Arc<Shared>);
+
+/// `done` gets each outcome (for logging or a notice).
+pub fn sender(done: impl Fn(Outcome) + Send + Sync + 'static) -> FixSender {
+    FixSender(Arc::new(Shared { slot: Mutex::new(None), last: Mutex::new(None), done: Box::new(done) }))
 }
 
 impl FixSender {
-    pub fn send(&self, cmd: Cmd) -> Result<(), ()> {
-        self.tx.send(cmd).map_err(|_| ())?;
-        unsafe { PostThreadMessageW(self.thread, WM_APP, WPARAM(0), LPARAM(0)) }.map_err(|_| ())
+    pub fn send(&self, cmd: Cmd) {
+        let mut slot = self.0.slot.lock().unwrap();
+        if let Some((tx, thread)) = slot.as_ref() {
+            let _ = tx.send(cmd);
+            let _ = unsafe { PostThreadMessageW(*thread, WM_APP, WPARAM(0), LPARAM(0)) };
+            return;
+        }
+        let (tx, rx) = channel::<Cmd>();
+        let (id_tx, id_rx) = std::sync::mpsc::sync_channel::<u32>(1);
+        let _ = tx.send(cmd);
+        let me = self.0.clone();
+        if std::thread::Builder::new().name("layout-fix".into()).spawn(move || work(&me, rx, id_tx)).is_ok() {
+            *slot = Some((tx, id_rx.recv().unwrap_or(0)));
+        }
     }
 }
 
-/// Starts the worker. `done` gets each outcome (for logging or a notice).
+/// The worker.
 ///
-/// The worker's window owns the clipboard after every conversion, so its thread must keep
+/// Its window owns the clipboard after every conversion, so its thread must keep
 /// processing messages: another app's EmptyClipboard (its next Ctrl+C) sends the owner
-/// WM_DESTROYCLIPBOARD and waits for it. The thread blocks in GetMessage, not on the channel.
-pub fn spawn(done: impl Fn(Outcome) + Send + 'static) -> FixSender {
-    let (tx, rx) = channel::<Cmd>();
-    let (id_tx, id_rx) = std::sync::mpsc::sync_channel::<u32>(1);
-    std::thread::Builder::new()
-        .name("layout-fix".into())
-        .spawn(move || {
-            let mut msg = MSG::default();
-            // Creates this thread's message queue before the id is handed out.
-            unsafe {
-                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+/// WM_DESTROYCLIPBOARD and waits for it. The thread waits for messages, not on the channel. When
+/// it goes, its window goes, and what it put on the clipboard stays there (it is all plain data).
+fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
+    let mut msg = MSG::default();
+    // Creates this thread's message queue before the id is handed out.
+    unsafe {
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+    }
+    let _ = id_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
+    let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayClipboard"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.unwrap_or_default();
+    let last = all.last.lock().unwrap().take();
+    let mut wk = pick_layouts().map(|(en, ar)| Worker { owner, en: keymap(en), ar: keymap(ar), en_hkl: en.0 as isize, ar_hkl: ar.0 as isize, last });
+    loop {
+        while let Ok(cmd) = rx.try_recv() {
+            if let Some(wk) = wk.as_mut() {
+                (all.done)(match cmd {
+                    Cmd::Fix(m) => wk.fix(m),
+                    Cmd::Undo => wk.undo(),
+                });
             }
-            let _ = id_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
-            let owner = unsafe {
-                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayClipboard"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
+        }
+        // Until a command's wake-up message, a message for the clipboard window, or long enough.
+        if unsafe { MsgWaitForMultipleObjectsEx(None, QUIET_MS, QS_ALLINPUT, MWMO_INPUTAVAILABLE) } == WAIT_TIMEOUT {
+            // Nothing can be sent while the slot is held, so no command is lost on the way out.
+            let mut slot = all.slot.lock().unwrap();
+            if let Ok(cmd) = rx.try_recv() {
+                drop(slot);
+                if let Some(wk) = wk.as_mut() {
+                    (all.done)(match cmd {
+                        Cmd::Fix(m) => wk.fix(m),
+                        Cmd::Undo => wk.undo(),
+                    });
+                }
+                continue;
             }
-            .unwrap_or_default();
-            let mut wk = pick_layouts().map(|(en, ar)| Worker { owner, en: keymap(en), ar: keymap(ar), en_hkl: en.0 as isize, ar_hkl: ar.0 as isize, last: None });
-            loop {
-                while let Ok(cmd) = rx.try_recv() {
-                    if let Some(wk) = wk.as_mut() {
-                        done(match cmd {
-                            Cmd::Fix(m) => wk.fix(m),
-                            Cmd::Undo => wk.undo(),
-                        });
-                    }
-                }
-                // Blocks until a command's wake-up message or a message for the clipboard window.
-                if !unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
-                    break;
-                }
-                if !msg.hwnd.is_invalid() {
-                    unsafe {
-                        DispatchMessageW(&msg);
-                    }
-                }
+            *all.last.lock().unwrap() = wk.and_then(|w| w.last);
+            let _ = unsafe { DestroyWindow(owner) };
+            *slot = None;
+            return;
+        }
+        while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if !msg.hwnd.is_invalid() {
+                unsafe { DispatchMessageW(&msg) };
             }
-        })
-        .expect("layout fix thread");
-    let thread = id_rx.recv().unwrap_or(0);
-    FixSender { tx, thread }
+        }
+    }
 }
 
 /// A full-screen app (a game) is in front: the fix hotkeys are released so Ctrl+K and

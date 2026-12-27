@@ -22,7 +22,7 @@ pub fn is_newer(remote: &str, current: &str) -> bool {
     matches!((parse_version(remote), parse_version(current)), (Some(r), Some(c)) if r > c)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Release {
     /// Without the leading "v".
     pub version: String,

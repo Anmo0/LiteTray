@@ -1,7 +1,7 @@
 //! Minimal HID access: enumerate interfaces, feature/output reports, timed input reads.
 
 use std::time::Duration;
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::PCWSTR;
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Devices::HumanInterfaceDevice::*;
 use windows::Win32::Foundation::*;
@@ -102,36 +102,32 @@ pub fn is_bluetooth(path: &str) -> bool {
 /// Every present HID interface. Opens each one, so the battery thread keeps the result and
 /// lists again only when devices change.
 pub fn list() -> Vec<Info> {
-    let mut out = Vec::new();
-    unsafe {
-        let guid = HidD_GetHidGuid();
-        let Ok(set) = SetupDiGetClassDevsW(Some(&guid), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else { return out };
-        let mut i = 0;
-        loop {
-            let mut ifd = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut ifd).is_err() {
-                break;
-            }
-            i += 1;
-            let mut need = 0u32;
-            let _ = SetupDiGetDeviceInterfaceDetailW(set, &ifd, None, 0, Some(&mut need), None);
-            if need == 0 {
-                continue;
-            }
-            let mut buf = vec![0u8; need as usize];
-            let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-            (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            if SetupDiGetDeviceInterfaceDetailW(set, &ifd, Some(detail), need, None, None).is_err() {
-                continue;
-            }
-            let path = PWSTR((*detail).DevicePath.as_ptr() as *mut u16).to_string().unwrap_or_default();
-            if let Some(info) = describe(&path) {
-                out.push(info);
-            }
+    paths().iter().filter_map(|p| describe(p)).collect()
+}
+
+/// Asked of the configuration manager itself: setupapi.dll, the usual way, brings Windows'
+/// certificate libraries along and keeps them in the process.
+fn paths() -> Vec<String> {
+    let guid = unsafe { HidD_GetHidGuid() };
+    // A device may come between the two calls: then once more.
+    for _ in 0..3 {
+        let mut n = 0u32;
+        if unsafe { CM_Get_Device_Interface_List_SizeW(&mut n, &guid, None, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) } != CR_SUCCESS {
+            break;
         }
-        let _ = SetupDiDestroyDeviceInfoList(set);
+        let mut buf = vec![0u16; n as usize];
+        match unsafe { CM_Get_Device_Interface_ListW(&guid, None, &mut buf, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) } {
+            CR_SUCCESS => return strings(&buf),
+            CR_BUFFER_SMALL => continue,
+            _ => break,
+        }
     }
-    out
+    Vec::new()
+}
+
+/// The strings of a list as Windows gives it: one after the other, each ended by a zero.
+pub(crate) fn strings(list: &[u16]) -> Vec<String> {
+    list.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
 /// An open HID interface (read/write, overlapped for timed reads).
@@ -228,5 +224,47 @@ impl Dev {
                 buf
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::PWSTR;
+
+    /// As setupapi.dll lists them.
+    fn paths_the_usual_way() -> Vec<String> {
+        let mut out = Vec::new();
+        unsafe {
+            let guid = HidD_GetHidGuid();
+            let set = SetupDiGetClassDevsW(Some(&guid), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE).unwrap();
+            for i in 0.. {
+                let mut ifd = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+                if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut ifd).is_err() {
+                    break;
+                }
+                let mut need = 0u32;
+                let _ = SetupDiGetDeviceInterfaceDetailW(set, &ifd, None, 0, Some(&mut need), None);
+                let mut buf = vec![0u8; need as usize];
+                let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+                (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+                SetupDiGetDeviceInterfaceDetailW(set, &ifd, Some(detail), need, None, None).unwrap();
+                out.push(PWSTR((*detail).DevicePath.as_ptr() as *mut u16).to_string().unwrap());
+            }
+            let _ = SetupDiDestroyDeviceInfoList(set);
+        }
+        out
+    }
+
+    #[test]
+    fn lists_the_same_interfaces_as_setupapi() {
+        let sorted = |mut v: Vec<String>| {
+            v.iter_mut().for_each(|p| p.make_ascii_lowercase());
+            v.sort();
+            v
+        };
+        let (mine, theirs) = (sorted(paths()), sorted(paths_the_usual_way()));
+        println!("{} HID interfaces", mine.len());
+        assert_eq!(mine, theirs);
     }
 }

@@ -19,7 +19,7 @@ pub struct Tracked {
 }
 
 /// What a device is: picks its icon and the low-battery notice's words.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Mouse,
     Headset,
@@ -64,7 +64,7 @@ pub const DEVICES: &[Tracked] = &[
     Tracked { key: "nova7", name: "Arctis Nova 7", kind: Kind::Headset, ids: &[(0x1038, 0x22A1), (0x1038, 0x2202)] },
 ];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Level {
     Battery(Reading),
     /// Present, but no battery level can be read.
@@ -73,7 +73,7 @@ pub enum Level {
     Unknown,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Status {
     /// A built-in device's key, or "bt:" and the Bluetooth container id.
     pub key: String,
@@ -135,7 +135,7 @@ fn razer(ifaces: &[&Info]) -> Option<Reading> {
 }
 
 /// What the battery card shows and changes of a Razer mouse.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mouse {
     /// Which mouse this is (from its path): a change goes to that one or to none.
     pub id: u64,
@@ -147,7 +147,7 @@ pub struct Mouse {
 }
 
 /// What to change in it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Change {
     pub dpi: Option<u16>,
     pub rate: Option<u16>,

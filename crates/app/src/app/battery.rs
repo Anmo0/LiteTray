@@ -93,25 +93,32 @@ impl App {
             Refused(_) => tr("The mouse didn't take it. Try again."),
             _ => "",
         };
-        self.card.set_mouse_note(note.into());
+        self.mouse_note = note.into();
         self.show_mouse();
     }
 
     /// A change from the card: shown at once, then made in the mouse.
     pub(crate) fn change_mouse(&mut self, change: batteries::Change) {
         let Some(m) = self.mouse.as_mut() else { return };
+        self.mouse_note.clear();
         m.dpi = change.dpi.unwrap_or(m.dpi);
         m.rate = change.rate.unwrap_or(m.rate);
         let id = m.id;
+        if in_windows() {
+            self.show_mouse();
+            return self.tell(Act::Mouse(change));
+        }
         self.mouse_change = self.mouse_change.wrapping_add(1);
         let _ = self.battery_tx.send(batteries::Cmd::ChangeMouse(change, id, self.mouse_change));
-        self.card.set_mouse_note("".into());
         self.show_mouse();
     }
 
     /// Settings > Batteries: whether the card has the mouse's settings (after a change of it and
     /// at start). Off, the mouse is never asked for them.
     pub(crate) fn mouse_on_card(&mut self) {
+        if in_windows() {
+            return self.tell(Act::MouseOnCard);
+        }
         let on = self.settings.mouse_on_card;
         let _ = self.battery_tx.send(batteries::Cmd::MouseOnCard(on));
         if !on {
@@ -120,16 +127,21 @@ impl App {
         }
     }
 
-    fn show_mouse(&self) {
+    pub(crate) fn show_mouse(&self) {
         use litetray_core::battery::{OLD_RATES, RATES};
+        if !in_windows() {
+            return self.show_below();
+        }
+        let Some(card) = self.card.made() else { return };
+        card.set_mouse_note(self.mouse_note.as_str().into());
         let rates: &[u16] = match self.mouse {
             Some(m) if m.rate == 0 => &[],
             Some(m) if !m.fast => &OLD_RATES,
             _ => &RATES,
         };
-        sync(self.card.get_rates(), rates.iter().map(|r| *r as i32).collect(), |m| self.card.set_rates(m));
-        self.card.set_rate(self.mouse.map_or(0, |m| m.rate) as i32);
-        self.card.set_dpi(self.mouse.map_or(0, |m| m.dpi) as i32);
+        sync(card.get_rates(), rates.iter().map(|r| *r as i32).collect(), |m| card.set_rates(m));
+        card.set_rate(self.mouse.map_or(0, |m| m.rate) as i32);
+        card.set_dpi(self.mouse.map_or(0, |m| m.dpi) as i32);
     }
 
     /// The headset switch: one check of the watched device (from a battery round or the
@@ -144,6 +156,8 @@ impl App {
         let step = self.headset_watch.step(seen);
         if seen != was_on {
             paths::log(&format!("headset {key} seen={seen}"));
+            // Sonar may move on this too, and its list be put back.
+            self.sonar_stirs();
         }
         let Some(sw) = step else { return };
         let name = match sw {
@@ -187,6 +201,9 @@ impl App {
     /// Tells the battery thread which device the headset switch watches (after a settings change
     /// and at start), and forgets its state so the next round only learns.
     pub(crate) fn watch_headset(&mut self) {
+        if in_windows() {
+            return self.tell(Act::WatchHeadset);
+        }
         self.headset_watch.reset();
         // Learn Sonar's outputs now, so the first switch knows whether Sonar has the headset.
         if self.settings.sonar && self.settings.headset_switch {
@@ -264,6 +281,7 @@ impl App {
 
     /// The taskbar strip shows every device with a battery reading, except those hidden in Settings.
     pub(crate) fn refresh_battery_icons(&mut self) {
+        let Some(strip) = &self.strip else { return };
         let items: Vec<taskbar::Item> = self
             .batteries
             .iter()
@@ -284,25 +302,29 @@ impl App {
         let mut items = items;
         items.extend(self.prayer_item.clone());
         items.extend(self.pomodoro_item.clone());
-        self.strip.set(items);
+        strip.set(items);
     }
 
     /// Opens the battery card above the strip that was clicked (primary or ZOWIE taskbar).
     pub(crate) fn toggle_card(&mut self, strip: HWND) {
+        if self.hand_over(Open::Card(strip.0 as isize)) {
+            return;
+        }
         let mut r = RECT::default();
         if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
             self.card_anchor = Some(r);
         }
-        if self.card.window().is_visible() {
+        if self.card.is_open() {
             self.hide_card();
             return;
         }
         if self.card_hidden_at.elapsed() < Duration::from_millis(300) {
             return;
         }
-        let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
-        self.card.set_mouse_note("".into());
+        self.tell(Act::Opened(Kind::Card));
+        self.mouse_note.clear();
         self.update_flyout();
+        self.show_mouse();
         self.paint_card();
         self.card.window().set_position(slint::PhysicalPosition::new(-32000, -32000));
         let _ = self.card.show();
@@ -333,11 +355,12 @@ impl App {
         self.card_glass.clear();
         let _ = self.card.hide();
         self.card.set_glass(Default::default());
+        self.rest();
     }
 
     /// The card moved, changed its size or came to the front: its glass goes with it.
     pub(crate) fn lay_card(&mut self) {
-        let Some(h) = self.card_hwnd.filter(|_| self.card.window().is_visible() && !self.card_solid) else { return };
+        let Some(h) = self.card_hwnd.filter(|_| self.card.is_open() && !self.card_solid) else { return };
         let mut r = RECT::default();
         if unsafe { GetWindowRect(h, &mut r) }.is_ok() {
             self.card_glass.lay(h, &[(0.0, 0.0, (r.right - r.left) as f32, (r.bottom - r.top) as f32, CARD_RADIUS * self.card.window().scale_factor())]);

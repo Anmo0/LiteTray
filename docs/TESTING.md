@@ -184,3 +184,72 @@ On Windows CI (Windows Server, no graphics card, so the blur was switched on by 
 | Colours | Blue, turquoise, green, gold, rose and one mixed, in English and Arabic, dark and light. |
 | Transparency effects switched off and on while Settings is open | It turns solid in the picked colour and says why; then glass again. |
 | Not checked | A real graphics card, two monitors, Wallpaper Engine. |
+
+## Two processes and asking less (2026-12-27)
+v2.3.0 and this version side by side on GitHub's Windows machine (4 cores, Windows Server 2025), with the owner's settings, stand-ins for SteelSeries GG, Sonar, TranslucentTB and Wallpaper Engine, driven with real clicks and keys and measured from outside with `examples/footprint.rs`.
+
+| Check | v2.3.0 | This version |
+|---|---|---|
+| CPU of one core, second minute after start | 0.030-0.046% | 0.0023-0.0031% |
+| CPU of one core, five minutes from the seventh on | 0.049%, 4.9 wakes a second | 0.0022%, 0.1 wakes a second |
+| Pomodoro running | 0.10-0.16% | 0.044-0.049% |
+| CPU time in the first 5 s | 140-170 ms | 50-58 ms |
+| Private memory (commit) idle; after every window was opened once | 8.5 MB; 12.6 MB | 3.4 MB; 3.4 MB |
+| Private working set, the same | 3.5 MB; 10.4 MB | 2.1 MB; 2.1 MB |
+| Memory in use, the same | 26 MB; 39 MB | 16 MB; 16 MB |
+| Private working set with Settings open | 14.5 MB | 11.9 MB (both processes) |
+| A window opened after a while (its process has to start) | 23-64 ms | 63-84 ms |
+| The same with the mouse resting on the strip first, or within 15 s | 11-28 ms | 13-26 ms |
+
+In the five-minute run Windows had by then taken back most of what v2.3.0 had in use by itself (15.2 MB, against 16.3 MB here), so an idle LiteTray whose windows were never opened gains nothing there; the gain is in what is its own, and after its windows were used.
+
+For scale, on that machine: a Windows process that does nothing has 1.2 MB committed, 0.8 MB private working set and 6.6 MB in use; one with a tray icon 1.6, 1.1 and 9.2.
+
+| Check | Result |
+|---|---|
+| Looks | The menu, the battery, prayer and Pomodoro cards, all seven pages of Settings, the strip and the notices, in pictures beside v2.3.0's: the same. |
+| Settings | Eight changes made by mouse: the same lines in `settings.ini` as v2.3.0 writes, and followed at once. Arabic to English: windows, menu and notices at once. |
+| Bug found and fixed | Settings opened in English when it was the first window of a fresh process. |
+| Ends | Exit from the menu leaves neither process nor strip. The windows' process killed: the next click opens the menu again (81 ms). The resident one killed: the windows go with it. |
+| Layout fix | Converted, and undone after its thread had gone. |
+| Update check | Answered from a process of its own. |
+| Not checked | What only the owner's PC has: the real Sonar, the Razer mouse, headsets, two monitors, brightness, audio outputs, a game in front. |
+
+### Sonar's switches shown at once (2026-12-27, evening)
+The owner turned down the late notice of a switch that nothing announces. LiteTray now listens to Sonar itself (ADR 0005), played here by a stand-in that says what other programs' notes say the real one does. From the switch to the notice on the screen:
+
+| Who moved Sonar | v2.3.0 | This version |
+|---|---|---|
+| Sonar itself, and it says so | 17-506 ms | 9-22 ms |
+| Nobody says so, from the first switch on, before Sonar has earned trust | 463-543 ms | 25-484 ms |
+| By hand in GG's window, trusted | up to 500 ms | 46-482 ms |
+| Sonar just started anew, trusted | up to 500 ms, once found | 23-221 ms |
+| Another program, saying nothing, nothing playing, trusted: the first time, and from then on | up to 500 ms | up to 30 s once (21 s here); then 25-505 ms, for good |
+
+| CPU of one core while idle | v2.3.0 | This version |
+|---|---|---|
+| Until Sonar has announced four moves | 0.037-0.044% | 0.030-0.035% |
+| From then on: second minute | 0.036% | 0.0023% |
+| From then on: five minutes, from the fifth on | 0.038% | 0.0027% |
+
+| The best saved output comes back (a wireless headset turned on) and Sonar doesn't move by itself: until LiteTray moves it | v2.3.0 | This version |
+|---|---|---|
+| Sonar says so | 2.5-4.7 s | 0.2 s |
+| Nobody says so | 1.8-4.3 s | up to 5 s, as before |
+
+If Sonar first announces its moves and then, trusted, goes silent, a headset turned off and on again within 30 seconds isn't noticed that one time.
+
+The five-minute figure of the table further up (0.0022%) was taken before this change. Two bugs these tests found, both fixed: after losing its trust Sonar's lists were still checked rarely for up to two minutes, and a check of the lists put the next look off by half a second.
+
+Not seen: the real Sonar saying it, and Windows' announcements of its streams (the test machine has no audio outputs).
+
+Joined with the glass option (#40), beside main as it was with that option alone (one process), on a screen with the blur forced on (the machine has no graphics card):
+
+| Check | Result |
+|---|---|
+| Glass at 0, 50 and 100% clear, in the automatic colour, blue and purple, dark and light | The menu, the battery card, a notice and Settings: 40 pictures, the same pixel for pixel (one had the test machine's own console behind it, only in one of the two runs). |
+| Picked by mouse with Settings open | The colour, and the slider held and let go: the window and a notice already on screen follow, the slider stays where it was let go, `settings.ini` gets the same lines. Then the menu, the card and a notice: the same as main's. |
+| Windows' transparency off and on, light and dark, with Settings open | Everything follows, notices too; the same as main's. |
+| Restarted | The picked glass is there from the first notice and the first menu. |
+| Menu opened the first time | 76-81 ms (44-64 in main) at any glass; then 16-18. |
+| CPU of one core, five minutes from the fifth on | 0.0030% (v2.3.0: 0.0422%); 3.4 MB private memory (8.6). |

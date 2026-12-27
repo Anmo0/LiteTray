@@ -107,7 +107,7 @@ impl App {
             if self.prayer_item.take().is_some() {
                 self.refresh_battery_icons();
             }
-            if self.prayer_card.window().is_visible() {
+            if self.prayer_card.is_open() {
                 let _ = self.prayer_card.hide();
             }
             // Off: no ticks at all until it is turned on again (which ticks from Settings).
@@ -120,14 +120,14 @@ impl App {
         let (y, m, d, now) = p::local(unix_ms / 1000, city.tz);
         // The readout changes only at the turn of a minute (each second while the card is
         // open), so sleep until then instead of waking every second.
-        let wait = p::next_tick_ms(unix_ms, self.prayer_card.window().is_visible());
-        self.prayer_timer.start(slint::TimerMode::SingleShot, Duration::from_millis(wait), || with_app(|a| a.tick_prayer()));
+        let wait = p::next_tick_ms(unix_ms, self.prayer_card.is_open());
+        self.prayer_timer.once(Duration::from_millis(wait), || with_app(|a| a.tick_prayer()));
         let lang = p::Lang::from_code(&self.settings.prayer_lang);
         let ar = lang == p::Lang::Ar;
         // Hijri dates only from Windows' Umm al-Qura calendar (owner, 2026-12-05).
         let day = p::Day::cached(&mut self.prayer_day, (y, m, d), &city, sys::umm_al_qura);
         let (hijri, today, fajr_tomorrow) = (day.hijri, day.today, day.fajr_tomorrow);
-        if let Some(i) = self.prayer_caller.due((y, m, d), now, &today).filter(|_| self.settings.prayer_notice) {
+        if let Some(i) = self.prayer_caller.due((y, m, d), now, &today).filter(|_| self.settings.prayer_notice && !in_windows()) {
             paths::log(&format!("prayer {i} said at {now}"));
             // LiteTray's own notice: Windows would hold its one back in a full-screen app or
             // under Do not disturb, and the prayer would have passed.
@@ -145,7 +145,7 @@ impl App {
             self.refresh_battery_icons();
         }
         self.update_live();
-        if self.prayer_card.window().is_visible() {
+        if self.prayer_card.is_open() {
             let c = &self.prayer_card;
             c.set_style(self.settings.prayer_style as i32);
             c.set_rtl(ar);
@@ -214,12 +214,16 @@ impl App {
     }
 
     pub(crate) fn toggle_prayer(&mut self, strip: HWND) {
+        if self.hand_over(Open::Prayer(strip.0 as isize)) {
+            return;
+        }
         let mut r = RECT::default();
         if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
             self.prayer_anchor = Some(r);
         }
-        if self.prayer_card.window().is_visible() {
+        if self.prayer_card.is_open() {
             let _ = self.prayer_card.hide();
+            self.rest();
             return;
         }
         if self.prayer_hidden_at.elapsed() < Duration::from_millis(300) {
@@ -234,7 +238,7 @@ impl App {
         // The rows arrive with the first tick and the window grows after its next layout:
         // place it now and again once the size is final, so it never hangs off the screen.
         post(|a| a.place_prayer());
-        slint::Timer::single_shot(Duration::from_millis(60), || with_app(|a| a.place_prayer()));
+        after(Duration::from_millis(60), || with_app(|a| a.place_prayer()));
     }
 
     /// Above the taskbar strip, its right edge at the strip's right end (where the prayer

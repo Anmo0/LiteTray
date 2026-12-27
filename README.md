@@ -145,6 +145,19 @@ The total uses radd's private memory, since its memory in use wasn't measured an
 
 What saves the CPU: one open connection to Sonar instead of a new one twice a second, and no more reading the list of all running programs every few seconds. Memory in use counts parts of Windows that LiteTray shares with other apps, and moves with them; private memory is its own. With Settings open and maximized it takes about 40 MB of its own.
 
+**The newest code against v2.3.0** (27 December 2026, on a Windows test machine with the same settings, both measured from outside; [details](docs/TESTING.md)):
+
+| | v2.3.0 | Newest code |
+|---|---|---|
+| CPU while idle (of one core) | 0.038% | **0.0027%** |
+| CPU while idle, the first days with Sonar (see below) | 0.037-0.044% | 0.030-0.035% |
+| CPU with the Pomodoro running | 0.15% | **0.047%** |
+| Private memory, idle | 8.5 MB | **3.4 MB** |
+| Private memory after its windows were used | 12.6 MB | **3.4 MB** |
+| Memory in use after its windows were used | 39 MB | **16 MB** |
+
+The windows now run in a second process that is there only while one of them is open and for 15 seconds after. Sonar and Windows now tell LiteTray when Sonar's output moves, so its notice comes at once and LiteTray no longer has to ask twice a second. It keeps asking until Sonar has announced four switches on your PC (a headset turned on and off twice), because SteelSeries documents none of this; until then the processor time is close to what it was. The numbers on the owner's PC will differ; they come with the next measurement there.
+
 To measure it on your own PC, open Settings → General and press **Measure** beside *Measure what LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
 LiteTray doesn't replace TranslucentTB (taskbar transparency) or SteelSeries Sonar; it works alongside them.
