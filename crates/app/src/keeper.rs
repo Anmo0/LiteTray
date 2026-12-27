@@ -421,7 +421,7 @@ impl Finder {
 }
 
 /// The process ids of everything that runs, sorted. Empty if Windows doesn't say.
-fn pids() -> Vec<u32> {
+pub(crate) fn pids() -> Vec<u32> {
     let mut v = vec![0u32; 2048];
     loop {
         let size = (v.len() * 4) as u32;
