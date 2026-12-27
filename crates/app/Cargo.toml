@@ -75,6 +75,7 @@ features = [
   "UI_Composition_Desktop",
   "Win32_System_WinRT_Composition",
   "Graphics_Capture",
+  "Graphics_Effects",
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
   "Win32_Graphics_Direct3D",
@@ -83,6 +84,7 @@ features = [
   "Win32_Graphics_Dxgi_Common",
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
+  "Win32_System_WinRT_Graphics_Direct2D",
 ]
 
 [dependencies.windows-core]

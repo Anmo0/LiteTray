@@ -137,6 +137,7 @@ impl App {
         p.set_language(self.settings.arabic as i32);
         p.set_notice_style(self.settings.notice_style as i32);
         p.set_notice_all(self.settings.notice_all);
+        self.tell_glass();
         p.set_version(fill("Version {}", &[&env!("LT_VERSION")]).into());
         self.update_live();
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
@@ -152,6 +153,7 @@ impl App {
                 w.global::<Prefs>().set_page(page);
             }
             self.settings_win = Some(w);
+            self.dress_glass();
         }
         let was_open = self.settings_win.as_ref().is_some_and(|w| w.window().is_visible());
         self.dress_settings();

@@ -6,18 +6,16 @@
 
 use crate::*;
 use litetray::live_glass;
-use litetray_core::glass;
+use litetray_core::glass::{self, Look};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_TEXT_COLOR, DWMWINDOWATTRIBUTE};
 
 /// What the glass has to look like now.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Ask {
     hwnd: isize,
-    dark: bool,
-    solid: bool,
-    scale: f32,
+    look: Look,
     /// The sidebar's pane, and whether it stands on the right. Its place follows from the size the
     /// window has when it is painted: Slint still reports the old one while a resize comes in.
     sidebar: Option<bool>,
@@ -85,7 +83,65 @@ impl App {
             (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
             _ => Vec::new(),
         };
-        let _ = g.tx.send(Ask { hwnd: g.hwnd, dark: w.get_dark(), solid: g.solid, scale, sidebar, panes });
+        let _ = g.tx.send(Ask { hwnd: g.hwnd, look: self.look(w.get_dark(), g.solid, scale), sidebar, panes });
+    }
+
+    /// The glass as picked in Settings.
+    pub(crate) fn look(&self, dark: bool, solid: bool, scale: f32) -> Look {
+        Look { dark, solid, scale, clear: self.settings.glass, tint: self.settings.glass_colour.map(glass::rgb) }
+    }
+
+    /// Everything of glass is as picked in Settings, also what is open now.
+    pub(crate) fn dress_glass(&mut self) {
+        let look = self.look(true, false, 1.0);
+        osd::dress(look.clear, look.tint);
+        tell(self.flyout.global(), &look);
+        tell(self.card.global(), &look);
+        if let Some(w) = &self.settings_win {
+            tell(w.global(), &look);
+        }
+        self.tell_glass();
+        self.ask_glass();
+        self.shape_menu();
+        if self.card.window().is_visible() {
+            self.paint_card();
+        }
+    }
+
+    /// What Settings > General > Glass shows as picked.
+    pub(crate) fn tell_glass(&self) {
+        let Some(w) = &self.settings_win else { return };
+        let p = w.global::<Prefs>();
+        p.set_glass_off(!sys::transparency());
+        p.set_glass_clear(self.settings.glass.percent() as f32);
+        p.set_glass_auto(self.settings.glass_colour.is_none());
+        if let Some(c) = self.settings.glass_colour {
+            p.set_glass_colour(slint::Color::from_argb_encoded(0xFF00_0000 | c));
+        }
+    }
+
+    /// The glass was changed in Settings: shown at once, and saved when it has been left alone for a
+    /// moment rather than at every step of the slider.
+    pub(crate) fn glass_picked(&mut self) {
+        self.dress_glass();
+        let at = Instant::now();
+        self.glass_at = Some(at);
+        slint::Timer::single_shot(Duration::from_millis(450), move || with_app(move |a| {
+            if a.glass_at == Some(at) {
+                a.glass_at = None;
+                save_settings(&a.settings);
+            }
+        }));
+    }
+
+    /// Windows' "Transparency effects" may have been switched: the open window follows.
+    pub(crate) fn recheck_transparency(&mut self) {
+        let Some(g) = &mut self.glass else { return };
+        if g.solid == sys::transparency() {
+            g.solid = !live_glass::behind_window(HWND(g.hwnd as _), true);
+            self.ask_glass();
+            self.tell_glass();
+        }
     }
 
     pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
@@ -97,6 +153,16 @@ impl App {
             }
         }
     }
+}
+
+/// What a window's own parts need to know of the glass under them (ui/glass.slint).
+fn tell(to: Glass, look: &Look) {
+    let [dark, light] = [true, false].map(|d| glass::card(d, look.tint).map(|c| slint::Color::from_rgb_f32(c[0], c[1], c[2])));
+    to.set_more(look.clear.more());
+    to.set_dark_top(dark[0]);
+    to.set_dark_bottom(dark[1]);
+    to.set_light_top(light[0]);
+    to.set_light_bottom(light[1]);
 }
 
 /// How much larger a window of this size (in the monitor's own units) draws itself.
@@ -167,12 +233,17 @@ fn work(rx: Receiver<Ask>) {
             continue;
         }
         let mut panes = ask.panes.clone();
-        panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.scale, right)));
-        let px = glass::window(w, h, &panes, ask.dark, ask.solid, ask.scale);
+        panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.look.scale, right)));
+        let px = glass::window(w, h, &panes, ask.look);
         // The title bar can't be glass on every PC (Windows may colour it with the accent), so it
         // takes the glass's own tone (0x00BBGGRR).
-        attribute(ask.hwnd, DWMWA_CAPTION_COLOR, if ask.dark { 0x211C1B } else { 0xF8F5F3 });
-        attribute(ask.hwnd, DWMWA_TEXT_COLOR, if ask.dark { 0xFFFFFF } else { 0x1A1A1A });
+        let dark = ask.look.dark;
+        let bar = match ask.look.tint {
+            Some(_) => ask.look.bar().iter().rev().fold(0, |all, v| all << 8 | (v * 255.0).round() as u32),
+            None => if dark { 0x211C1B } else { 0xF8F5F3 },
+        };
+        attribute(ask.hwnd, DWMWA_CAPTION_COLOR, bar);
+        attribute(ask.hwnd, DWMWA_TEXT_COLOR, if dark { 0xFFFFFF } else { 0x1A1A1A });
         let (first, id) = (last.is_none(), ask.hwnd);
         last = now;
         post(move |a| {
@@ -182,7 +253,7 @@ fn work(rx: Receiver<Ask>) {
             }
             let p = win.global::<Prefs>();
             p.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
-            p.set_glass_dark(ask.dark);
+            p.set_glass_dark(dark);
             win.global::<Panes>().set_painted(true);
             if first {
                 slint::Timer::single_shot(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));

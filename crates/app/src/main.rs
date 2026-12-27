@@ -98,6 +98,8 @@ struct App {
     settings_left: Option<(Instant, i32)>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
+    /// When the glass was last changed in Settings, until that is saved.
+    glass_at: Option<Instant>,
     /// Where the board's tiles lie in it: x, y, width, height.
     board_tiles: [(f32, f32, f32, f32); 8],
     status: String,
@@ -354,6 +356,7 @@ fn main() {
         settings_win: None,
         settings_left: None,
         glass: None,
+        glass_at: None,
         board_tiles: Default::default(),
         status: String::new(),
         hotkey_status: String::new(),
@@ -437,6 +440,7 @@ fn main() {
     APP.with(|a| *a.borrow_mut() = Some(app));
 
     with_app(|a| {
+        a.dress_glass();
         paths::log("start: tray");
         a.refresh_tray();
         paths::log("start: hotkeys");

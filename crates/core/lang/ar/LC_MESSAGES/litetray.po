@@ -110,6 +110,72 @@ msgstr "الشكل"
 msgid "Volume, microphone and brightness. Pick one to see it."
 msgstr "الصوت والميكروفون والسطوع. اختر شكلًا لتراه."
 
+msgid "Glass"
+msgstr "الزجاج"
+
+msgid "Colour"
+msgstr "اللون"
+
+msgid "The menu, this window, the battery card and glass messages."
+msgstr "القائمة وهذه النافذة وبطاقة البطاريات والرسائل الزجاجية."
+
+msgid "Automatic"
+msgstr "تلقائي"
+
+msgid "Blue"
+msgstr "أزرق"
+
+msgid "Turquoise"
+msgstr "فيروزي"
+
+msgid "Green"
+msgstr "أخضر"
+
+msgid "Gold"
+msgstr "ذهبي"
+
+msgid "Orange"
+msgstr "برتقالي"
+
+msgid "Rose"
+msgstr "وردي"
+
+msgid "Purple"
+msgstr "بنفسجي"
+
+msgid "Grey"
+msgstr "رمادي"
+
+msgid "Your own"
+msgstr "لونك الخاص"
+
+msgid "Shade"
+msgstr "درجة اللون"
+
+msgid "Strength"
+msgstr "قوة اللون"
+
+msgid "Transparency"
+msgstr "الشفافية"
+
+msgid "How much shows of what is behind."
+msgstr "مقدار ما يظهر مما خلف الزجاج."
+
+msgid "Solid"
+msgstr "معتم"
+
+msgid "Original"
+msgstr "الأصلي"
+
+msgid "Clear"
+msgstr "شفاف"
+
+msgid "Transparency effects are off in Windows, so the glass is solid. Its colour still shows."
+msgstr "تأثيرات الشفافية متوقفة في ويندوز، فالزجاج معتم. ويبقى لونه ظاهرًا."
+
+msgid "Open in Windows"
+msgstr "افتح في ويندوز"
+
 msgid "Clear glass"
 msgstr "زجاج شفاف"
 
