@@ -39,8 +39,8 @@ def alike(a,what,w):
     """The same window of both versions, pixel by pixel."""
     if not w: return a.say(f"{what}: NOT there")
     b=(min(x[3][0] for x in w),min(x[3][1] for x in w),max(x[3][2] for x in w),max(x[3][3] for x in w)); im=shot(f"{a.name}-{what}",b,what.split("-")[-1] in SHOW)
-    if a.name.startswith("joined"):
-        try: o=Image.open(f"{out}/{a.name.replace('joined','main')}-{what}.png")
+    if a.name!="main" and a.name[:4] in ("main","join"):
+        try: o=Image.open(f"{out}/{'main'}-{what}.png")
         except OSError: return a.say(f"{what}: no picture of main")
         if o.size!=im.size: return a.say(f"{what}: SIZE differs {o.size} {im.size}")
         d=ImageChops.difference(o,im).convert("L"); h=d.histogram(); n=im.size[0]*im.size[1]
@@ -90,7 +90,7 @@ def card(a,what):
     a.post(STRIP,a.strips() or 0,0); time.sleep(2); alike(a,what+"-card",[x for x in a.windows() if x[3][2]-x[3][0]<800]); a.post(STRIP,a.strips() or 0,0); time.sleep(1.2)
 def sett(a,what): alike(a,what+"-settings",[x for x in a.windows() if x[3][2]-x[3][0]>800])
 def live(exe,name):
-    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); open_settings(a); general(a); sett(a,"1start")
+    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); open_settings(a); general(a); sett(a,"1start"); everything(a,"1start")
     a.click(634,815); time.sleep(1.2); sett(a,"2purple"); told(a); notice(a,"2purple"); time.sleep(3); menu(a,"2purple"); card(a,"2purple")
     # The thumb held down, a notice on screen meanwhile.
     x=lambda c: 943-512*c/100
@@ -117,5 +117,5 @@ def general(a): a.click(1142,926); time.sleep(1.5)
 if __name__=="__main__":
     back=prepare(); time.sleep(3); what=sys.argv[1]
     l=[("bin/main.exe","main"),("bin/new.exe","joined")]
-    for exe,name in (l[::-1]+l if what=="who" else l): globals()[what](exe,name)
+    for exe,name in (l[::-1]+l if what=="who" else [l[0],l[1],("bin/main.exe","main-again"),("bin/new.exe","joined-again")] if what=="live" else l): globals()[what](exe,name)
     back.kill()
