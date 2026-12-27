@@ -5,17 +5,16 @@
 //! The port and password come from OBS's own `obs-websocket/config.json` at connect time; the
 //! password is used only for the login handshake and never stored or logged.
 
+use crate::ondemand::OnDemand;
 use litetray_core::lang::tr;
 use serde_json::{json, Value};
 use std::net::TcpStream;
-use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
 use tungstenite::{Message, WebSocket};
 
 pub enum Cmd {
     /// Switch to `scene`; each (input name, device id) is made to capture that device.
     Apply { scene: String, audio: Vec<(String, String)> },
-    Quit,
 }
 
 #[derive(Debug)]
@@ -27,25 +26,12 @@ pub enum Outcome {
     Failed(String),
 }
 
-pub fn spawn(on: impl Fn(Outcome) + Send + 'static) -> Sender<Cmd> {
-    let (tx, rx) = channel::<Cmd>();
-    std::thread::Builder::new()
-        .name("obs".into())
-        .spawn(move || {
-            while let Ok(cmd) = rx.recv() {
-                // Only the latest switch matters.
-                let mut last = Some(cmd);
-                for c in rx.try_iter() {
-                    last = Some(c);
-                }
-                match last {
-                    Some(Cmd::Apply { scene, audio }) => on(apply(&scene, &audio)),
-                    _ => break,
-                }
-            }
-        })
-        .expect("obs thread");
-    tx
+pub fn worker(on: impl Fn(Outcome) + Send + Sync + 'static) -> OnDemand<Cmd> {
+    OnDemand::new("obs", move |cmd, more| {
+        // Only the latest switch matters.
+        let Cmd::Apply { scene, audio } = more.try_iter().last().unwrap_or(cmd);
+        on(apply(&scene, &audio));
+    })
 }
 
 fn obs_running() -> bool {

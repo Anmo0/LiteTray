@@ -1,16 +1,25 @@
 //! Popup windows and the hidden message window that receives tray, hotkey and system messages.
 
 use crate::*;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub(crate) const POPUP_FLYOUT: usize = 1;
 pub(crate) const POPUP_CARD: usize = 2;
 pub(crate) const POPUP_PRAYER: usize = 3;
 pub(crate) const POPUP_POMODORO: usize = 4;
-/// The next Slint window created is a popup too (the Pomodoro's controls, made when first opened).
-/// Its creation takes the mark off: Slint creates it some time after its first show().
-pub(crate) static NEXT_IS_POPUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// How many Slint windows are created at startup as popups (flyout, prayer card, battery card).
-pub(crate) const POPUP_WINDOWS: usize = 3;
+/// How many of the next windows are popups. Slint creates a window on the event loop's next round
+/// after its component is made (`is_popup` takes one off then).
+static POPUPS_DUE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(crate) fn next_is_popup() {
+    POPUPS_DUE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Is the window being created now a popup?
+pub(crate) fn is_popup() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    POPUPS_DUE.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)).is_ok()
+}
 
 /// A card window as a popup: no taskbar button, hides when it loses focus, rounded corners.
 pub(crate) fn popup_setup(win: &slint::Window, which: usize) -> Option<HWND> {
@@ -73,6 +82,7 @@ pub(crate) unsafe extern "system" fn popup_subclass(hwnd: HWND, msg: u32, wp: WP
             if which == POPUP_PRAYER {
                 a.prayer_hidden_at = Instant::now();
                 let _ = a.prayer_card.hide();
+                a.rest();
             } else if which == POPUP_CARD {
                 a.hide_card();
             } else if which == POPUP_POMODORO {
@@ -91,6 +101,23 @@ pub(crate) unsafe extern "system" fn on_foreground(_: windows::Win32::UI::Access
     with_app(|a| a.on_foreground_change());
 }
 
+/// How long the mouse has to rest on the tray icon before the menu is made ready.
+const HOVER_MS: u32 = 60;
+static HOVERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The hidden window beside the windows: Windows doesn't tell hidden windows that have an owner
+/// when it turns light or dark, so the popups would keep the old theme.
+pub(crate) unsafe extern "system" fn beside_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_SETTINGCHANGE && lp.0 != 0 && PCWSTR(lp.0 as _).as_wide() == w!("ImmersiveColorSet").as_wide() {
+        // Telling one of them is enough for all.
+        let popup = APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().and_then(|a| a.flyout_hwnd.or(a.card_hwnd).or(a.prayer_hwnd).or(a.pomodoro_hwnd))));
+        if let Some(h) = popup {
+            SendMessageW(h, msg, Some(wp), Some(lp));
+        }
+    }
+    DefWindowProcW(hwnd, msg, wp, lp)
+}
+
 pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     #[allow(static_mut_refs)]
     if msg == TASKBAR_CREATED && msg != 0 {
@@ -99,13 +126,18 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             a.refresh_tray();
             a.refresh_battery_icons();
             let _ = a.keeper_tx.send(keeper::Cmd::ExplorerRestarted);
-            a.strip.recheck();
+            a.recheck_strip();
         });
         return LRESULT(0);
     }
     match msg {
         WM_TRAY => {
             match (lp.0 as u32) & 0xFFFF {
+                WM_MOUSEMOVE => {
+                    if !HOVERS.swap(true, Relaxed) {
+                        SetTimer(Some(hwnd), TIMER_HOVER, HOVER_MS, None);
+                    }
+                }
                 // NOTIFYICON_VERSION_4: NIN_SELECT (WM_USER) and NIN_KEYSELECT (WM_USER+1).
                 0x400 | 0x401 => with_app(|a| a.toggle_flyout()),
                 WM_CONTEXTMENU => with_app(|a| a.context_menu()),
@@ -115,6 +147,16 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_SHOW_FLYOUT => {
             with_app(|a| a.toggle_flyout());
+            LRESULT(0)
+        }
+        // The mouse came onto a group of the strip.
+        WM_STRIP_CLICK if lp.0 & taskbar::HOVER != 0 => {
+            let strip = wp.0 as isize;
+            match lp.0 as u8 {
+                taskbar::GROUP_PRAYER => with_app(move |a| a.expect(Open::Prayer(strip))),
+                taskbar::GROUP_POMODORO => {}
+                _ => with_app(move |a| a.expect(Open::Card(strip))),
+            }
             LRESULT(0)
         }
         WM_STRIP_CLICK => {
@@ -138,10 +180,10 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 HK_MIC => with_app(|a| a.toggle_mic()),
                 id @ 10..=12 => with_app(move |a| {
                     let mode = [layout_fix::Mode::Smart, layout_fix::Mode::ToArabic, layout_fix::Mode::ToEnglish][(id - 10) as usize];
-                    let _ = a.fix_tx.send(layout_fix::Cmd::Fix(mode));
+                    a.fix_tx.send(layout_fix::Cmd::Fix(mode));
                 }),
                 13 => with_app(|a| {
-                    let _ = a.fix_tx.send(layout_fix::Cmd::Undo);
+                    a.fix_tx.send(layout_fix::Cmd::Undo);
                 }),
                 _ => {}
             }
@@ -154,18 +196,12 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_SETTINGCHANGE if wp.0 as u32 == SPI_SETWORKAREA.0 => {
             // The taskbar moved, resized or changed height: put the strips back in place.
-            with_app(|a| a.strip.recheck());
+            with_app(|a| a.recheck_strip());
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         // Windows turned light or dark: the strips change their ink.
         WM_SETTINGCHANGE if lp.0 != 0 && PCWSTR(lp.0 as _).as_wide() == w!("ImmersiveColorSet").as_wide() => {
-            with_app(|a| a.strip.recheck());
-            // Windows doesn't tell hidden windows that have an owner, so the popups kept the old
-            // theme. Telling one of them is enough for all.
-            let popup = APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref()?.flyout_hwnd));
-            if let Some(h) = popup {
-                SendMessageW(h, msg, Some(wp), Some(lp));
-            }
+            with_app(|a| a.recheck_strip());
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         // The clock or the time zone was set: the minute's wake may be up to a minute off now.
@@ -185,7 +221,7 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             match wp.0 {
                 TIMER_DISPLAY => with_app(|a| {
                     // A monitor added or removed adds or drops a secondary taskbar.
-                    a.strip.recheck();
+                    a.recheck_strip();
                     // A charging cable plugged in or out is a device change too.
                     let _ = a.battery_tx.send(batteries::Cmd::DevicesChanged);
                     a.load_monitors();
@@ -197,6 +233,17 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                     a.tick_prayer();
                     a.tick_pomodoro();
                 }),
+                TIMER_HOVER => {
+                    HOVERS.store(false, Relaxed);
+                    // Still there, so not just on the way past it.
+                    let mut p = POINT::default();
+                    let _ = GetCursorPos(&mut p);
+                    with_app(move |a| {
+                        if a.tray.rect().is_some_and(|r| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom) {
+                            a.expect(Open::Menu);
+                        }
+                    });
+                }
                 _ => {}
             }
             LRESULT(0)

@@ -4,6 +4,9 @@ use crate::*;
 
 impl App {
     pub(crate) fn apply(&mut self, i: usize, notify: bool) {
+        if in_windows() {
+            return self.tell(Act::Apply(i, notify));
+        }
         if let Some(s) = self.settings.setups.get(i) {
             // The Voicemeeter setup needs the Voicemeeter app running (owner, 2026-11-30).
             if self.settings.voicemeeter && (s.default_output.name.contains("Voicemeeter") || s.comms_output.name.contains("Voicemeeter")) {
@@ -35,13 +38,16 @@ impl App {
                 if let Some(i) = matching_setup(&self.settings.setups, &self.state()) {
                     self.current = Some(i);
                 }
-                self.ensure_default_setups();
+                if !in_windows() {
+                    self.ensure_default_setups();
+                }
                 self.update_flyout();
                 self.update_settings_window();
                 self.refresh_tray();
             }
             Event::Applied { name, released, notify, error } => {
                 self.released = released;
+                self.applied += 1;
                 self.current = self.settings.setups.iter().position(|s| s.name == name);
                 self.settings.last_setup = Some(name.clone());
                 self.settings.pins_released = released;
@@ -141,13 +147,20 @@ impl App {
             if let Some(s) = self.sonar.as_mut() {
                 s.master = Some(v);
             }
-            self.master_dragged_until = Instant::now() + Duration::from_millis(800);
-            let _ = self.sonar_tx.send(sonar::Cmd::SetMaster(v));
+            self.tell(Act::SonarMaster(v));
         } else {
             self.snap.master = v;
             let _ = self.audio.send(audio_thread::Cmd::SetMaster(v));
         }
         self.update_sliders();
+    }
+
+    pub(crate) fn sonar_master(&mut self, v: f32) {
+        if let Some(s) = self.sonar.as_mut() {
+            s.master = Some(v);
+        }
+        self.master_dragged_until = Instant::now() + Duration::from_millis(800);
+        let _ = self.sonar_tx.send(sonar::Cmd::SetMaster(v));
     }
 
     pub(crate) fn app_moved(&mut self, pid: i32, v: f32) {
@@ -160,6 +173,9 @@ impl App {
 
     /// One slider for all monitors, or each its own.
     pub(crate) fn link_monitors(&mut self, on: bool) {
+        if in_windows() {
+            return self.tell(Act::Link(on));
+        }
         self.settings.brightness_link = on;
         save_settings(&self.settings);
         if on && !self.monitors.is_empty() {
@@ -171,12 +187,17 @@ impl App {
 
     pub(crate) fn set_level(&mut self, i: usize, level: i32) {
         let level = level.clamp(0, 100);
+        if in_windows() {
+            self.tell(Act::Level(i, level));
+        }
         let targets: Vec<usize> = if self.settings.brightness_link { (0..self.monitors.len()).collect() } else { vec![i] };
         for t in targets {
-            let cal = self.settings.calibration(&self.monitors[t].edid);
-            let m = &mut self.monitors[t];
+            let Some(cal) = self.monitors.get(t).map(|m| self.settings.calibration(&m.edid)) else { continue };
+            let Some(m) = self.monitors.get_mut(t) else { continue };
             m.level = level;
-            let _ = m.tx.send(ddc::Cmd::Set(cal.to_monitor(level as u32, m.hw_max)));
+            if let Some(tx) = &m.tx {
+                tx.send(ddc::Cmd::Set(cal.to_monitor(level as u32, m.hw_max)));
+            }
         }
     }
 
@@ -203,7 +224,7 @@ impl App {
                 None => paths::log(&format!("obs: no output matches \"{device}\" for {input}")),
             }
         }
-        let _ = self.obs_tx.send(obs::Cmd::Apply { scene: rule.scene, audio });
+        self.obs_tx.send(obs::Cmd::Apply { scene: rule.scene, audio });
     }
 
     pub(crate) fn on_obs(&mut self, o: obs::Outcome) {
@@ -218,6 +239,9 @@ impl App {
 
     /// Tells the Sonar thread what to keep (nothing when the feature is off or nothing is saved).
     pub(crate) fn sync_sonar_keep(&self) {
+        if in_windows() {
+            return self.tell(Act::SonarKeep);
+        }
         let s = &self.settings;
         let keep = (s.sonar && s.sonar_keep && !s.sonar_saved.is_empty()).then(|| s.sonar_saved.clone());
         let _ = self.sonar_tx.send(sonar::Cmd::Keep(keep));
@@ -225,6 +249,9 @@ impl App {
 
     /// Reads Sonar's Device Manager into the save (the reply comes back in `on_sonar`).
     pub(crate) fn save_sonar_arrangement(&mut self) {
+        if in_windows() {
+            return self.tell(Act::SonarSave);
+        }
         self.sonar_save_pending = true;
         let _ = self.sonar_tx.send(sonar::Cmd::Save(self.settings.sonar_saved.clone()));
     }
@@ -274,6 +301,9 @@ impl App {
 
     /// Sends all of Sonar's output channels to one device (the mic stays where it is).
     pub(crate) fn set_sonar_output(&mut self, i: usize) {
+        if in_windows() {
+            return self.tell(Act::SonarOutput(i));
+        }
         let Some(s) = self.sonar.as_mut() else { return };
         let Some(d) = s.outputs.get(i).cloned() else { return };
         s.current = Some(d.id.clone());

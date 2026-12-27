@@ -60,34 +60,37 @@ impl IAudioSessionNotification_Impl for Watcher_Impl {
     }
 }
 
-/// Starts the thread. `released` is the saved Pin Release flag; `emit` gets every event.
-pub fn spawn(released: bool, emit: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
+/// Starts the thread. `released` is the saved Pin Release flag; `emit` gets every event. `only_look`:
+/// it reads and sets volumes when told to and leaves App Pins alone (beside the windows).
+pub fn spawn(released: bool, only_look: bool, emit: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let tx2 = tx.clone();
     std::thread::Builder::new()
         .name("audio".into())
-        .spawn(move || run(rx, tx2, released, emit))
+        .spawn(move || run(rx, (!only_look).then_some(tx2), released, emit))
         .expect("audio thread");
     tx
 }
 
-fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Event)) {
+fn run(rx: Receiver<Cmd>, tx: Option<Sender<Cmd>>, mut released: bool, emit: impl Fn(Event)) {
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
         return;
     }
     let Ok(audio) = Audio::new() else { return };
-    let mut pins = match PinRelease::new() {
-        Ok(p) => Some(p),
-        Err(e) => {
+    let mut pins = match tx.as_ref().map(|_| PinRelease::new()) {
+        Some(Ok(p)) => Some(p),
+        Some(Err(e)) => {
             emit(Event::PinsUnsupported(e.message()));
             None
         }
+        None => None,
     };
 
     // Watch new sessions on every active output. Keep the managers alive.
-    let watcher: IAudioSessionNotification = Watcher(tx).into();
+    let watcher: Option<IAudioSessionNotification> = tx.map(|tx| Watcher(tx).into());
     let mut managers: Vec<IAudioSessionManager2> = Vec::new();
-    unsafe {
+    if let Some(watcher) = &watcher {
+        unsafe {
         if let Ok(col) = audio.enumerator().EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) {
             for i in 0..col.GetCount().unwrap_or(0) {
                 let Ok(d) = col.Item(i) else { continue };
@@ -96,10 +99,11 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
                 if let Ok(e) = m.GetSessionEnumerator() {
                     let _ = e.GetCount();
                 }
-                if m.RegisterSessionNotification(&watcher).is_ok() {
+                if m.RegisterSessionNotification(watcher).is_ok() {
                     managers.push(m);
                 }
             }
+        }
         }
     }
 
@@ -180,7 +184,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, emit: impl Fn(Eve
     }
     for m in &managers {
         unsafe {
-            let _ = m.UnregisterSessionNotification(&watcher);
+            let _ = m.UnregisterSessionNotification(watcher.as_ref());
         }
     }
 }

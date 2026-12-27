@@ -9,7 +9,7 @@
 /// The render channels LiteTray moves together. The mic channel is never touched.
 pub const OUTPUT_CHANNELS: [&str; 4] = ["game", "chat", "media", "aux"];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Device {
     pub id: String,
     pub name: String,
@@ -248,7 +248,7 @@ fn has(names: &[String], name: &str) -> bool {
 }
 
 /// The owner's arrangement, by device name: outputs and mics best first, and what is excluded.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     pub outputs: Vec<String>,
     pub outputs_excluded: Vec<String>,

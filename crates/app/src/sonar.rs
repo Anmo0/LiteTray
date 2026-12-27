@@ -46,7 +46,7 @@ const WATCH_TICK: Duration = Duration::from_millis(500);
 /// At most one "LiteTray put your list back" notice this often.
 const RESTORE_NOTICE_EVERY: Duration = Duration::from_secs(600);
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub outputs: Vec<Device>,
     pub current: Option<String>,
@@ -150,15 +150,15 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                     }
                     if let Some(id) = &set {
                         for ch in OUTPUT_CHANNELS {
-                            let _ = request(false, &host, port, "PUT", &sonar::redirect_path(ch, id));
+                            let _ = request(&host, port, "PUT", &sonar::redirect_path(ch, id));
                         }
                     }
                     if let Some(v) = master {
-                        let _ = request(false, &host, port, "PUT", &sonar::master_volume_path(v));
+                        let _ = request(&host, port, "PUT", &sonar::master_volume_path(v));
                     }
                     if let Some(mut s) = read_state(&host, port) {
                         if let Some(old) = &save {
-                            s.saved = request(false, &host, port, "GET", "/fallbackSettings/lists")
+                            s.saved = request(&host, port, "GET", "/fallbackSettings/lists")
                                 .filter(|(c, _)| *c == 200)
                                 .map(|(_, b)| Saved::from_lists(&sonar::parse_lists(&b), old))
                                 // Empty: the app says Sonar's devices couldn't be read.
@@ -207,7 +207,7 @@ impl Keeper {
         if self.last.iter().all(Option::is_none) {
             return Vec::new(); // Nothing to compare with before the first round.
         }
-        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let get = |path: &str| request(&host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
         let Some(red) = get("/classicRedirections") else {
             *addr = None; // The next round looks for Sonar again.
             return Vec::new();
@@ -253,7 +253,7 @@ impl Keeper {
             *addr = discover();
         }
         let Some((host, port)) = addr.clone() else { return Vec::new() };
-        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let get = |path: &str| request(&host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
         let (Some(lists), Some(red)) = (get("/fallbackSettings/lists"), get("/classicRedirections")) else {
             *addr = None; // Sonar restarted on another port, or is gone.
             return Vec::new();
@@ -281,7 +281,7 @@ impl Keeper {
             crate::paths::log(&format!("sonar keep {a:?}"));
             let mut ok = true;
             for p in sonar::act_paths(&a) {
-                ok &= matches!(request(false, &host, port, "PUT", &p), Some((200, _)));
+                ok &= matches!(request(&host, port, "PUT", &p), Some((200, _)));
                 // Sonar logs a warning past 3 calls in half a second.
                 std::thread::sleep(Duration::from_millis(150));
             }
@@ -345,16 +345,16 @@ fn gg_in_front() -> bool {
 }
 
 fn read_state(host: &str, port: u16) -> Option<State> {
-    let (code, devices) = request(false, host, port, "GET", "/audioDevices?onlyConnected=true")?;
+    let (code, devices) = request(host, port, "GET", "/audioDevices?onlyConnected=true")?;
     if code != 200 {
         return None;
     }
-    let (code, redirections) = request(false, host, port, "GET", "/classicRedirections")?;
+    let (code, redirections) = request(host, port, "GET", "/classicRedirections")?;
     if code != 200 {
         return None;
     }
     let r = sonar::parse_redirections(&redirections);
-    let master = request(false, host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
+    let master = request(host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
     Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None, notices: Vec::new(), saved: None })
 }
 
@@ -365,11 +365,10 @@ fn discover() -> Option<(String, u16)> {
     let i = props.find(key)? + key.len();
     let gg: String = props[i..].trim_start().trim_start_matches('"').chars().take_while(|c| *c != '"').collect();
     let (host, port) = split_host(&gg)?;
-    let (code, body) = request(true, &host, port, "GET", "/subApps")?;
-    if code != 200 {
-        return None;
-    }
-    let url = sonar::sonar_address(&body)?;
+    // The process for the question is only worth starting when GG is there to answer it.
+    let at = (host.as_str(), port).to_socket_addrs().ok()?.next()?;
+    drop(TcpStream::connect_timeout(&at, Duration::from_secs(1)).ok()?);
+    let url = sonar::sonar_address(&crate::apart::ask_gg(&host, port, "/subApps")?)?;
     split_host(url.trim_start_matches("http://").trim_end_matches('/'))
 }
 
@@ -378,11 +377,8 @@ fn split_host(s: &str) -> Option<(String, u16)> {
     Some((h.to_string(), p.parse().ok()?))
 }
 
-/// One HTTP request to a localhost service: (status, body). `https` is for GG's own address.
-fn request(https: bool, host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
-    if https {
-        return request_https(host, port, verb, path);
-    }
+/// One HTTP request to Sonar: (status, body).
+fn request(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
     // The connection to Sonar, and the address it goes to.
     thread_local!(static OPEN: RefCell<Option<(String, u16, BufReader<TcpStream>)>> = const { RefCell::new(None) });
     let text = http::request_text(verb, host, port, path);
@@ -422,8 +418,15 @@ fn ask(conn: &mut BufReader<TcpStream>, text: &str) -> std::io::Result<http::Rep
     http::read_reply(conn)
 }
 
-/// The same over HTTPS (WinHTTP) without certificate checks, used only for GG's own self-signed
-/// localhost endpoint.
+/// GG's own address over HTTPS, in the process `apart` starts for it. Its certificate is
+/// self-signed, so it isn't checked, and nothing but this PC is ever asked this way.
+pub(crate) fn ask_gg(host: &str, port: u16, path: &str) -> Option<String> {
+    if host != "127.0.0.1" && host != "localhost" {
+        return None;
+    }
+    request_https(host, port, "GET", path).filter(|(code, _)| *code == 200).map(|(_, body)| body)
+}
+
 fn request_https(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
     unsafe {
         let session = WinHttpOpen(w!("LiteTray"), WINHTTP_ACCESS_TYPE_NO_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
