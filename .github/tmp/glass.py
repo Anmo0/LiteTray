@@ -53,7 +53,7 @@ def quiet():
         if c.value in ("CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass") and u.IsWindowVisible(h) and not u.IsIconic(h): u.ShowWindow(h,7)
         return True
     u.EnumWindows(F(f),0); time.sleep(.4)
-SHOW=("menu","card","notice","settings")
+SHOW=("menu","card","notice","settings","d")
 def notices(a): return [x for x in a.windows() if x[1] in ("LiteTrayNotice","LiteTrayGlass")]
 def open_settings(a):
     # The menu's Settings button does the same; the message is what the tray menu's entry sends.
@@ -71,8 +71,39 @@ def pictures(exe,name):
             a.post(STRIP,a.strips() or 0,0); a.until("card open",True); time.sleep(1.5); alike(a,tag+"-card",a.windows()); a.post(STRIP,a.strips() or 0,0); a.until("shut",False); time.sleep(.6)
             a.key(0x11,0x12,0x26); time.sleep(.9); alike(a,tag+"-notice",notices(a)); a.until("shut",False); time.sleep(.3)
             open_settings(a); alike(a,tag+"-settings",a.windows()); log(a,6) if light+clear==0 else None; a.stop()
+def told(a): a.say("settings.ini: "+" ".join(l.strip() for l in open(a.ini,encoding="utf-8") if l.startswith("glass")))
+def notice(a,what): a.key(0x11,0x12,0x26); time.sleep(.9); alike(a,what+"-notice",notices(a))
+def menu(a,what):
+    a.post(FLY); t=time.perf_counter()
+    while not [x for x in a.windows() if x[3][2]-x[3][0]<900 and x[1] not in ("LiteTrayNotice","LiteTrayGlass")] and time.perf_counter()-t<8: time.sleep(.004)
+    a.say(f"{what} open: {1000*(time.perf_counter()-t):.0f} ms"); time.sleep(2); alike(a,what+"-menu",[x for x in a.windows() if x[3][2]-x[3][0]<800]); a.post(FLY); time.sleep(1.2)
+def card(a,what):
+    a.post(STRIP,a.strips() or 0,0); time.sleep(2); alike(a,what+"-card",[x for x in a.windows() if x[3][2]-x[3][0]<800]); a.post(STRIP,a.strips() or 0,0); time.sleep(1.2)
+def sett(a,what): alike(a,what+"-settings",[x for x in a.windows() if x[3][2]-x[3][0]>800])
 def live(exe,name):
-    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); h=open_settings(a); general(a); shot(f"{a.name}-live-general"); a.stop()
+    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); open_settings(a); general(a); sett(a,"1start")
+    a.click(634,815); time.sleep(1.2); sett(a,"2purple"); told(a); notice(a,"2purple"); time.sleep(3); menu(a,"2purple"); card(a,"2purple")
+    # The thumb held down, a notice on screen meanwhile.
+    x=lambda c: 943-512*c/100
+    a.key(0x11,0x12,0x26); time.sleep(.5); a.move(x(50),920); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    for c in range(50,101,5): a.move(x(c),920); time.sleep(.06)
+    time.sleep(.5); alike(a,"3held-notice",notices(a)); sett(a,"3held"); told(a)
+    for c in range(100,79,-5): a.move(x(c),920); time.sleep(.06)
+    u.mouse_event(4,0,0,0,0)
+    for n,t in (("a",.1),("b",.4),("c",.5),("d",1.5)): time.sleep(t); sett(a,"4let-"+n)
+    told(a); time.sleep(3); notice(a,"4let"); time.sleep(3); menu(a,"4let"); card(a,"4let")
+    # Windows' own settings changed while the window is open.
+    person(EnableTransparency=0); time.sleep(1); sett(a,"5flat"); notice(a,"5flat"); time.sleep(3); menu(a,"5flat")
+    person(EnableTransparency=1); time.sleep(1); sett(a,"6glass"); notice(a,"6glass"); time.sleep(3)
+    theme(1); time.sleep(1); sett(a,"7light"); notice(a,"7light"); time.sleep(3); menu(a,"7light"); card(a,"7light")
+    theme(0); time.sleep(1); sett(a,"8dark"); told(a); kept=open(a.ini,encoding="utf-8").read(); log(a,8); a.stop()
+    a=App(exe,name,kept,out,True); time.sleep(6); quiet(); told(a); notice(a,"9again"); time.sleep(3); menu(a,"9again"); card(a,"9again"); open_settings(a); general(a); sett(a,"9again"); told(a); a.stop()
+def cold(exe,name):
+    theme(0)
+    for clear,colour in [(50,"auto"),(100,"auto"),(100,"#C040FF")]*3:
+        a=App(exe,f"{name}-{clear}{colour[1:]}",conf(clear,colour),out); time.sleep(8); quiet()
+        for k in range(3): a.post(FLY); a.until(f"menu {k+1}",True); time.sleep(1.5); a.post(FLY); a.until("shut",False); time.sleep(.7)
+        a.stop()
 def general(a): a.click(1142,926); time.sleep(1.5)
 if __name__=="__main__":
     back=prepare(); time.sleep(3); what=sys.argv[1]
