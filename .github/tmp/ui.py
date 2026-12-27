@@ -15,9 +15,10 @@ def procs():
     while ok: out.append((e.pid,e.ppid,e.exe)); ok=k.Process32NextW(W.HANDLE(h),C.byref(e))
     k.CloseHandle(W.HANDLE(h)); return out
 class App:
-    def __init__(s,exe,name,conf,out,log=False):
+    def __init__(s,exe,name,conf,out,log=False,before=None):
         s.name=name; s.out=out; s.dir=os.path.join(os.environ["RUNNER_TEMP"],"app-"+name); shutil.rmtree(s.dir,ignore_errors=True); os.makedirs(s.dir+"/LiteTray"); s.ini=s.dir+"/LiteTray/settings.ini"
         open(s.ini,"w",encoding="utf-8").write(conf)
+        if before: before(s.dir)
         env=dict(os.environ,APPDATA=s.dir);
         if log: env["LITETRAY_LOG"]="1"
         s.exe,s.env=exe,env; s.t0=time.perf_counter(); s.p=subprocess.Popen([exe],env=env); s.pid=s.p.pid; atexit.register(lambda: [subprocess.run(["taskkill","/F","/PID",str(p)],capture_output=True) for p in s.kids()+[s.pid]])
@@ -101,6 +102,11 @@ def idle(exe,name,out):
     time.sleep(70); c0=json.loads(web("/count")); a.fp(60,"idle","--map"); c1=json.loads(web("/count"))
     a.say("asked Sonar in that minute: "+str({q:c1[q]-c0.get(q,0) for q in c1 if c1[q]-c0.get(q,0) and q!='/count'}))
     a.stop()
+def told(exe,name,out):
+    """Idle once Sonar has shown that it says when it moves."""
+    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 5\n")); time.sleep(75); a.fp(60,"idle, trusted","--map"); asked(a,60); a.stop()
+def longtold(exe,name,out):
+    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 5\n")); time.sleep(300); a.fp(300,"idle, trusted, 5 minutes after start","--map"); a.stop()
 def long(exe,name,out):
     a=App(exe,name,OWNER,out); time.sleep(420); a.fp(300,"idle, 7 minutes after start","--map"); a.stop()
 def plain(exe,name,out):
@@ -125,13 +131,42 @@ def ini(a,*keys):
 def notice(a,label,limit=40):
     """Waits for a notice (a window of the resident process that isn't the strip)."""
     return a.until(label,True,limit)
+def asked(a,secs=30):
+    c0=json.loads(web("/count")); time.sleep(secs); c1=json.loads(web("/count")); a.say(f"asked Sonar in {secs} s: "+str({q:c1[q]-c0.get(q,0) for q in c1 if c1[q]-c0.get(q,0) and q not in ("/count","/ears")}))
+def trust(a):
+    try: a.say("sonar_watch.txt: "+open(a.dir+"/LiteTray/sonar_watch.txt").read().strip())
+    except OSError: a.say("sonar_watch.txt: none")
+def switch(a,i,how,limit=15):
+    web(f"/move/{i}"+how); notice(a,f"switch to {i}, {how or 'said by nobody'}",limit); a.until("gone",False,12); time.sleep(1.5)
 def sonar(exe,name,out):
-    a=App(exe,name,OWNER,out,True); time.sleep(25); log(a)
-    for i,stir in [(1,True),(2,False),(0,True)]:
-        a.say(f"Sonar moves to {i}, "+("with a device change" if stir else "with nothing to tell it by")); web(f"/move/{i}")
-        if stir: a.post(0x0219,7,0)
-        notice(a,"notice",15 if stir else (15 if name.startswith("base") else 130)); time.sleep(.4); a.shot(f"sonar-{i}"); a.until("notice gone",False,12); log(a); time.sleep(16)
-    time.sleep(20); a.fp(5,"after notices","--map"); a.stop()
+    for q in ["wireless/0","sock/1"]: web("/set/"+q)
+    web("/move/0"); a=App(exe,name,OWNER,out,True); time.sleep(12); a.say("ears "+web("/ears"))
+    a.say("== nobody says so, from the first one on")
+    for i in [1,2,0]: switch(a,i,"")
+    trust(a); asked(a); log(a); a.stop()
+    web("/move/0"); a=App(exe,name+"-told",OWNER,out,True); time.sleep(12)
+    a.say("== Sonar says so")
+    for i in [1,0,1,0,2]: switch(a,i,"/told")
+    trust(a); time.sleep(8); asked(a); switch(a,0,"/told"); time.sleep(8); switch(a,1,"/told"); trust(a); log(a,60)
+    if name.startswith("new"):
+        a.say("== trusted: GG's window in front, moved by hand there")
+        py=os.path.join(os.path.dirname(sys.executable),"steelseriesggclient.exe"); shutil.copy(sys.executable,py)
+        g=subprocess.Popen([py,"-c","import tkinter as t;r=t.Tk();r.geometry('500x300+100+100');r.attributes('-topmost',True);r.after(200,r.focus_force);r.mainloop()"]); time.sleep(3); a.click(300,250); time.sleep(4)
+        def front():
+            h=u.GetForegroundWindow(); p=W.DWORD(); u.GetWindowThreadProcessId(W.HWND(h),C.byref(p)); return [n for q,_,n in procs() if q==p.value]
+        a.say(f"in front: {front()}")
+        for i in [2,0]:
+            web(f"/move/{i}"); notice(a,f"by hand to {i}",15); a.until("gone",False,12); time.sleep(2)
+        g.kill(); time.sleep(5); trust(a); time.sleep(6); asked(a,20)
+        a.say("== trusted: Sonar starts anew"); web("/restart"); time.sleep(1); switch(a,1,""); time.sleep(3); a.say("ears "+web("/ears")); time.sleep(32); a.say("ears "+web("/ears")); switch(a,0,"/told"); trust(a); time.sleep(8)
+        a.say("== trusted: said by nobody, once"); switch(a,1,"",30); time.sleep(4); trust(a); switch(a,0,""); switch(a,2,""); trust(a); log(a,60)
+    a.fp(5,"after notices"); a.stop()
+def headset(exe,name,out):
+    web("/set/wireless/1"); web("/set/on/1"); web("/set/sock/1"); web("/move/0"); a=App(exe,name,OWNER,out,True); time.sleep(12)
+    for how in ["/told",""]:
+        for n in range(4):
+            web("/wireless/off"+how); time.sleep(6+.9*n); web("/wireless/on"+how); time.sleep(7.3); a.say(f"headset back {how or 'said by nobody'}: Sonar was told to move after ms {web('/puts')}")
+    trust(a); log(a,30); web("/set/wireless/0"); a.stop()
 def acts(exe,name,out):
     """Everything goes up and down between the two: clicks, settings, language, a second start, ends."""
     a=App(exe,name,OWNER,out,True); time.sleep(8); st=a.strips() or 0; r=W.RECT(); u.GetWindowRect(st,C.byref(r)); a.say(f"strip at {(r.left,r.top,r.right,r.bottom)}")
