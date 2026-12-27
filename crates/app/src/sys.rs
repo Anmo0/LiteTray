@@ -29,6 +29,20 @@ fn exe_command() -> String {
 /// can't be created.
 const TASK_NAME: &str = "LiteTray";
 
+/// Gives Windows back what the heap holds but doesn't use: starting up takes more than staying on.
+/// (Not the process's working set, whose trimming frees nothing; docs/adr/0005.)
+pub fn tidy_heap() {
+    use windows::Win32::System::Memory::{GetProcessHeap, HeapCompact, HeapOptimizeResources, HeapSetInformation, HEAP_FLAGS};
+    // HEAP_OPTIMIZE_RESOURCES_INFORMATION: its version (1) and no flags. No heap: all of them.
+    let what = [1u32, 0];
+    unsafe {
+        let _ = HeapSetInformation(None, HeapOptimizeResources, Some(what.as_ptr() as _), std::mem::size_of_val(&what));
+        if let Ok(heap) = GetProcessHeap() {
+            HeapCompact(heap, HEAP_FLAGS(0));
+        }
+    }
+}
+
 pub fn starts_with_windows() -> bool {
     logon_task_present() || run_key_present()
 }

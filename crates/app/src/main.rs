@@ -558,6 +558,7 @@ fn main() {
         }
     });
     after(Duration::from_secs(60), || with_app(|a| a.maybe_check_updates()));
+    after(Duration::from_secs(40), sys::tidy_heap);
     // Prayer readout and card countdowns (each tick schedules the next one).
     with_app(|a| a.tick_prayer());
     with_app(|a| a.tick_pomodoro());
