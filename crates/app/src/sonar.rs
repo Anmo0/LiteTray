@@ -394,7 +394,9 @@ impl Pace {
         // Right after some news things may still be moving.
         self.easy = self.trust.earned() && self.trust.open.is_none() && listening && !recent(self.said) && !recent(self.stirred) && !gg_in_front();
         let now = Instant::now();
-        self.watch = now + if self.easy { TRUST_WATCH } else { WATCH_TICK };
+        let next = now + if self.easy { TRUST_WATCH } else { WATCH_TICK };
+        // A round alone doesn't put the next look off.
+        self.watch = if self.watch <= now { next } else { self.watch.min(next) };
         if !self.easy {
             self.round = self.round.min(now + KEEP_TICK);
         }
@@ -839,44 +841,52 @@ mod tests {
     #[test]
     fn sonar_is_asked_twice_a_second_until_it_has_shown_that_it_tells() {
         let mut p = Pace::new(trust("shows"));
+        fn look(p: &mut Pace, found: bool, listening: bool) {
+            p.watch = p.watch.min(Instant::now());
+            p.looked(found, listening);
+        }
         let soon = |p: &Pace| p.wait(true) <= WATCH_TICK;
         for n in 0..ENOUGH {
-            p.looked(false, true);
+            look(&mut p, false, true);
             assert!(soon(&p) && !p.trust.earned(), "after {n}");
             p.trust.counted = None;
             // Its word comes just before the move is seen, or just after.
             if n % 2 == 0 {
                 p.told();
                 assert!(p.wait(true).is_zero());
-                p.looked(true, true);
+                look(&mut p, true, true);
                 // The same move, seen in the lists too.
-                p.looked(true, true);
+                look(&mut p, true, true);
                 assert_eq!(p.trust.told_of, n + 1);
             } else {
                 p.said = None;
-                p.looked(true, true);
+                look(&mut p, true, true);
                 p.told();
             }
         }
         assert!(p.trust.earned() && Trust::load(p.trust.file.clone()).earned());
         // Right after the news it is still watched closely, and then no more.
-        p.looked(false, true);
+        look(&mut p, false, true);
         assert!(soon(&p));
         (p.said, p.stirred) = (None, None);
-        p.looked(false, true);
+        look(&mut p, false, true);
         p.checked(true);
         assert!(p.wait(true) > WATCH_TICK * 4);
         // Not without its line, and at once when something happens.
         assert!(p.round.saturating_duration_since(Instant::now()) > KEEP_TICK);
-        p.looked(false, false);
+        look(&mut p, false, false);
         assert!(soon(&p) && p.round.saturating_duration_since(Instant::now()) <= KEEP_TICK);
-        p.looked(false, true);
+        look(&mut p, false, true);
         p.stir();
         assert!(p.wait(true).is_zero());
         // One that came unannounced: closely again from then on.
         (p.said, p.stirred) = (None, None);
-        p.looked(true, true);
+        look(&mut p, true, true);
         assert!(soon(&p) && !p.easy);
+        // A check of the lists in between doesn't put the next look off.
+        p.watch = Instant::now() + WATCH_TICK / 2;
+        p.looked(false, true);
+        assert!(p.wait(true) <= WATCH_TICK / 2);
         let _ = std::fs::remove_file(&p.trust.file);
     }
 
