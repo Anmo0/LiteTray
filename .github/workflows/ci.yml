@@ -1,34 +1,28 @@
-# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
-name: CI
-
+name: Lab
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
+    branches: [tmp/perf-lab]
 permissions:
   contents: read
-
 jobs:
-  build:
+  lab:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
+        with: { fetch-depth: 0 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace --locked
-
       - name: Build
-        run: cargo build --release --locked -p litetray
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: litetray-exe
-          path: target/release/litetray.exe
-          if-no-files-found: error
+        run: |
+          cargo build --release --locked -p litetray --bin litetray --example footprint --example bare
+          mkdir bin
+          cp target/release/litetray.exe bin/base.exe
+          cp target/release/examples/footprint.exe, target/release/examples/bare.exe bin/
+      - name: Measure
+        shell: pwsh
+        run: |
+          .github/tmp/setup.ps1
+          foreach ($m in 'sleep','window','tray') { "=== bare $m"; $p = Start-Process bin/bare.exe $m -PassThru; Start-Sleep 5; bin/footprint.exe $p.Id 5 --map; Stop-Process $p -Force }
+          .github/tmp/lab.ps1 -Exe bin/base.exe -Name base -Open -Map
+          .github/tmp/lab.ps1 -Exe bin/base.exe -Name baseplain -Conf plain
