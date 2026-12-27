@@ -300,8 +300,7 @@ unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light:
         for t in split {
             let (advance, d) = part(t, x % OVER)?;
             let all = all.get_or_insert_with(|| Dots { w, h: d.h, base: d.base, sums: vec![0; (w * d.h) as usize] });
-            // Its first column is the pixel before the one it starts in.
-            let left = x / OVER - 1;
+            let left = x / OVER - part_side(em);
             for (i, sum) in d.sums.iter().enumerate().filter(|(_, s)| **s > 0) {
                 let at = left + i as i32 % d.w;
                 if (0..w).contains(&at) {
@@ -314,8 +313,13 @@ unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light:
     Some(all?.ink(light))
 }
 
-/// The pieces' dots and their width. With `phase`, the text starts that many dots into the second
-/// pixel instead of ending at the last but one.
+/// Pixels on each side of a part drawn by itself, for tails that reach under its neighbours.
+fn part_side(em: f32) -> i32 {
+    em as i32 / 3 + 1
+}
+
+/// The pieces' dots and their width. With `phase`, the text starts that many dots into the pixel
+/// after its left side instead of ending at the last but one.
 unsafe fn dots(font: HFONT, em: f32, pieces: &[Piece], phase: Option<i32>) -> Option<(Dots, i32)> {
     let dc = CreateCompatibleDC(None);
     let old_font = SelectObject(dc, font.into());
@@ -331,7 +335,8 @@ unsafe fn dots(font: HFONT, em: f32, pieces: &[Piece], phase: Option<i32>) -> Op
         .collect();
     // One pixel on each side for tails that reach past their letter.
     let width = words.iter().map(|x| x.1 + x.2).sum::<i32>();
-    let w = (width + phase.unwrap_or(0) + OVER - 1) / OVER + 2;
+    let side = if phase.is_some() { part_side(em) } else { 1 };
+    let w = (width + phase.unwrap_or(0) + OVER - 1) / OVER + 2 * side;
     let h = (em * 2.0) as i32;
     let base = (em * 1.35) as i32;
     let (bw, bh) = (w * OVER, h * OVER);
@@ -345,7 +350,7 @@ unsafe fn dots(font: HFONT, em: f32, pieces: &[Piece], phase: Option<i32>) -> Op
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00FFFFFF));
         SetTextAlign(dc, TA_BASELINE | TA_LEFT);
-        let mut x = phase.map_or(bw - OVER, |p| OVER + p + width);
+        let mut x = phase.map_or(bw - OVER, |p| side * OVER + p + width);
         for (t, gap, width) in &words {
             x -= gap + width;
             let _ = TextOutW(dc, x, base * OVER, t);
