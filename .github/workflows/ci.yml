@@ -23,14 +23,14 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
-      - run: cargo build --release --locked -p litetray --bin litetray --example footprint --example bare
+      - run: cargo build --release --locked -p litetray --bin litetray --example footprint --example bare --example poll_cost
       - name: Pack
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir bin
           cp target/release/litetray.exe bin/new.exe
-          cp target/release/examples/footprint.exe, target/release/examples/bare.exe bin/
+          cp target/release/examples/footprint.exe, target/release/examples/bare.exe, target/release/examples/poll_cost.exe bin/
           gh release download v2.3.0 -p litetray.exe -O bin/base.exe
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find '**\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
           & $vs /dependents bin/new.exe | Select-String dll
@@ -74,10 +74,14 @@ jobs:
       - run: python -m pip install -q pillow
       - run: .github/tmp/setup.ps1
         shell: pwsh
+      - run: for ($i=0; $i -lt 3; $i++) { bin/poll_cost.exe 60 }
+        if: matrix.what == 'pollcost'
+        shell: pwsh
       - run: python .github/tmp/ui.py bin/base.exe base ${{ matrix.what }} out
         continue-on-error: true
+        if: matrix.what != 'pollcost'
       - run: python .github/tmp/ui.py bin/new.exe new ${{ matrix.what }} out
-        if: always()
+        if: always() && matrix.what != 'pollcost'
       - run: python .github/tmp/ui.py bin/seg.exe seg idle out
         if: matrix.what == 'idle'
         continue-on-error: true

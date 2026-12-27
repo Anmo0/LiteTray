@@ -167,7 +167,13 @@ mod tests {
         after(Duration::from_millis(400), quit);
         run();
         let v = said.lock().unwrap();
+<<<<<<< HEAD
         assert_eq!(v[..2], ["posted", "once"]);
         assert!(v[2..].len() >= 2 && v[2..].iter().all(|s| *s == "beat"), "{v:?}");
+=======
+        // Two timers a few milliseconds apart may come in either order on a busy PC.
+        let times = |what: &str| v.iter().filter(|s| **s == what).count();
+        assert!(v[0] == "posted" && times("once") == 1 && times("beat") >= 2 && v.len() == 2 + times("beat"), "{v:?}");
+>>>>>>> perf/lighter
     }
 }
