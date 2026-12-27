@@ -269,6 +269,9 @@ unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light:
     if st.parts.len() > MAX_PARTS {
         st.parts.clear();
     }
+    // Measured only the first time, as drawing a text is most of the work.
+    let known: Vec<(String, i32)> = st.parts.iter().filter(|p| p.px == px && p.dpi == dpi).map(|p| (p.text.clone(), p.advance)).collect();
+    let advance = |t: &str| known.iter().find(|k| k.0 == t).map_or_else(|| advance(font, t), |k| k.1);
     let parts = &mut st.parts;
     let mut part = |text: &str, phase: i32| -> Option<(i32, std::rc::Rc<Dots>)> {
         if let Some(p) = parts.iter().find(|p| p.text == text && p.phase == phase && p.px == px && p.dpi == dpi) {
@@ -286,7 +289,7 @@ unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light:
         let split: Vec<&str> = if number { p.text.split_inclusive(|_| true).collect() } else { vec![&p.text] };
         let mut width = 0;
         for t in &split {
-            width += part(t, 0)?.0;
+            width += advance(t);
         }
         words.push((split, (p.gap * em * OVER as f32) as i32, width));
     }
@@ -311,6 +314,18 @@ unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light:
         }
     }
     Some(all?.ink(light))
+}
+
+/// How far on from `text` the next one starts, in dots.
+unsafe fn advance(font: HFONT, text: &str) -> i32 {
+    let dc = CreateCompatibleDC(None);
+    let old = SelectObject(dc, font.into());
+    let t: Vec<u16> = text.encode_utf16().collect();
+    let mut sz = SIZE::default();
+    let _ = GetTextExtentPoint32W(dc, &t, &mut sz);
+    SelectObject(dc, old);
+    let _ = DeleteDC(dc);
+    sz.cx
 }
 
 /// Pixels on each side of a part drawn by itself, for tails that reach under its neighbours.
