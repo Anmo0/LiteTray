@@ -7,6 +7,7 @@ import { Slider, Switch, Button, LineEdit, SpinBox, Palette } from "std-widgets.
 import { Prefs } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, Shine, SliderLine, Follow, Keys, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Card, Divider, Row, GroupTitle, Note, PickRow, IconButton, Minutes, Level } from "settings_parts.slint";
 import { ShortcutList } from "settings_board.slint";
+import { GlassCard } from "glass_picker.slint";
 
 export global Room {
     // The width a page has, and whether that makes two columns.
@@ -202,6 +203,10 @@ export component GeneralPage inherits Columns {
     other := Stack {
         second: true;
         after: first.preferred-height;
+        Group {
+            title: @tr("Glass");
+            GlassCard { }
+        }
         Group {
             title: @tr("This window");
             Card {

@@ -101,6 +101,8 @@ struct App {
     settings_left: Option<i32>,
     /// The glass of the Settings window, while it is open.
     glass: Option<app::SettingsGlass>,
+    /// When the glass was last changed in Settings, until that is saved.
+    glass_at: Option<Instant>,
     /// Where the board's tiles lie in it: x, y, width, height.
     board_tiles: [(f32, f32, f32, f32); 8],
     status: String,
@@ -357,6 +359,7 @@ impl App {
                 next_is_popup();
                 let f = spoken(Flyout::new());
                 wire_flyout(&f);
+                app::as_dressed(f.global());
                 f
             }),
             flyout_hwnd: None,
@@ -366,6 +369,7 @@ impl App {
             settings_win: None,
             settings_left: None,
             glass: None,
+            glass_at: None,
             board_tiles: Default::default(),
             status: String::new(),
             hotkey_status: String::new(),
@@ -430,6 +434,7 @@ impl App {
                 next_is_popup();
                 let c = spoken(BatteryCard::new());
                 wire_card(&c);
+                app::as_dressed(c.global());
                 c
             }),
             mouse_note: String::new(),
@@ -522,6 +527,7 @@ fn main() {
     APP.with(|a| *a.borrow_mut() = Some(App::new(settings, hwnd)));
 
     with_app(|a| {
+        a.dress_glass();
         paths::log("start: tray");
         a.refresh_tray();
         paths::log("start: hotkeys");

@@ -8,8 +8,9 @@
 //! for its own time and then gives the place back. It never takes the focus either.
 
 use crate::live_glass::Pane;
+use litetray_core::glass::{Clear, Rgb};
 use litetray_core::notice::{self, Face, Mask, Notice};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -55,6 +56,28 @@ impl Osd {
             close_painted();
         }
     }
+}
+
+thread_local! {
+    /// The glass picked in Settings: how see-through, and its colour.
+    static GLASS: Cell<(Clear, Option<Rgb>)> = const { Cell::new((Clear::DESIGNED, None)) };
+}
+
+/// Notices are of this glass from now on, the one on screen too.
+pub fn dress(clear: Clear, tint: Option<Rgb>) {
+    if GLASS.replace((clear, tint)) == (clear, tint) {
+        return;
+    }
+    PAINTED.with(|p| {
+        if let Some(p) = p.borrow_mut().as_mut().filter(|p| p.laid.glass) {
+            (p.laid.clear, p.laid.glass_tint) = (clear, tint);
+            p.pic = notice::paint(&p.laid);
+            if let Some(g) = &mut p.glass {
+                g.look_through(clear.lens(!p.laid.light));
+            }
+            let _ = p.frame();
+        }
+    });
 }
 
 /// How long a question stays once someone is at the PC, and how often that is looked at.
@@ -258,6 +281,8 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
     let mut laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
     // Light or dark with the rest of the app.
     laid.light = crate::sys::light_apps();
+    (laid.clear, laid.glass_tint) = GLASS.get();
+    let lens = laid.clear.lens(!laid.light);
     let m = notice::margin(scale);
     let at = POINT { x: monitor.left + (mon_w - laid.w) / 2 - m, y: monitor.bottom - laid.h - s(96) - m };
     // One that takes the mouse and one that doesn't are different windows; so are glass and solid.
@@ -274,12 +299,15 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                     p.shown = Instant::now() - Duration::from_millis(120);
                 }
                 laid.solid = p.glass.is_none();
+                if let Some(g) = &mut p.glass {
+                    g.look_through(lens);
+                }
                 (p.pic, p.laid, p.at, p.scale) = (notice::paint(&laid), laid, at, scale);
             });
             h
         }
         None => {
-            let glass = if laid.glass { Pane::new().map_err(|e| crate::paths::log(&format!("no live glass: {e}"))).ok() } else { None };
+            let glass = if laid.glass { Pane::new(lens).map_err(|e| crate::paths::log(&format!("no live glass: {e}"))).ok() } else { None };
             laid.solid = glass.is_none();
             let hwnd = unsafe {
                 let hinst: HINSTANCE = GetModuleHandleW(None)?.into();

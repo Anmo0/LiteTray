@@ -173,6 +173,18 @@ With Sonar on, the switch changed only the Windows default (a Sonar virtual devi
 | Floating glass | The menu and the card over a white page and a dark one: no window to see around the panes, the text reads. |
 | Not checked | Two monitors with different scaling, taskbar at another edge, rates measured on a moving mouse. |
 
+## Glass: how see-through and its colour (2026-12-27)
+On Windows CI (Windows Server, no graphics card, so the blur was switched on by hand: `ForceEffectMode = 2` under `HKLM\SOFTWARE\Microsoft\Windows\DWM`, then a restart of dwm.exe). Not on the owner's PC.
+
+| Check | Result |
+|---|---|
+| Default | The painted glass is byte for byte that of v2.3.0: windows, floating panes and the five notice looks, dark and light, solid and glass, at 100, 125 and 150 %. |
+| Slider and colours with a real mouse | Each step shows at once; `settings.ini` has them after it is left alone; the menu opens in them after a restart. |
+| Solid, original and clear | Settings, the menu, the battery card and the notices over a photo, and over half white, half black: the text reads, dark and light. Over a page of pale colours and over a night of dim ones, clear shows more of them than original on dark and on light glass (at first it cut both off to one grey). |
+| Colours | Blue, turquoise, green, gold, rose and one mixed, in English and Arabic, dark and light. |
+| Transparency effects switched off and on while Settings is open | It turns solid in the picked colour and says why; then glass again. |
+| Not checked | A real graphics card, two monitors, Wallpaper Engine. |
+
 ## Two processes and asking less (2026-12-27)
 v2.3.0 and this version side by side on GitHub's Windows machine (4 cores, Windows Server 2025), with the owner's settings, stand-ins for SteelSeries GG, Sonar, TranslucentTB and Wallpaper Engine, driven with real clicks and keys and measured from outside with `examples/footprint.rs`.
 

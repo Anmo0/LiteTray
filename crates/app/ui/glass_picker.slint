@@ -1,0 +1,216 @@
+// Settings > General > Glass: its colour and how much shows through it. The window it stands in is
+// of that glass too, so every move is seen at once.
+import { Dir } from "dir.slint";
+import { Button, Palette } from "std-widgets.slint";
+import { Prefs } from "settings_state.slint";
+import { Tone, Press, Follow, Card, Divider } from "settings_parts.slint";
+
+global Colours {
+    out property <[color]> all: [#3d7bff, #17b8c4, #2ec47a, #e0b13c, #ff8a3d, #ff5c8a, #a06bff, #9aa3ad];
+    out property <[string]> names: [@tr("Blue"), @tr("Turquoise"), @tr("Green"), @tr("Gold"), @tr("Orange"), @tr("Rose"), @tr("Purple"), @tr("Grey")];
+    public pure function find(c: color) -> int {
+        return c == self.all[0] ? 0 : c == self.all[1] ? 1 : c == self.all[2] ? 2 : c == self.all[3] ? 3 : c == self.all[4] ? 4 : c == self.all[5] ? 5 : c == self.all[6] ? 6 : c == self.all[7] ? 7 : -1;
+    }
+}
+
+// A colour to pick: a disc, with a ring around the one in use.
+component Disc inherits Press {
+    in property <brush> fill;
+    in property <bool> on;
+    width: 32px;
+    height: 32px;
+    ring: 16px;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    Rectangle {
+        border-radius: 16px;
+        border-width: root.on ? 2px : 0px;
+        border-color: Tone.ink;
+        Rectangle {
+            width: root.on ? 22px : (root.has-hover ? 28px : 26px);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.fill;
+            border-width: 1px;
+            border-color: Tone.dark ? #ffffff3d : #0000002e;
+            animate width { duration: 120ms; easing: ease-out; }
+        }
+    }
+}
+
+// A strip of colour with a knob on it. It runs from the left in every language, as a rainbow does.
+component Strip inherits Rectangle {
+    in property <string> label;
+    in property <brush> fill;
+    in property <color> here;
+    // 0 to 1.
+    in property <float> value;
+    callback moved(float);
+    property <length> span: root.width - 18px;
+    function to(v: float) { let t = clamp(v, 0, 1); if t != root.value { root.moved(t); } }
+    height: 24px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.value * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 1;
+    accessible-action-set-value(v) => { if v.is-float() { root.to(v.to-float() / 100); } }
+    accessible-action-increment => { root.to(root.value + 0.01); }
+    accessible-action-decrement => { root.to(root.value - 0.01); }
+    forward-focus: keys;
+    Rectangle { height: 10px; border-radius: 5px; background: root.fill; border-width: 1px; border-color: Tone.dark ? #ffffff2e : #00000026; }
+    Rectangle {
+        x: root.span * clamp(root.value, 0, 1);
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.here;
+        border-width: ta.has-hover || ta.pressed ? 4px : 3px;
+        border-color: white;
+        drop-shadow-blur: 3px;
+        drop-shadow-color: #00000080;
+    }
+    if keys.has-focus: Rectangle { x: -4px; width: root.width + 8px; border-radius: 12px; border-width: 2px; border-color: Tone.ink; }
+    keys := FocusScope {
+        x: 0; width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow { root.to(root.value - 0.01); return accept; }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow { root.to(root.value + 0.01); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea {
+        function follow() { root.to((self.mouse-x - 9px) / root.span); }
+        pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); self.follow(); } }
+        moved => { self.follow(); }
+    }
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 12px;
+    Text { horizontal-alignment: Dir.start; width: 84px; text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    @children
+}
+
+// What it is, with what it is set to at the far side.
+component Head inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> value;
+    spacing: 12px;
+    Text { horizontal-alignment: Dir.start; text: root.title; font-size: 14px; horizontal-stretch: 1; }
+    Text { layout-order: Dir.at(1); horizontal-alignment: Dir.end; text: root.value; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+}
+
+component About inherits Text { horizontal-alignment: Dir.start; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+
+export component GlassCard inherits Card {
+    property <int> preset: Prefs.glass-auto ? -1 : Colours.find(Prefs.glass-colour);
+    // The strips are open: a colour of one's own, or the last disc was pressed.
+    property <bool> mixing: false;
+    property <bool> own: !Prefs.glass-auto && (root.mixing || root.preset < 0);
+    property <float> hue: 217;
+    property <float> strength: 0.76;
+    // Where the strips stand: a grey has no hue of its own, so they keep the last one.
+    function read() {
+        let c = Prefs.glass-colour.to-hsv();
+        if c.saturation > 0.02 { root.hue = c.hue; }
+        root.strength = c.saturation;
+    }
+    function mixed() { Prefs.glass-colour-picked(false, hsv(root.hue, root.strength, 1)); }
+    init => { root.read(); }
+    // Picked elsewhere: a disc, or the saved one coming in.
+    property <color> picked: Prefs.glass-colour;
+    changed picked => { if root.picked != hsv(root.hue, root.strength, 1) { root.read(); } }
+
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 14px;
+        padding-bottom: 16px;
+        spacing: 2px;
+        Head { title: @tr("Colour"); value: Prefs.glass-auto ? @tr("Automatic") : (root.own ? @tr("Your own") : Colours.names[root.preset]); }
+        About { text: @tr("The menu, this window, the battery card and glass messages."); }
+        Rectangle { height: 8px; }
+        HorizontalLayout {
+            alignment: Dir.lead;
+            spacing: 10px;
+            // LiteTray's own glass, dark or light with Windows.
+            Disc { layout-order: Dir.at(0); label: @tr("Automatic"); fill: @linear-gradient(135deg, #2a2d38 50%, #eef1f6 50%); on: Prefs.glass-auto; clicked => { root.mixing = false; Prefs.glass-colour-picked(true, Prefs.glass-colour); } }
+            for c[i] in Colours.all: Disc { layout-order: Dir.at(i + 1); label: Colours.names[i]; fill: c; on: !root.own && root.preset == i; clicked => { root.mixing = false; Prefs.glass-colour-picked(false, c); } }
+            Disc {
+                layout-order: Dir.at(9);
+                label: @tr("Your own");
+                fill: @linear-gradient(90deg, #ff5c5c 0%, #ffd23d 25%, #4fd67a 50%, #4a90ff 75%, #c065ff 100%);
+                on: root.own;
+                clicked => {
+                    if !root.own { root.read(); root.mixing = true; if Prefs.glass-auto || root.preset < 0 { root.mixed(); } else { Prefs.glass-colour-picked(false, Prefs.glass-colour); } }
+                }
+            }
+        }
+        if root.own: VerticalLayout {
+            padding-top: 10px;
+            spacing: 6px;
+            Line {
+                text: @tr("Shade");
+                Strip {
+                    layout-order: Dir.at(1);
+                    horizontal-stretch: 1;
+                    label: @tr("Shade");
+                    value: root.hue / 360;
+                    here: hsv(root.hue, 1, 1);
+                    fill: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.7%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.7%, #ff00ff 83.3%, #ff0000 100%);
+                    moved(v) => { root.hue = min(359, v * 360); root.mixed(); }
+                }
+            }
+            Line {
+                text: @tr("Strength");
+                Strip {
+                    layout-order: Dir.at(1);
+                    horizontal-stretch: 1;
+                    label: @tr("Strength");
+                    value: root.strength;
+                    here: hsv(root.hue, root.strength, 1);
+                    fill: @linear-gradient(90deg, hsv(root.hue, 0, 1) 0%, hsv(root.hue, 1, 1) 100%);
+                    moved(v) => { root.strength = v; root.mixed(); }
+                }
+            }
+        }
+    }
+    Divider { }
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 14px;
+        padding-bottom: 12px;
+        spacing: 2px;
+        Head { title: @tr("Transparency"); value: Prefs.glass-off ? "" : round(Prefs.glass-clear) + "%"; }
+        About { text: Prefs.glass-off ? @tr("Transparency effects are off in Windows, so the glass is solid. Its colour still shows.") : @tr("How much shows of what is behind."); }
+        Rectangle { height: 6px; }
+        if Prefs.glass-off: HorizontalLayout {
+            alignment: Dir.lead;
+            Button { text: @tr("Open in Windows"); clicked => { Prefs.open-transparency(); } }
+        }
+        if !Prefs.glass-off: VerticalLayout {
+            Rectangle {
+                height: 22px;
+                // The mark of the look LiteTray came with.
+                Rectangle { width: 2px; height: 12px; border-radius: 1px; background: Tone.faint; }
+                Follow { width: 100%; height: 100%; value: Prefs.glass-clear; label: @tr("Transparency"); moved(v) => { Prefs.glass-clear-moved(v); } }
+            }
+            Rectangle {
+                height: 24px;
+                Text { x: 0; width: 100%; height: 100%; vertical-alignment: center; horizontal-alignment: Dir.start; text: @tr("Solid"); font-size: 12px; color: Tone.dim; }
+                Text { x: 0; width: 100%; height: 100%; vertical-alignment: center; horizontal-alignment: Dir.end; text: @tr("Clear"); font-size: 12px; color: Tone.dim; }
+                Press {
+                    width: middle.preferred-width + 16px;
+                    label: @tr("Original");
+                    ring: 6px;
+                    border-radius: 6px;
+                    background: self.has-hover ? Tone.hover : transparent;
+                    clicked => { Prefs.glass-clear-moved(50); }
+                    middle := Text { text: @tr("Original"); font-size: 12px; color: Tone.dim; }
+                }
+            }
+        }
+    }
+}

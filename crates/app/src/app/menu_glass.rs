@@ -7,7 +7,7 @@
 use super::settings_glass::attribute;
 use crate::*;
 use litetray::live_glass;
-use litetray_core::glass;
+use litetray_core::glass::{self, Look};
 use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
 use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE};
 
@@ -19,6 +19,9 @@ const GAP: i32 = 12;
 const PATIENCE: Duration = Duration::from_millis(250);
 const APPS_WAIT: Duration = Duration::from_millis(70);
 
+/// A pane's place in the menu: x, y, width, height, corner radius.
+type Spot = (f32, f32, f32, f32, f32);
+
 /// Lives while the menu is open.
 pub(crate) struct MenuGlass {
     /// Windows gives no live glass now, so the menu is solid.
@@ -26,8 +29,8 @@ pub(crate) struct MenuGlass {
     work: RECT,
     /// The tray icon it belongs to: its right edge.
     right: i32,
-    /// What the glass in it was painted for: size, theme, scale, panes.
-    painted: Option<(i32, i32, bool, f32, Vec<(f32, f32, f32, f32, f32)>)>,
+    /// What the glass in it was painted for: size, look, panes.
+    painted: Option<(i32, i32, Look, Vec<Spot>)>,
     since: Instant,
     /// How long after the click the glass was painted, for the log.
     ready: Duration,
@@ -51,7 +54,7 @@ pub(crate) fn stand_alone(hwnd: HWND, on: bool) {
 impl MenuGlass {
     fn lay(&mut self, hwnd: HWND) {
         if let Some(p) = self.painted.as_ref().filter(|_| !self.solid) {
-            self.under.lay(hwnd, &p.4);
+            self.under.lay(hwnd, &p.3);
         }
     }
 
@@ -148,7 +151,7 @@ impl App {
     fn reveal_menu(&mut self) {
         let (Some(h), dark) = (self.flyout_hwnd, self.flyout.get_dark()) else { return };
         let Some(m) = &mut self.menu else { return };
-        let ready = m.painted.as_ref().is_some_and(|p| p.2 == dark) && (m.sorted || m.since.elapsed() >= APPS_WAIT);
+        let ready = m.painted.as_ref().is_some_and(|p| p.2.dark == dark) && (m.sorted || m.since.elapsed() >= APPS_WAIT);
         if !m.shown && (ready || m.since.elapsed() >= PATIENCE) {
             m.shown = true;
             m.lay(h);
@@ -192,13 +195,15 @@ impl App {
         let r = self.menu_place(scale);
         let f = &self.flyout;
         let (w, h, dark, down) = (r.right - r.left, r.bottom - r.top, f.get_dark(), f.get_scrolled());
-        let panes: Vec<_> = f.get_spots().iter().filter(|p| p.w > 0.0 && p.h > 0.0).map(|p| (p.x * scale, (p.y + down) * scale, p.w * scale, p.h * scale, RADIUS * scale)).collect();
-        let now = (w, h, dark, scale, panes);
+        let panes: Vec<Spot> = f.get_spots().iter().filter(|p| p.w > 0.0 && p.h > 0.0).map(|p| (p.x * scale, (p.y + down) * scale, p.w * scale, p.h * scale, RADIUS * scale)).collect();
+        let look = self.look(dark, self.menu.as_ref().is_some_and(|m| m.solid), scale);
+        let now = (w, h, look, panes);
         let Some(m) = &mut self.menu else { return };
         if w <= 0 || h <= 0 || m.painted.as_ref() == Some(&now) {
             return;
         }
-        let px = glass::floating(w, h, &now.4, dark, m.solid, scale);
+        m.under.look_through(look.clear.lens(dark));
+        let px = glass::floating(w, h, &now.3, look);
         f.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
         f.set_glass_dark(dark);
         m.painted = Some(now);
