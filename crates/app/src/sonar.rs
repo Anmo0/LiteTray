@@ -55,8 +55,8 @@ const KEEP_TICK: Duration = Duration::from_secs(5);
 const WATCH_TICK: Duration = Duration::from_millis(500);
 
 /// The same two once Sonar has shown that it announces its moves here (`Trust`).
-const TRUST_WATCH: Duration = Duration::from_secs(10);
-const TRUST_KEEP: Duration = Duration::from_secs(60);
+const TRUST_WATCH: Duration = Duration::from_secs(30);
+const TRUST_KEEP: Duration = Duration::from_secs(120);
 
 /// Something happened: Sonar is looked at at once, and its devices are checked when it had this
 /// long to settle (it often says the same thing dozens of times).
@@ -257,7 +257,7 @@ struct Trust {
     file: std::path::PathBuf,
 }
 
-const ENOUGH: u32 = 10;
+const ENOUGH: u32 = 4;
 
 /// Sonar's word and the move it is about are this close together.
 const TOGETHER: Duration = Duration::from_secs(3);
