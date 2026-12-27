@@ -1,5 +1,7 @@
 # A stand-in for SteelSeries GG and Sonar: the same addresses, replies of a realistic size.
 import http.server, json, ssl, sys, threading, os, subprocess
+_d=json.dumps
+json.dumps=lambda x: _d(x,separators=(",",":"))
 G='{0.0.0.00000000}.{%s}'
 names=["Headphones (2- Arctis Nova 7)","VG27AQ3A (NVIDIA High Definition Audio)","Speakers (Steam Streaming Speakers)","Headphones (GAMING DONGLE)","Realtek Digital Output (2- Realtek(R) Audio)","Speakers (VB-Audio Voicemeeter VAIO)"]
 ids=[G%("%08x-56b5-43af-9c4b-57b4fa436ec6"%i) for i in range(len(names))]

@@ -24,6 +24,13 @@ jobs:
           gh release download v2.3.0 -p litetray.exe -O bin/base.exe
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find '**\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
           & $vs /dependents bin/new.exe | Select-String dll
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" | Select-Object -Last 1
+          cp bin/new.exe bin/seg.exe
+          & $mt.FullName -nologo "-inputresource:bin/new.exe;#1" -out:m.xml
+          $m = Get-Content -Raw m.xml
+          $m = $m -replace '(<(\w+:)?windowsSettings[^>]*>)', '$1<heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>'
+          Set-Content m.xml $m; $m
+          & $mt.FullName -nologo -manifest m.xml "-outputresource:bin/seg.exe;#1"
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin, retention-days: 3 }
   test:
@@ -54,6 +61,9 @@ jobs:
         continue-on-error: true
       - run: python .github/tmp/ui.py bin/new.exe new ${{ matrix.what }} out
         if: always()
+      - run: python .github/tmp/ui.py bin/seg.exe seg idle out
+        if: matrix.what == 'idle'
+        continue-on-error: true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ strategy.job-index }}", path: out, retention-days: 3 }

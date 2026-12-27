@@ -116,10 +116,10 @@ def looks(exe,name,out):
             if turn=="cold": a.fp(1,f"{n} open")
             a.post(m,st,l); a.until(f"{n} shut {turn}",False); time.sleep(1)
     time.sleep(25); a.fp(5,"25 s after the last one shut"); a.stop()
-def log(a,n=40):
+def log(a,n=40,skip=("on_batteries","mouse Gone")):
     try: t=open(a.dir+"/LiteTray/log.txt",encoding="utf-8",errors="replace").read().splitlines()
     except OSError: return
-    k=getattr(a,"seen",0); a.seen=len(t); print("\n".join("    log "+x[:300] for x in t[k:][-n:]),flush=True)
+    k=getattr(a,"seen",0); a.seen=len(t); print("\n".join("    log "+x[:300] for x in [y for y in t[k:] if not y.startswith(skip)][-n:]),flush=True)
 def ini(a,*keys):
     t=open(a.ini,encoding="utf-8").read().splitlines(); a.say("settings: "+" | ".join(x for x in t if any(x.startswith(y) for y in keys)))
 def notice(a,label,limit=40):
@@ -130,7 +130,7 @@ def sonar(exe,name,out):
     for i,stir in [(1,True),(2,False),(0,True)]:
         a.say(f"Sonar moves to {i}, "+("with a device change" if stir else "with nothing to tell it by")); web(f"/move/{i}")
         if stir: a.post(0x0219,7,0)
-        notice(a,"notice"); time.sleep(.4); a.shot(f"sonar-{i}"); a.until("notice gone",False,12); log(a); time.sleep(16)
+        notice(a,"notice",15 if stir else (15 if name.startswith("base") else 130)); time.sleep(.4); a.shot(f"sonar-{i}"); a.until("notice gone",False,12); log(a); time.sleep(16)
     time.sleep(20); a.fp(5,"after notices","--map"); a.stop()
 def acts(exe,name,out):
     """Everything goes up and down between the two: clicks, settings, language, a second start, ends."""
