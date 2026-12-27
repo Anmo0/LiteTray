@@ -14,10 +14,12 @@ def procs():
     while ok: out.append((e.pid,e.ppid,e.exe)); ok=k.Process32NextW(W.HANDLE(h),C.byref(e))
     k.CloseHandle(W.HANDLE(h)); return out
 class App:
-    def __init__(s,exe,name,conf,out):
+    def __init__(s,exe,name,conf,out,log=False):
         s.name=name; s.out=out; s.dir=os.path.join(os.environ["RUNNER_TEMP"],"app-"+name); shutil.rmtree(s.dir,ignore_errors=True); os.makedirs(s.dir+"/LiteTray"); s.ini=s.dir+"/LiteTray/settings.ini"
         open(s.ini,"w",encoding="utf-8").write(conf)
-        env=dict(os.environ,APPDATA=s.dir); s.t0=time.perf_counter(); s.p=subprocess.Popen([exe],env=env); s.pid=s.p.pid
+        env=dict(os.environ,APPDATA=s.dir);
+        if log: env["LITETRAY_LOG"]="1"
+        s.exe,s.env=exe,env; s.t0=time.perf_counter(); s.p=subprocess.Popen([exe],env=env); s.pid=s.p.pid
         while not s.hwnd() and time.perf_counter()-s.t0<20: time.sleep(.002)
         s.say(f"message window after {1000*(time.perf_counter()-s.t0):.0f} ms")
     def say(s,t): print(f"[{s.name}] {t}",flush=True)
@@ -48,7 +50,11 @@ class App:
             time.sleep(.004)
         s.say(f"{label}: NOT after {limit} s; {s.windows()}"); return []
     def shot(s,n):
-        im=ImageGrab.grab(include_layered_windows=True,all_screens=True); im.save(f"{s.out}/{s.name}-{n}.png")
+        import base64,io
+        im=ImageGrab.grab(include_layered_windows=True,all_screens=True); im.save(f"{s.out}/{s.name}-{n}.png"); b=io.BytesIO(); im.save(b,"WEBP",quality=80)
+        t=base64.b64encode(b.getvalue()).decode()
+        for i in range(0,len(t),4000): print(f"@IMG {s.name}-{n} {t[i:i+4000]}")
+        sys.stdout.flush()
     def move(s,x,y): u.SetCursorPos(int(x),int(y)); u.mouse_event(1,0,0,0,0)
     def click(s,x,y,right=False,hold=0):
         s.move(x,y); time.sleep(.15); u.mouse_event(8 if right else 2,0,0,0,0); time.sleep(.05+hold); u.mouse_event(16 if right else 4,0,0,0,0)
@@ -97,7 +103,7 @@ def idle(exe,name,out):
 def pomo(exe,name,out):
     a=App(exe,name,OWNER,out); time.sleep(20); a.post(STRIP,a.strips() or 0,2); time.sleep(12); a.shot("pomodoro-strip"); a.fp(30,"pomodoro running","--map"); a.stop()
 def looks(exe,name,out):
-    a=App(exe,name,OWNER,out); time.sleep(9); a.shot("idle"); st=a.strips() or 0; a.say(f"strip {st}")
+    a=App(exe,name,OWNER,out,True); time.sleep(9); a.shot("idle"); st=a.strips() or 0; a.say(f"strip {st}")
     for n,m,l in [("menu",FLY,0),("batteries",STRIP,0),("prayer",STRIP,1),("pomodoro",STRIP,2|0x200|(100<<16))]:
         for turn in ["cold","warm"]:
             if turn=="cold": time.sleep(18); a.say(f"{n}: processes before {len(a.kids())+1}")
@@ -105,6 +111,39 @@ def looks(exe,name,out):
             if turn=="cold": a.fp(1,f"{n} open")
             a.post(m,st,l); a.until(f"{n} shut {turn}",False); time.sleep(1)
     time.sleep(25); a.fp(5,"25 s after the last one shut"); a.stop()
+def log(a,n=40):
+    try: t=open(a.dir+"/LiteTray/log.txt",encoding="utf-8",errors="replace").read().splitlines()
+    except OSError: return
+    k=getattr(a,"seen",0); a.seen=len(t); print("\n".join("    log "+x[:300] for x in t[k:][-n:]),flush=True)
+def ini(a,*keys):
+    t=open(a.ini,encoding="utf-8").read().splitlines(); a.say("settings: "+" | ".join(x for x in t if any(x.startswith(y) for y in keys)))
+def notice(a,label,limit=40):
+    """Waits for a notice (a window of the resident process that isn't the strip)."""
+    return a.until(label,True,limit)
+def sonar(exe,name,out):
+    a=App(exe,name,OWNER,out,True); time.sleep(25); log(a)
+    for i,stir in [(1,True),(2,False),(0,True)]:
+        a.say(f"Sonar moves to {i}, "+("with a device change" if stir else "with nothing to tell it by")); web(f"/move/{i}")
+        if stir: a.post(0x0219,7,0)
+        notice(a,"notice"); time.sleep(.4); a.shot(f"sonar-{i}"); a.until("notice gone",False,12); log(a); time.sleep(16)
+    time.sleep(20); a.fp(5,"after notices","--map"); a.stop()
+def acts(exe,name,out):
+    """Everything goes up and down between the two: clicks, settings, language, a second start, ends."""
+    a=App(exe,name,OWNER,out,True); time.sleep(8); st=a.strips() or 0; r=W.RECT(); u.GetWindowRect(st,C.byref(r)); a.say(f"strip at {(r.left,r.top,r.right,r.bottom)}")
+    y=(r.top+r.bottom)//2
+    a.move(r.left+30,y); time.sleep(.5); a.say(f"processes while the mouse rests: {len(a.kids())+1}"); time.sleep(1.2)
+    a.click(r.left+30,y); a.until("click on the strip opens",True); time.sleep(1); a.shot("strip-click"); a.click(700,200); a.until("click elsewhere shuts",False); log(a)
+    a.click(r.right-30,y); time.sleep(1.5); a.shot("pomodoro-started"); log(a)
+    a.click(r.right-30,y,hold=.8); a.until("long press opens",True); time.sleep(1); a.shot("pomodoro-panel"); a.click(700,200); a.until("shut",False); log(a)
+    a.click(r.right-30,y,right=True); time.sleep(1); a.shot("pomodoro-stopped"); log(a)
+    b=subprocess.Popen([exe],env=a.env); a.until("a second start opens the menu",True); b.wait(10); a.say(f"second start ended {b.returncode}"); time.sleep(1.5); a.shot("menu"); log(a)
+    ks=a.kids()
+    if ks:
+        subprocess.run(["taskkill","/F","/PID",str(ks[0])],capture_output=True); time.sleep(1); a.say(f"windows process killed; resident {'alive' if a.p.poll() is None else 'GONE'}, kids {a.kids()}")
+        a.post(FLY); a.until("menu again after that",True); time.sleep(1)
+    a.key(0x1B); a.until("Esc shuts",False,3); log(a)
+    a.move(600,300); a.post(0x8001,0,0x7B); time.sleep(1); a.shot("context"); a.key(0x28); a.key(0x0D); w=a.until("Settings from the right-click menu",True); time.sleep(3); a.shot("settings"); a.fp(1,"settings open"); log(a)
+    a.stop()
 if __name__=="__main__":
     exe,name,what,out=sys.argv[1:5]; os.makedirs(out,exist_ok=True)
     for w in what.split(","): globals()[w](exe,f"{name}-{w}",out)

@@ -26,6 +26,15 @@ jobs:
           & $vs /dependents bin/new.exe | Select-String dll
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin, retention-days: 3 }
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: cargo test --workspace --locked -- --nocapture
   run:
     needs: build
     runs-on: windows-latest
@@ -33,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [idle, pomo, looks]
+        what: [idle, pomo, looks, sonar, acts]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
@@ -42,6 +51,7 @@ jobs:
       - run: .github/tmp/setup.ps1
         shell: pwsh
       - run: python .github/tmp/ui.py bin/base.exe base ${{ matrix.what }} out
+        continue-on-error: true
       - run: python .github/tmp/ui.py bin/new.exe new ${{ matrix.what }} out
         if: always()
       - uses: actions/upload-artifact@v4
