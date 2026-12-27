@@ -128,6 +128,9 @@ struct App {
     sonar: Option<sonar::State>,
     /// A "Save Sonar's arrangement" waits for the Sonar thread's reply.
     sonar_save_pending: bool,
+    /// Sonar's devices are being kept, and GG was the window in front when last looked.
+    sonar_kept: bool,
+    gg_in_front: bool,
     /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
     /// in progress must not be pulled back by a slightly older reading).
     master_dragged_until: Instant,
@@ -420,6 +423,8 @@ impl App {
             update_now: std::env::args().any(|a| a == "--update-now"),
             sonar: None,
             sonar_save_pending: false,
+            sonar_kept: false,
+            gg_in_front: false,
             master_dragged_until: Instant::now(),
             card: Made::new(|| {
                 next_is_popup();

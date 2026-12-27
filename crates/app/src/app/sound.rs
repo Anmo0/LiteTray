@@ -64,6 +64,7 @@ impl App {
                 }
                 let _ = self.audio.send(audio_thread::Cmd::Refresh);
             }
+            Event::SonarStirred => self.sonar_stirs(),
             Event::PinsUnsupported(msg) => {
                 self.status = fill("App Pins can't be saved on this Windows build ({}). Sound Setups still switch outputs.", &[&msg]);
                 self.update_flyout();
@@ -238,13 +239,22 @@ impl App {
     }
 
     /// Tells the Sonar thread what to keep (nothing when the feature is off or nothing is saved).
-    pub(crate) fn sync_sonar_keep(&self) {
+    pub(crate) fn sync_sonar_keep(&mut self) {
         if in_windows() {
             return self.tell(Act::SonarKeep);
         }
         let s = &self.settings;
         let keep = (s.sonar && s.sonar_keep && !s.sonar_saved.is_empty()).then(|| s.sonar_saved.clone());
+        let _ = self.audio.send(audio_thread::Cmd::WatchSonar(keep.is_some()));
+        self.sonar_kept = keep.is_some();
         let _ = self.sonar_tx.send(sonar::Cmd::Keep(keep));
+    }
+
+    /// Something Sonar may move on: it is watched closely for a while.
+    pub(crate) fn sonar_stirs(&self) {
+        if self.sonar_kept {
+            let _ = self.sonar_tx.send(sonar::Cmd::Stir);
+        }
     }
 
     /// Reads Sonar's Device Manager into the save (the reply comes back in `on_sonar`).

@@ -224,10 +224,12 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                     a.recheck_strip();
                     // A charging cable plugged in or out is a device change too.
                     let _ = a.battery_tx.send(batteries::Cmd::DevicesChanged);
+                    a.sonar_stirs();
                     a.load_monitors();
                     a.update_flyout();
                 }),
                 TIMER_RESUME => with_app(|a| {
+                    a.sonar_stirs();
                     a.reread_monitors();
                     // The clock jumped while asleep: show the right prayer at once.
                     a.tick_prayer();

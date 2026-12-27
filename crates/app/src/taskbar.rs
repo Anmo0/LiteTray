@@ -13,8 +13,9 @@
 //! busy, the taskbar never waits on it. Explorer restarts and monitor changes destroy or add
 //! taskbars. The main window hears about those (TaskbarCreated, a display change, the work area
 //! changing) and calls `Strip::recheck`, which looks again a few times over the next seconds
-//! (Explorer brings secondary taskbars up a little after the primary one). Between events a
-//! slow 30 s check catches anything missed, and nothing runs while the strip has no items.
+//! (Explorer brings secondary taskbars up a little after the primary one), and so does losing a
+//! strip with its taskbar. A check every five minutes catches anything missed, and nothing runs
+//! while the strip has no items.
 //!
 //! Arabic countdowns are drawn in a face of their own (`ARABIC_FONT`): Segoe UI Variable has no
 //! Arabic, and what GDI put in its place was hinted for old screens, with jagged, cramped letters.
@@ -104,8 +105,8 @@ pub struct Strip {
 const WM_RECHECK: u32 = WM_APP + 1;
 /// After a recheck: look again after each of these waits (ms), then fall back to `STEADY_MS`.
 const BURST_MS: [u32; 4] = [500, 1500, 4000, 8000];
-/// The slow fallback check while the strip shows something (it used to be every 2 s).
-const STEADY_MS: u32 = 30_000;
+/// The slow fallback check while the strip shows something.
+const STEADY_MS: u32 = 300_000;
 
 impl Strip {
     pub fn set(&self, items: Vec<Item>) {
@@ -647,6 +648,11 @@ unsafe fn render(st: &mut State, idx: usize) {
         for x in 0..width {
             let i = (y * width + x) as usize;
             let p = px[i];
+            // Nearly all of it: nothing drawn here (alpha 1, see below).
+            if p == 0 && hover.is_none() {
+                px[i] = 1 << 24;
+                continue;
+            }
             let a = ((p >> 16) & 0xFF).max((p >> 8) & 0xFF).max(p & 0xFF);
             let c = tints.iter().find(|(l, r, _)| x >= *l && x < *r).map(|t| t.2).unwrap_or(text_col);
             let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
@@ -705,6 +711,11 @@ unsafe fn set_hover(hwnd: HWND, x: Option<i32>) {
 
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        // Its taskbar went (or this thread dropped it, which the check finds in order).
+        WM_NCDESTROY => {
+            let _ = PostThreadMessageW(windows::Win32::System::Threading::GetCurrentThreadId(), WM_RECHECK, WPARAM(0), LPARAM(0));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
         // A click is told when the button comes up; on the Pomodoro it may turn out a long press.
         WM_LBUTTONDOWN => {
             let x = (lp.0 & 0xFFFF) as i16 as i32;

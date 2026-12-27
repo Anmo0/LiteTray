@@ -185,6 +185,11 @@ impl App {
     }
 
     pub(crate) fn on_foreground_change(&mut self) {
+        // Sonar's Device Manager was opened, or left.
+        if self.sonar_kept && sonar::gg_in_front() != self.gg_in_front {
+            self.gg_in_front = !self.gg_in_front;
+            self.sonar_stirs();
+        }
         let full = layout_fix::foreground_is_fullscreen();
         if full != self.fix_suspended {
             self.fix_suspended = full;
