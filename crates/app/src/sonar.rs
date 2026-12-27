@@ -42,8 +42,8 @@ pub enum Cmd {
     Stir,
     /// Sonar said that something moved.
     Told,
-    /// Sonar closed the connection it tells on: it ended, or starts anew.
-    Deaf,
+    /// Sonar closed the connection it tells on (its number): it ended, or starts anew.
+    Deaf(u32),
     Quit,
 }
 
@@ -155,9 +155,12 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                             pace.told();
                             continue;
                         }
-                        Cmd::Deaf => {
-                            ear.listen(None);
-                            pace.stir();
+                        Cmd::Deaf(n) => {
+                            // Not one that LiteTray itself closed for another.
+                            if n == ear.n {
+                                ear.listen(None);
+                                pace.stir();
+                            }
                             continue;
                         }
                         Cmd::Save(old) => save = Some(old),
@@ -249,10 +252,12 @@ struct Trust {
     /// A move was found and Sonar hasn't said so yet: until when it may, and whether something else
     /// explains it.
     open: Option<(Instant, bool)>,
+    /// When the last one counted: one move can be seen twice, in the outputs and in the lists.
+    counted: Option<Instant>,
     file: std::path::PathBuf,
 }
 
-const ENOUGH: u32 = 5;
+const ENOUGH: u32 = 10;
 
 /// Sonar's word and the move it is about are this close together.
 const TOGETHER: Duration = Duration::from_secs(3);
@@ -261,7 +266,7 @@ impl Trust {
     fn load(file: std::path::PathBuf) -> Self {
         let kept = std::fs::read_to_string(&file).unwrap_or_default();
         let told_of = kept.trim().strip_prefix("announced ").and_then(|n| n.parse().ok()).unwrap_or(0);
-        Self { told_of, never: kept.starts_with("ask"), open: None, file }
+        Self { told_of, never: kept.starts_with("ask"), open: None, counted: None, file }
     }
 
     fn earned(&self) -> bool {
@@ -287,7 +292,8 @@ impl Trust {
 
     fn count(&mut self) {
         self.open = None;
-        if !self.never && self.told_of < ENOUGH {
+        let again = self.counted.replace(Instant::now()).is_some_and(|t| t.elapsed() < TOGETHER);
+        if !again && !self.never && self.told_of < ENOUGH {
             self.told_of += 1;
             self.keep(&format!("announced {}\n", self.told_of));
         }
@@ -387,7 +393,11 @@ impl Pace {
         self.trust.settle(listening);
         // Right after some news things may still be moving.
         self.easy = self.trust.earned() && listening && !recent(self.said) && !recent(self.stirred) && !gg_in_front();
-        self.watch = Instant::now() + if self.easy { TRUST_WATCH } else { WATCH_TICK };
+        let now = Instant::now();
+        self.watch = now + if self.easy { TRUST_WATCH } else { WATCH_TICK };
+        if !self.easy {
+            self.round = self.round.min(now + KEEP_TICK);
+        }
     }
 
     /// Asking GG where Sonar is takes a process of its own. When that found nothing for a while it
@@ -420,11 +430,13 @@ struct Ear {
     open: Option<(String, u16, TcpStream)>,
     /// This Sonar doesn't take it, or closed it just now: tried again a little later.
     again: Option<Instant>,
+    /// Which connection this is.
+    n: u32,
 }
 
 impl Ear {
     fn new(tx: Sender<Cmd>) -> Self {
-        Self { tx, open: None, again: None }
+        Self { tx, open: None, again: None, n: 0 }
     }
 
     /// Listens at this address from now on (None: no more).
@@ -444,7 +456,7 @@ impl Ear {
         crate::paths::log(&format!("sonar tells of its moves: {}", self.open.is_some()));
     }
 
-    fn start(&self, host: &str, port: u16) -> Option<TcpStream> {
+    fn start(&mut self, host: &str, port: u16) -> Option<TcpStream> {
         let mut conn = connect(host, port)?;
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         conn.get_mut().write_all(ws::greeting(host, port, "/sock", clock.to_le_bytes()).as_bytes()).ok()?;
@@ -453,13 +465,14 @@ impl Ear {
         }
         conn.get_ref().set_read_timeout(None).ok()?;
         let ours = conn.get_ref().try_clone().ok()?;
-        let tx = self.tx.clone();
+        self.n += 1;
+        let (tx, n) = (self.tx.clone(), self.n);
         std::thread::Builder::new()
             .name("sonar-tells".into())
             .stack_size(64 * 1024)
             .spawn(move || {
                 hear(&mut conn, &tx);
-                let _ = tx.send(Cmd::Deaf);
+                let _ = tx.send(Cmd::Deaf(n));
             })
             .ok()?;
         Some(ours)
@@ -830,11 +843,15 @@ mod tests {
         for n in 0..ENOUGH {
             p.looked(false, true);
             assert!(soon(&p) && !p.trust.earned(), "after {n}");
+            p.trust.counted = None;
             // Its word comes just before the move is seen, or just after.
             if n % 2 == 0 {
                 p.told();
                 assert!(p.wait(true).is_zero());
                 p.looked(true, true);
+                // The same move, seen in the lists too.
+                p.looked(true, true);
+                assert_eq!(p.trust.told_of, n + 1);
             } else {
                 p.said = None;
                 p.looked(true, true);
@@ -850,8 +867,9 @@ mod tests {
         p.checked(true);
         assert!(p.wait(true) > WATCH_TICK * 4);
         // Not without its line, and at once when something happens.
+        assert!(p.round.saturating_duration_since(Instant::now()) > KEEP_TICK);
         p.looked(false, false);
-        assert!(soon(&p));
+        assert!(soon(&p) && p.round.saturating_duration_since(Instant::now()) <= KEEP_TICK);
         p.looked(false, true);
         p.stir();
         assert!(p.wait(true).is_zero());
@@ -861,7 +879,7 @@ mod tests {
     #[test]
     fn a_move_that_came_unannounced_ends_the_trust_for_good() {
         let mut t = trust("ends");
-        (0..ENOUGH).for_each(|_| t.count());
+        (t.told_of, t.never) = (ENOUGH, false);
         let late = |t: &mut Trust| t.open = t.open.map(|(_, e)| (Instant::now(), e));
         // One that something else explains doesn't, nor one while its line was closed.
         for (explained, listening) in [(true, true), (false, false)] {
@@ -892,38 +910,37 @@ mod tests {
         assert!(p.worth_a_search());
     }
 
-    /// A server that answers like Sonar, and tells on its line when asked to.
+    /// One connection to a server like Sonar.
+    fn answer_like_sonar(s: TcpStream) {
+        let (mut c, mut asked, mut n) = (BufReader::new(s), String::new(), 0);
+        while c.read_line(&mut asked).is_ok_and(|k| k > 0) {
+            if !asked.ends_with("\r\n\r\n") {
+                continue;
+            }
+            if asked.contains("/sock") {
+                let told = br#"{"event":"SONAR_EVENT_REDIRECTION_STATUS_UPDATE","data":null}"#;
+                let volume = br#"{"event":"SONAR_EVENT_VOLUME_DATA"}"#;
+                c.get_mut().write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n").unwrap();
+                for m in [&volume[..], &told[..]] {
+                    c.get_mut().write_all(&[&[0x81, m.len() as u8], m].concat()).unwrap();
+                }
+                return;
+            }
+            n += 1;
+            let body = if n < 3 { "[1]" } else { "[2]" };
+            // The date in the headers changes, the answer doesn't.
+            c.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nDate: {n}\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{body}\r\n0\r\n\r\n").as_bytes()).unwrap();
+            asked.clear();
+        }
+    }
+
     #[test]
     fn its_word_is_heard_and_the_same_answer_is_recognized() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         std::thread::spawn(move || {
-            let mut n = 0;
             for s in l.incoming() {
-                let mut c = BufReader::new(s.unwrap());
-                let mut first = String::new();
-                while let Ok(k) = c.read_line(&mut first) {
-                    if k == 0 {
-                        break;
-                    }
-                    if !first.ends_with("\r\n\r\n") {
-                        continue;
-                    }
-                    if first.contains("/sock") {
-                        let told = br#"{"event":"SONAR_EVENT_REDIRECTION_STATUS_UPDATE","data":null}"#;
-                        let volume = br#"{"event":"SONAR_EVENT_VOLUME_DATA"}"#;
-                        c.get_mut().write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n").unwrap();
-                        for m in [&volume[..], &told[..]] {
-                            c.get_mut().write_all(&[&[0x81, m.len() as u8], m].concat()).unwrap();
-                        }
-                        break;
-                    }
-                    n += 1;
-                    let body = if n < 3 { "[1]" } else { "[2]" };
-                    // The date in the headers changes, the answer doesn't.
-                    c.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nDate: {n}\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{body}\r\n0\r\n\r\n").as_bytes()).unwrap();
-                    first.clear();
-                }
+                std::thread::spawn(move || answer_like_sonar(s.unwrap()));
             }
         });
         let mut seen = Vec::new();
@@ -937,7 +954,7 @@ mod tests {
         ear.listen(Some(&("127.0.0.1".into(), port)));
         assert!(ear.open.is_some());
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(next(), Cmd::Told) && matches!(next(), Cmd::Deaf));
+        assert!(matches!(next(), Cmd::Told) && matches!(next(), Cmd::Deaf(1)));
         assert!(rx.try_recv().is_err());
     }
 }
