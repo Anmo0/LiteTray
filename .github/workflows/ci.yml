@@ -4,8 +4,18 @@ on:
     branches: [tmp/perf-lab]
 permissions:
   contents: read
+  actions: read
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { what: "${{ steps.p.outputs.what }}", reuse: "${{ steps.p.outputs.reuse }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: cat .github/tmp/plan >> $GITHUB_OUTPUT
   build:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -34,6 +44,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin, retention-days: 3 }
   test:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -43,17 +55,22 @@ jobs:
         with: { cache-on-failure: true }
       - run: cargo test --workspace --locked -- --nocapture
   run:
-    needs: build
+    needs: [plan, build]
+    if: always() && needs.build.result != 'failure'
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        what: [idle, long, "plain,pomo", looks, sonar, acts]
+        what: ${{ fromJSON(needs.plan.outputs.what) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == ''
         with: { name: bin, path: bin }
+      - run: gh run download ${{ needs.plan.outputs.reuse }} -n bin -D bin
+        if: needs.plan.outputs.reuse != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
       - run: python -m pip install -q pillow
       - run: .github/tmp/setup.ps1
         shell: pwsh

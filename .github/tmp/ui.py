@@ -147,8 +147,23 @@ def acts(exe,name,out):
         subprocess.run(["taskkill","/F","/PID",str(ks[0])],capture_output=True); time.sleep(1); a.say(f"windows process killed; resident {'alive' if a.p.poll() is None else 'GONE'}, kids {a.kids()}")
         a.post(FLY); a.until("menu again after that",True); time.sleep(1)
     a.key(0x1B); a.until("Esc shuts",False,3); log(a)
-    a.move(600,300); a.post(0x8001,0,0x7B); time.sleep(1); a.shot("context"); a.key(0x28); a.key(0x0D); w=a.until("Settings from the right-click menu",True); time.sleep(3); a.shot("settings"); a.fp(1,"settings open"); log(a)
+    a.click(r.right-30,y,right=True); time.sleep(.3)  # the last click was ours, as a real right-click's would be
+    a.move(600,300); a.post(0x8001,0,0x7B); time.sleep(1); a.shot("context"); a.key(0x28); a.key(0x0D); time.sleep(.2); w=a.until("Settings from the right-click menu",True); time.sleep(3); a.shot("settings"); a.fp(1,"settings open"); log(a)
     a.stop()
+def ctl(a,label,*xy,wait=1.5,right=False):
+    old=open(a.ini,encoding="utf-8").read().splitlines(); a.click(*xy,right=right); time.sleep(wait); new=open(a.ini,encoding="utf-8").read().splitlines()
+    a.say(f"{label}: file "+str([x for x in old if x not in new])+" -> "+str([x for x in new if x not in old])); a.shot(label.replace(" ","-")); log(a)
+def settings(exe,name,out):
+    a=App(exe,name,OWNER,out,True); time.sleep(8); st=a.strips() or 0; r=W.RECT(); u.GetWindowRect(st,C.byref(r)); y=(r.top+r.bottom)//2; log(a)
+    a.click(762,744); time.sleep(1.5); a.shot("overflow"); a.key(0x1B)
+    a.click(r.right-30,y,right=True); time.sleep(.3); a.move(600,300); a.post(0x8001,0,0x7B); time.sleep(1); a.key(0x28); a.key(0x0D); time.sleep(.5)
+    w=[x for x in a.until("settings",True) if x[1]!="#32768"]
+    time.sleep(1); u.SetWindowPos.argtypes=[W.HWND,W.HWND,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT]
+    if w: u.SetWindowPos(w[0][0],None,0,0,1000,715,4)
+    time.sleep(1.5); a.shot("page-sound")
+    for step in PLAN: ctl(a,*step)
+    a.fp(1,"settings open"); a.stop()
+PLAN=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"steps.json")))
 if __name__=="__main__":
     exe,name,what,out=sys.argv[1:5]; os.makedirs(out,exist_ok=True)
     for w in what.split(","): globals()[w](exe,f"{name}-{w}",out)
