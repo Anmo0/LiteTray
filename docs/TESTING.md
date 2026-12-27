@@ -242,3 +242,14 @@ If Sonar first announces its moves and then, trusted, goes silent, a headset tur
 The five-minute figure of the table further up (0.0022%) was taken before this change. Two bugs these tests found, both fixed: after losing its trust Sonar's lists were still checked rarely for up to two minutes, and a check of the lists put the next look off by half a second.
 
 Not seen: the real Sonar saying it, and Windows' announcements of its streams (the test machine has no audio outputs).
+
+Joined with the glass option (#40), beside main as it was with that option alone (one process), on a screen with the blur forced on (the machine has no graphics card):
+
+| Check | Result |
+|---|---|
+| Glass at 0, 50 and 100% clear, in the automatic colour, blue and purple, dark and light | The menu, the battery card, a notice and Settings: 40 pictures, the same pixel for pixel (one had the test machine's own console behind it, only in one of the two runs). |
+| Picked by mouse with Settings open | The colour, and the slider held and let go: the window and a notice already on screen follow, the slider stays where it was let go, `settings.ini` gets the same lines. Then the menu, the card and a notice: the same as main's. |
+| Windows' transparency off and on, light and dark, with Settings open | Everything follows, notices too; the same as main's. |
+| Restarted | The picked glass is there from the first notice and the first menu. |
+| Menu opened the first time | 76-81 ms (44-64 in main) at any glass; then 16-18. |
+| CPU of one core, five minutes from the fifth on | 0.0030% (v2.3.0: 0.0422%); 3.4 MB private memory (8.6). |
