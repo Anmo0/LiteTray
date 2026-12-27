@@ -6,8 +6,7 @@
 //! exits (a thread-pool wait), so it can restart it at once without polling. The process list
 //! is read only while it is still looking for a program (and then only the names of processes that
 //! are new since the last look), and Wallpaper Engine's config only
-//! when the file changed. With both found, it wakes once a minute (it used to take a process
-//! snapshot every 10 s).
+//! when the file changed. With both found, or not used for a while, it wakes once a minute.
 
 use litetray_core::keeper::{we_selection, RestartGuard};
 use std::path::PathBuf;
@@ -19,6 +18,8 @@ const TTB_FAMILY: &str = "28017CharlesMilette.TranslucentTB_v826wp6bftszj";
 const TICK: Duration = Duration::from_secs(10);
 /// When every program it cares about is found and watched.
 const SLOW_TICK: Duration = Duration::from_secs(60);
+/// Wallpaper Engine is looked for on every `TICK` this long, then on every `SLOW_TICK`.
+const LOOK_LONG: Duration = Duration::from_secs(600);
 /// TranslucentTB starts itself at sign-in; give it time before stepping in.
 const STARTUP_GRACE: Duration = Duration::from_secs(45);
 /// A new wallpaper needs a moment to load before it's photographed.
@@ -64,6 +65,8 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             let mut ttb_proc: Option<Watched> = None;
             let mut we_proc: Option<Watched> = None;
             let mut finder = Finder::default();
+            // Since when it looks for a program without finding it.
+            let mut looking: Option<Instant> = None;
             let mut wait = TICK;
             loop {
                 match rx.recv_timeout(wait) {
@@ -125,7 +128,12 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 let ttb_settled = !want_ttb || ttb_proc.is_some() || guard.gave_up();
                 let we_settled = !wallpaper || (we_proc.is_some() && !wp.busy());
                 let starting = born.elapsed() <= STARTUP_GRACE && ttb;
-                wait = if ttb_settled && we_settled && !starting && !ttb_unwatched { SLOW_TICK } else { TICK };
+                let settled = ttb_settled && we_settled && !starting && !ttb_unwatched;
+                // A program that isn't used at the moment is looked for once a minute as well.
+                let we_missing = wallpaper && we_proc.is_none();
+                looking = looking.filter(|_| we_missing).or(we_missing.then(Instant::now));
+                let missing_long = ttb_settled && !starting && !ttb_unwatched && looking.is_some_and(|t| t.elapsed() > LOOK_LONG);
+                wait = if settled || missing_long { SLOW_TICK } else { TICK };
             }
         })
         .expect("keeper thread");

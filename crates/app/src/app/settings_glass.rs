@@ -37,7 +37,7 @@ impl App {
     /// the first glass is in it, so it doesn't open empty.
     fn start_glass(&mut self, hwnd: isize) {
         attribute(hwnd, DWMWA_CLOAK, 1);
-        slint::Timer::single_shot(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
+        after(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
         let (tx, rx) = channel();
         std::thread::spawn(move || work(rx));
         let solid = !live_glass::behind_window(HWND(hwnd as _), true);
@@ -185,7 +185,7 @@ fn work(rx: Receiver<Ask>) {
             p.set_glass_dark(ask.dark);
             win.global::<Panes>().set_painted(true);
             if first {
-                slint::Timer::single_shot(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
+                after(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
             }
         });
     }

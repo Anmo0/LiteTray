@@ -1,6 +1,6 @@
 //! Shell_NotifyIcon wrapper. Icons are re-added when Explorer restarts (TaskbarCreated, R7).
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -12,6 +12,8 @@ pub struct TrayIcon {
     icon: Option<HICON>,
     tip: String,
     added: bool,
+    /// Where another process says the icon is (this one has none of its own then).
+    pub at: Option<RECT>,
 }
 
 fn fill(dst: &mut [u16], s: &str) {
@@ -23,7 +25,7 @@ fn fill(dst: &mut [u16], s: &str) {
 
 impl TrayIcon {
     pub fn new(hwnd: HWND, id: u32) -> Self {
-        Self { hwnd, id, icon: None, tip: String::new(), added: false }
+        Self { hwnd, id, icon: None, tip: String::new(), added: false, at: None }
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -103,7 +105,10 @@ impl TrayIcon {
     }
 
     /// Screen rectangle of the icon, for placing the flyout.
-    pub fn rect(&self) -> Option<windows::Win32::Foundation::RECT> {
+    pub fn rect(&self) -> Option<RECT> {
+        if self.at.is_some() || !self.added {
+            return self.at;
+        }
         let id = NOTIFYICONIDENTIFIER {
             cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
             hWnd: self.hwnd,

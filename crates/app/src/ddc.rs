@@ -1,7 +1,7 @@
 //! DDC/CI brightness (VCP 0x10). One worker thread per monitor; slider drags are coalesced
 //! so only the latest value is written, at most every ~100 ms (R4). Never polled.
 
-use std::sync::mpsc::{channel, Receiver, Sender};
+use crate::ondemand::OnDemand;
 use std::time::Duration;
 use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Devices::Display::*;
@@ -22,6 +22,7 @@ pub struct Monitor {
 
 // The physical monitor handle is only used from its own worker thread.
 unsafe impl Send for Monitor {}
+unsafe impl Sync for Monitor {}
 
 impl Drop for Monitor {
     fn drop(&mut self) {
@@ -112,31 +113,27 @@ pub enum Cmd {
     Read,
 }
 
-/// Runs a monitor on its own thread. `on_read` gets (edid, current, max).
-pub fn spawn_worker(m: Monitor, on_read: impl Fn(&str, u32, u32) + Send + 'static) -> Sender<Cmd> {
-    let (tx, rx): (Sender<Cmd>, Receiver<Cmd>) = channel();
-    std::thread::spawn(move || {
-        while let Ok(first) = rx.recv() {
-            // Coalesce: keep only the newest Set, but honour any Read.
-            let (mut set, mut read) = (None, false);
-            for c in std::iter::once(first).chain(rx.try_iter()) {
-                match c {
-                    Cmd::Set(v) => set = Some(v),
-                    Cmd::Read => read = true,
-                }
-            }
-            if let Some(v) = set {
-                m.write(v);
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            if read {
-                if let Some((c, x)) = m.read() {
-                    on_read(&m.edid, c, x);
-                }
+/// Runs a monitor on a thread of its own. `on_read` gets (edid, current, max).
+pub fn worker(m: Monitor, on_read: impl Fn(&str, u32, u32) + Send + Sync + 'static) -> OnDemand<Cmd> {
+    OnDemand::new("monitor", move |first, rx| {
+        // Coalesce: keep only the newest Set, but honour any Read.
+        let (mut set, mut read) = (None, false);
+        for c in std::iter::once(first).chain(rx.try_iter()) {
+            match c {
+                Cmd::Set(v) => set = Some(v),
+                Cmd::Read => read = true,
             }
         }
-    });
-    tx
+        if let Some(v) = set {
+            m.write(v);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if read {
+            if let Some((c, x)) = m.read() {
+                on_read(&m.edid, c, x);
+            }
+        }
+    })
 }
 
 /// Monitor name from the EDID Windows stored for this EDID ID (first instance with a name).

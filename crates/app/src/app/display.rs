@@ -41,18 +41,18 @@ impl App {
         for m in ddc::monitors() {
             let name = ddc::friendly_name(&m.edid).unwrap_or_else(|| m.edid.clone());
             let edid = m.edid.clone();
-            let tx = ddc::spawn_worker(m, |e, c, x| {
+            let tx = ddc::worker(m, |e, c, x| {
                 let e = e.to_string();
                 post(move |a| a.on_ddc_read(&e, c, x));
             });
-            let _ = tx.send(ddc::Cmd::Read);
-            self.monitors.push(Mon { edid, name, tx, level: -1, hw_max: 100 });
+            tx.send(ddc::Cmd::Read);
+            self.monitors.push(Mon { edid, name, tx: Some(tx), level: -1, hw_max: 100 });
         }
     }
 
     pub(crate) fn reread_monitors(&mut self) {
-        for m in &self.monitors {
-            let _ = m.tx.send(ddc::Cmd::Read);
+        for tx in self.monitors.iter().filter_map(|m| m.tx.as_ref()) {
+            tx.send(ddc::Cmd::Read);
         }
     }
 

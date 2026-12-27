@@ -38,16 +38,33 @@ impl App {
     /// Only the slider rows (master, apps, monitors), here and in Settings: cheap enough to run
     /// on every drag step.
     pub(crate) fn update_sliders(&self) {
-        let f = &self.flyout;
+        if !in_windows() {
+            return self.show_below();
+        }
+        self.update_levels();
+        let Some(f) = self.flyout.made() else { return };
         f.set_master(self.master());
         sync(f.get_apps(), self.menu_rows(), |m| f.set_apps(m));
         f.set_lead(self.monitors.iter().position(|m| m.level >= 0).unwrap_or(0) as i32);
         sync(f.get_monitors(), self.monitor_rows(), |m| f.set_monitors(m));
-        self.update_levels();
     }
 
+    /// The menu, the battery card and what Settings shows live, as far as they are there.
     pub(crate) fn update_flyout(&self) {
-        let f = &self.flyout;
+        if !in_windows() {
+            return self.show_below();
+        }
+        if let Some(c) = self.card.made() {
+            c.set_style(self.settings.battery_style as i32);
+            sync(c.get_batteries(), self.battery_rows(), |m| c.set_batteries(m));
+        }
+        if let Some(f) = self.flyout.made() {
+            self.fill_menu(f);
+        }
+        self.update_live();
+    }
+
+    fn fill_menu(&self, f: &Flyout) {
         let setups = self.settings.setups.iter().enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
         sync(f.get_setups(), setups, |m| f.set_setups(m));
         let outputs = self
@@ -66,13 +83,13 @@ impl App {
         f.set_apollo(self.apollo_on);
         f.set_status(self.status.as_str().into());
         sync(f.get_batteries(), self.present_batteries().into_iter().map(|b| self.board_battery(b)).collect(), |m| f.set_batteries(m));
-        self.card.set_style(self.settings.battery_style as i32);
-        sync(self.card.get_batteries(), self.battery_rows(), |m| self.card.set_batteries(m));
-        self.update_live();
     }
 
     pub(crate) fn toggle_flyout(&mut self) {
-        if self.flyout.window().is_visible() {
+        if self.hand_over(Open::Menu) {
+            return;
+        }
+        if self.flyout.is_open() {
             self.hide_menu();
             return;
         }
@@ -81,15 +98,8 @@ impl App {
             return;
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
-        let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
-        if self.settings.sonar {
-            let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
-        }
-        if self.settings.apollo && !self.apollo_busy {
-            self.apollo_on = apollo::running();
-        }
-        self.reread_monitors();
-        self.update_flyout();
+        self.tell(Act::Opened(Kind::Menu));
+        self.fill_menu(&self.flyout);
         self.show_menu();
     }
 
