@@ -172,3 +172,34 @@ With Sonar on, the switch changed only the Windows default (a Sonar virtual devi
 | The card behind the taskbar | The mouse part came back while the card was open: it grew down to 1547 on a screen of 1440. Now 4 times off and on, sampled every 15 ms: its bottom never below 1380 (taskbar from 1392). Prayer and Pomodoro too, on both screens. |
 | Floating glass | The menu and the card over a white page and a dark one: no window to see around the panes, the text reads. |
 | Not checked | Two monitors with different scaling, taskbar at another edge, rates measured on a moving mouse. |
+
+## Two processes and asking less (2026-12-27)
+v2.3.0 and this version side by side on GitHub's Windows machine (4 cores, Windows Server 2025), with the owner's settings, stand-ins for SteelSeries GG, Sonar, TranslucentTB and Wallpaper Engine, driven with real clicks and keys and measured from outside with `examples/footprint.rs`.
+
+| Check | v2.3.0 | This version |
+|---|---|---|
+| CPU of one core, second minute after start | 0.030-0.046% | 0.0023-0.0031% |
+| CPU of one core, five minutes from the seventh on | 0.049%, 4.9 wakes a second | 0.0022%, 0.1 wakes a second |
+| Pomodoro running | 0.10-0.16% | 0.044-0.049% |
+| CPU time in the first 5 s | 140-170 ms | 50-58 ms |
+| Private memory (commit) idle; after every window was opened once | 8.5 MB; 12.6 MB | 3.4 MB; 3.4 MB |
+| Private working set, the same | 3.5 MB; 10.4 MB | 2.1 MB; 2.1 MB |
+| Memory in use, the same | 26 MB; 39 MB | 16 MB; 16 MB |
+| Private working set with Settings open | 14.5 MB | 11.9 MB (both processes) |
+| A window opened after a while (its process has to start) | 23-64 ms | 63-84 ms |
+| The same with the mouse resting on the strip first, or within 15 s | 11-28 ms | 13-26 ms |
+
+In the five-minute run Windows had by then taken back most of what v2.3.0 had in use by itself (15.2 MB, against 16.3 MB here), so an idle LiteTray whose windows were never opened gains nothing there; the gain is in what is its own, and after its windows were used.
+
+For scale, on that machine: a Windows process that does nothing has 1.2 MB committed, 0.8 MB private working set and 6.6 MB in use; one with a tray icon 1.6, 1.1 and 9.2.
+
+| Check | Result |
+|---|---|
+| Looks | The menu, the battery, prayer and Pomodoro cards, all seven pages of Settings, the strip and the notices, in pictures beside v2.3.0's: the same. |
+| Settings | Eight changes made by mouse: the same lines in `settings.ini` as v2.3.0 writes, and followed at once. Arabic to English: windows, menu and notices at once. |
+| Bug found and fixed | Settings opened in English when it was the first window of a fresh process. |
+| Ends | Exit from the menu leaves neither process nor strip. The windows' process killed: the next click opens the menu again (81 ms). The resident one killed: the windows go with it. |
+| Sonar moves its output | With a device change: the notice comes at once. With nothing to tell it by: after 57 s, and closely watched for good from the second time. |
+| Layout fix | Converted, and undone after its thread had gone. |
+| Update check | Answered from a process of its own. |
+| Not checked | What only the owner's PC has: the real Sonar, the Razer mouse, headsets, two monitors, brightness, audio outputs, a game in front. |
