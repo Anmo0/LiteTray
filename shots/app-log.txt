@@ -1,0 +1,34 @@
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+menu: painted at 24 ms, open at 112
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+menu: painted at 23 ms, open at 110
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+menu: painted at 31 ms, open at 119
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
+menu: painted at 23 ms, open at 111
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+open_settings
