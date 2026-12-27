@@ -255,6 +255,7 @@ impl App {
         if self.pomodoro_panel.is_none() {
             next_is_popup();
             let Ok(w) = PomodoroPanel::new() else { return };
+            speak(lang::arabic());
             wire_pomodoro(&w);
             self.pomodoro_panel = Some(w);
         }
