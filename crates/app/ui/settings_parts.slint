@@ -16,7 +16,7 @@ export global Tone {
     out property <brush> faint: Palette.foreground.with-alpha(self.dark ? 0.50 : 0.52);
     out property <brush> accent: Palette.accent-background;
     // A pane on the glass: a shade under it so the text reads, lit from above, with a fine edge.
-    out property <brush> card: self.dark ? @linear-gradient(180deg, Glass.dark-top.with-alpha(0.50 - 0.27 * Glass.more) 0%, Glass.dark-bottom.with-alpha(0.58 - 0.29 * Glass.more) 100%) : @linear-gradient(180deg, Glass.light-top.with-alpha(0.77 - 0.28 * Glass.more) 0%, Glass.light-bottom.with-alpha(0.58 - 0.18 * Glass.more) 100%);
+    out property <brush> card: self.dark ? @linear-gradient(180deg, Glass.dark-top.with-alpha(0.50 - 0.44 * Glass.more) 0%, Glass.dark-bottom.with-alpha(0.58 - 0.48 * Glass.more) 100%) : @linear-gradient(180deg, Glass.light-top.with-alpha(0.77 - 0.47 * Glass.more) 0%, Glass.light-bottom.with-alpha(0.58 - 0.36 * Glass.more) 100%);
     out property <brush> line: self.dark ? #ffffff22 : #ffffffe0;
     // Between two rows of a card.
     out property <brush> rule: self.dark ? #ffffff17 : #00000014;
@@ -24,8 +24,8 @@ export global Tone {
     out property <brush> hover: Palette.foreground.with-alpha(0.06);
     out property <brush> chosen: Palette.foreground.with-alpha(self.dark ? 0.12 : 0.09);
     // Each state in a shade that reads on that theme's glass.
-    out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.3 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.3 * Glass.more);
-    out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.3 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.3 * Glass.more);
+    out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.5 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.5 * Glass.more);
+    out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.5 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.5 * Glass.more);
     public pure function of(tone: int) -> brush {
         return tone == 1 ? self.green : (tone == 2 ? self.red : (tone == 3 ? self.accent : self.dim));
     }

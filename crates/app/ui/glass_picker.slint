@@ -120,6 +120,9 @@ export component GlassCard inherits Card {
     }
     function mixed() { Prefs.glass-colour-picked(false, hsv(root.hue, root.strength, 1)); }
     init => { root.read(); }
+    // Picked elsewhere: a disc, or the saved one coming in.
+    property <color> picked: Prefs.glass-colour;
+    changed picked => { if root.picked != hsv(root.hue, root.strength, 1) { root.read(); } }
 
     VerticalLayout {
         padding: 18px;

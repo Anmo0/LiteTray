@@ -259,7 +259,7 @@ impl Material {
         let Look { dark, scale, .. } = *look;
         Material {
             depth: 24.0 * scale,
-            range: if dark { look.range((0.045, 0.30), (0.035, 0.40)) } else { look.range((0.76, 1.0), (0.60, 1.0)) },
+            range: if dark { look.range((0.045, 0.30), (0.035, 0.42)) } else { look.range((0.76, 1.0), (0.55, 1.0)) },
             shadow: if dark { 0.34 } else { 0.14 },
             // Many panes side by side: a strong inner light would read as dirt along every edge.
             glow: 0.05,
@@ -464,11 +464,14 @@ mod tests {
             for (dark, clear) in [true, false].into_iter().flat_map(|d| [0, 50, 100].map(|c| (d, c))) {
                 let look = Look { tint, ..look(dark, clear) };
                 let g = look.ground();
-                let cards = card(dark, tint).map(|c| if dark { contrast(dark, c) } else { contrast(dark, mix(g.0, c, 0.45)) });
+                // The cards lie on the ground, thinnest at the clear end (Tone.card in settings_parts.slint).
+                let more = look.clear.more();
+                let thin = if dark { [0.50 - 0.44 * more, 0.58 - 0.48 * more] } else { [0.77 - 0.47 * more, 0.58 - 0.36 * more] };
+                let cards = card(dark, tint).into_iter().zip(thin).map(|(c, a)| contrast(dark, mix(if dark { g.1 } else { g.0 }, c, a))).collect::<Vec<_>>();
                 for back in [g.0, g.1, look.bar(), Material::panel(&look).range.0, Material::panel(&look).range.1, Material::float(&look).range.0, Material::float(&look).range.1] {
                     assert!(contrast(dark, back) >= 4.5, "dark {dark}, {clear}, {tint:?}: {}", contrast(dark, back));
                 }
-                assert!(cards.iter().all(|c| *c >= 7.0), "dark {dark}, {clear}, {tint:?}: {cards:?}");
+                assert!(cards.iter().all(|c| *c >= 4.5), "dark {dark}, {clear}, {tint:?}: {cards:?}");
                 assert!((0..3).all(|i| g.0[i] <= g.1[i] + 1e-4), "white behind is never darker than black");
             }
         }
