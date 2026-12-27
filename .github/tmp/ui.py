@@ -166,6 +166,35 @@ def settings(exe,name,out):
     time.sleep(1.5); a.shot("page-sound")
     for step in PLAN: ctl(a,*step)
     a.fp(1,"settings open"); a.stop()
+def typing(exe,name,out):
+    """The layout fix in Notepad, before and after its worker has gone, and undo; then an update check."""
+    k.GlobalLock.restype=C.c_void_p; k.GlobalLock.argtypes=[C.c_void_p]; k.GlobalUnlock.argtypes=[C.c_void_p]; u.GetClipboardData.restype=C.c_void_p
+    u.LoadKeyboardLayoutW("00000401",0x80); u.LoadKeyboardLayoutW("00000409",1)
+    if name.startswith("new"):
+        r=subprocess.run([exe,"--get","10000","application/vnd.github+json","https://api.github.com/repos/Anmo0/LiteTray/releases/latest"],capture_output=True); print("one request in its own process:",r.returncode,len(r.stdout),r.stderr[:200])
+    a=App(exe,name,OWNER.replace("check_updates = false","check_updates = true"),out,True); time.sleep(6); log(a)
+    n=subprocess.Popen(["notepad.exe"]); time.sleep(4); a.click(500,300); time.sleep(.5)
+    def clip():
+        for _ in range(20):
+            if u.OpenClipboard(None): break
+            time.sleep(.05)
+        h=u.GetClipboardData(13); t=C.wstring_at(k.GlobalLock(h)) if h else None
+        if h: k.GlobalUnlock(h)
+        u.CloseClipboard(); return t
+    def text():
+        a.key(0x11,0x41); time.sleep(.2); a.key(0x11,0x43); time.sleep(.4); return clip()
+    def fresh(t):
+        a.key(0x11,0x41); a.key(0x2E); time.sleep(.2)
+        for ch in t: a.key(ord(ch.upper()) if ch!=" " else 0x20); time.sleep(.02)
+        time.sleep(.3)
+    for turn in ["first","soon after","after 30 s"]:
+        if turn=="after 30 s": time.sleep(30)
+        fresh("hgsghl"); before=text(); a.key(0x11,0x12,0x41); time.sleep(1.5); after=text(); a.say(f"layout fix {turn}: {before!r} -> {after!r}")
+        if turn=="after 30 s": a.shot("notepad")
+    fresh("hgsghl"); before=text(); a.key(0x11,0x12,0x41); time.sleep(1.5)
+    if name.startswith("new"): time.sleep(24)
+    a.key(0x11,0x10,0x5A); time.sleep(1.5); a.say(f"undone{' after its worker went' if name.startswith('new') else ''}: {text()!r}")
+    log(a); time.sleep(12); log(a); n.kill(); a.stop()
 def ends(exe,name,out):
     """The language changed from a window, a drag on a slider, Exit from the menu, and the resident process killed."""
     a=App(exe,name,OWNER,out,True); time.sleep(8); st=a.strips() or 0; r=W.RECT(); u.GetWindowRect(st,C.byref(r)); y=(r.top+r.bottom)//2
