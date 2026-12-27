@@ -62,13 +62,46 @@ impl Clear {
         (self.0 as f32 / Clear::MIDDLE as f32 - 1.0).max(0.0)
     }
 
-    /// What Windows does to the live blur before the tone lies over it, as (strength, offset) of
-    /// each colour: on dark glass it is made brighter and stops at white, on light glass darker and
-    /// stops at black. More shows, and the brightest (darkest) there can be stays what it was.
-    /// None: the blur as it is.
-    pub fn lens(self, dark: bool) -> Option<(f32, f32)> {
-        let strength = 1.0 + 0.6 * self.more();
-        (strength > 1.0).then_some((strength, if dark { 0.0 } else { 1.0 - strength }))
+    /// What Windows does to the live blur before the tone lies over it. None: the blur as it is.
+    pub fn lens(self, dark: bool) -> Option<Lens> {
+        let more = self.more();
+        (more > 0.0).then_some(Lens { colour: 1.0 + 0.3 * more, curve: 1.0 - 0.1 * more, dark })
+    }
+}
+
+/// How the live blur shows through glass past the middle of the slider: in stronger colours, and in
+/// more steps where the glass is short of them, among the dark ones on dark glass and the light ones
+/// on light. Black stays black and white stays white, so what the text needs holds; and it is a
+/// curve, never a cut, so a night behind light glass or a white page behind dark doesn't turn into
+/// one flat grey.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    /// How far each colour is from its grey, 1 as it was.
+    pub colour: f32,
+    /// The power each of red, green and blue is raised to, counted from black on dark glass and
+    /// from white on light.
+    pub curve: f32,
+    pub dark: bool,
+}
+
+impl Lens {
+    /// The stronger colours, counted from white on light glass: three factors and what is added, for
+    /// each of red, green and blue.
+    pub fn colours(&self) -> [[f32; 4]; 3] {
+        let grey = [0.2126, 0.7152, 0.0722].map(|v| v * (1.0 - self.colour));
+        std::array::from_fn(|to| {
+            let own: [f32; 3] = std::array::from_fn(|from| grey[from] + if from == to { self.colour } else { 0.0 });
+            if self.dark { [own[0], own[1], own[2], 0.0] } else { [-own[0], -own[1], -own[2], 1.0] }
+        })
+    }
+
+    /// What it makes of a colour, as Windows' own effects do it (live_glass.rs).
+    #[cfg(test)]
+    fn through(&self, c: Rgb) -> Rgb {
+        self.colours().map(|m| {
+            let v = (m[0] * c[0] + m[1] * c[1] + m[2] * c[2] + m[3]).clamp(0.0, 1.0).powf(self.curve);
+            if self.dark { v } else { 1.0 - v }
+        })
     }
 }
 
@@ -273,7 +306,7 @@ impl Material {
     /// more through them). As clear as white text over a white page allows: past the middle of the
     /// slider it is `Clear::lens` that shows more.
     pub fn float(look: &Look) -> Material {
-        Material { range: if look.dark { look.range((0.07, 0.455), (0.05, 0.455)) } else { look.range((0.56, 1.0), (0.50, 1.0)) }, ..Material::panel(look) }
+        Material { range: if look.dark { look.range((0.07, 0.455), (0.03, 0.455)) } else { look.range((0.56, 1.0), (0.48, 1.0)) }, ..Material::panel(look) }
     }
 
     /// The light on the pane, over whatever has been drawn on its body.
@@ -547,10 +580,37 @@ mod tests {
         assert_eq!(Clear::new(200).percent(), 100);
         assert!(Clear::new(0).lens(true).is_none() && Clear::default().lens(false).is_none());
         for dark in [true, false] {
-            let (k, plus) = Clear::new(100).lens(dark).unwrap();
-            let through = |v: f32| (v * k + plus).clamp(0.0, 1.0);
-            assert_eq!((through(0.0), through(1.0)), (0.0, 1.0), "black stays black, white stays white");
-            assert!(through(0.5) - through(0.45) > 0.05, "what lies between stands out more");
+            let lens = Clear::new(100).lens(dark).unwrap();
+            for end in [0.0, 1.0] {
+                assert!(lens.through([end; 3]).iter().all(|v| (v - end).abs() < 1e-5), "black stays black, white stays white");
+            }
+        }
+    }
+
+    /// Every colour behind shows at least as much at every step past the middle as at the middle, also
+    /// a night behind light glass and a white page behind dark. Two shades of one colour stay apart
+    /// too, to within a tenth where red, green or blue is at its end already.
+    #[test]
+    fn clearer_never_shows_less() {
+        let apart = |a: Rgb, b: Rgb| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+        // Dark violet, dark blue, dusk, orange, a pale yellow and a pale blue, each beside its grey
+        // and beside itself a little lighter.
+        let behind = [0x231A3D, 0x101A33, 0x6A3F63, 0xE08A55, 0xFFF0C8, 0xD8ECFF].map(rgb);
+        for (dark, tint) in [true, false].into_iter().flat_map(|d| [None, Some(rgb(0x3D7BFF)), Some(rgb(0xFF5C8A))].map(|t| (d, t))) {
+            let seen = |step: u8, c: Rgb| -> Rgb {
+                let look = Look { tint, ..look(dark, step) };
+                let c = look.clear.lens(dark).map_or(c, |l| l.through(c));
+                let r = Material::float(&look).range;
+                std::array::from_fn(|i| r.0[i] + (r.1[i] - r.0[i]) * c[i])
+            };
+            for step in [60, 75, 90, 100] {
+                for c in behind {
+                    for (beside, least) in [([luma(c); 3], 1.0), (mix(c, [1.0 - luma(c).round(); 3], 0.08), 0.9)] {
+                        let (now, then) = (apart(seen(step, c), seen(step, beside)), apart(seen(50, c), seen(50, beside)));
+                        assert!(now >= then * least, "dark {dark}, {step}, {tint:?}, {c:?} beside {beside:?}: {now} after {then}");
+                    }
+                }
+            }
         }
     }
 }

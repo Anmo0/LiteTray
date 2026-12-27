@@ -189,7 +189,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_notice_style_changed(|i| with_app(move |a| {
         a.settings.notice_style = (i.max(0) as u32).min(notice::STYLES.len() as u32 - 1);
         save_settings(&a.settings);
-        a.sample_notice();
+        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), osd::SHORT_MS);
     }));
     // The glass follows the slider and the colours as they are moved.
     w.on_glass_clear_moved(|v| with_app(move |a| {

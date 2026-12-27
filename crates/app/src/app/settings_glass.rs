@@ -120,8 +120,8 @@ impl App {
         }
     }
 
-    /// Saves the picked glass once it has been left alone for a moment, and shows it on a message:
-    /// the one kind of glass that lies over the screen itself while Settings is open.
+    /// The glass was changed in Settings: shown at once, and saved when it has been left alone for a
+    /// moment rather than at every step of the slider.
     pub(crate) fn glass_picked(&mut self) {
         self.dress_glass();
         let at = Instant::now();
@@ -130,7 +130,6 @@ impl App {
             if a.glass_at == Some(at) {
                 a.glass_at = None;
                 save_settings(&a.settings);
-                a.sample_notice();
             }
         }));
     }
