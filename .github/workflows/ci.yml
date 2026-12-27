@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [idle, pomo, looks, sonar, acts]
+        what: [idle, long, "plain,pomo", looks, sonar, acts]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
@@ -56,4 +56,4 @@ jobs:
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.what }}", path: out, retention-days: 3 }
+        with: { name: "out-${{ strategy.job-index }}", path: out, retention-days: 3 }

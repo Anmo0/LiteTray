@@ -1,6 +1,7 @@
 """Drives one LiteTray like a person would, takes pictures and measures it from outside."""
-import ctypes as C, ctypes.wintypes as W, os, subprocess, sys, time, re, urllib.request, json, shutil
+import atexit, ctypes as C, ctypes.wintypes as W, os, subprocess, sys, time, re, urllib.request, json, shutil
 from PIL import ImageGrab
+sys.stdout.reconfigure(encoding="utf-8",errors="replace")
 u=C.WinDLL("user32",use_last_error=True); k=C.WinDLL("kernel32")
 u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 u.FindWindowW.restype=W.HWND; u.PostMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]; u.GetWindowThreadProcessId.argtypes=[W.HWND,C.c_void_p]
@@ -19,7 +20,7 @@ class App:
         open(s.ini,"w",encoding="utf-8").write(conf)
         env=dict(os.environ,APPDATA=s.dir);
         if log: env["LITETRAY_LOG"]="1"
-        s.exe,s.env=exe,env; s.t0=time.perf_counter(); s.p=subprocess.Popen([exe],env=env); s.pid=s.p.pid
+        s.exe,s.env=exe,env; s.t0=time.perf_counter(); s.p=subprocess.Popen([exe],env=env); s.pid=s.p.pid; atexit.register(lambda: [subprocess.run(["taskkill","/F","/PID",str(p)],capture_output=True) for p in s.kids()+[s.pid]])
         while not s.hwnd() and time.perf_counter()-s.t0<20: time.sleep(.002)
         s.say(f"message window after {1000*(time.perf_counter()-s.t0):.0f} ms")
     def say(s,t): print(f"[{s.name}] {t}",flush=True)
@@ -100,13 +101,17 @@ def idle(exe,name,out):
     time.sleep(70); c0=json.loads(web("/count")); a.fp(60,"idle","--map"); c1=json.loads(web("/count"))
     a.say("asked Sonar in that minute: "+str({q:c1[q]-c0.get(q,0) for q in c1 if c1[q]-c0.get(q,0) and q!='/count'}))
     a.stop()
+def long(exe,name,out):
+    a=App(exe,name,OWNER,out); time.sleep(240); a.fp(180,"idle, 4 minutes after start","--map"); a.stop()
+def plain(exe,name,out):
+    a=App(exe,name,"[general]\nfirst_run_done = true\ncheck_updates = false\n",out); time.sleep(70); a.fp(60,"plain settings, idle"); a.stop()
 def pomo(exe,name,out):
     a=App(exe,name,OWNER,out); time.sleep(20); a.post(STRIP,a.strips() or 0,2); time.sleep(12); a.shot("pomodoro-strip"); a.fp(30,"pomodoro running","--map"); a.stop()
 def looks(exe,name,out):
     a=App(exe,name,OWNER,out,True); time.sleep(9); a.shot("idle"); st=a.strips() or 0; a.say(f"strip {st}")
     for n,m,l in [("menu",FLY,0),("batteries",STRIP,0),("prayer",STRIP,1),("pomodoro",STRIP,2|0x200|(100<<16))]:
         for turn in ["cold","warm"]:
-            if turn=="cold": time.sleep(18); a.say(f"{n}: processes before {len(a.kids())+1}")
+            if turn=="cold": time.sleep(18 if name.startswith("new") else 1); a.say(f"{n}: processes before {len(a.kids())+1}")
             a.post(m,st,l); w=a.until(f"{n} open {turn}",True); time.sleep(2.5); a.shot(f"{n}-{turn}")
             if turn=="cold": a.fp(1,f"{n} open")
             a.post(m,st,l); a.until(f"{n} shut {turn}",False); time.sleep(1)
