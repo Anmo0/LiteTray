@@ -65,7 +65,7 @@ impl Clear {
     /// What Windows does to the live blur before the tone lies over it. None: the blur as it is.
     pub fn lens(self, dark: bool) -> Option<Lens> {
         let more = self.more();
-        (more > 0.0).then_some(Lens { colour: 1.0 + 0.3 * more, curve: 1.0 - 0.1 * more, dark })
+        (more > 0.0).then_some(Lens { colour: 1.0 + 0.5 * more, curve: 1.0 - 0.1 * more, dark })
     }
 }
 
@@ -587,15 +587,15 @@ mod tests {
         }
     }
 
-    /// Every colour behind shows at least as much at every step past the middle as at the middle, also
-    /// a night behind light glass and a white page behind dark. Two shades of one colour stay apart
-    /// too, to within a tenth where red, green or blue is at its end already.
+    /// Every colour behind stands out from its grey at least as much at every step past the middle as
+    /// at the middle, and any two things behind stay as far apart, to within a tenth: also a night behind light glass
+    /// and a white page behind dark.
     #[test]
     fn clearer_never_shows_less() {
         let apart = |a: Rgb, b: Rgb| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
-        // Dark violet, dark blue, dusk, orange, a pale yellow and a pale blue, each beside its grey
-        // and beside itself a little lighter.
-        let behind = [0x231A3D, 0x101A33, 0x6A3F63, 0xE08A55, 0xFFF0C8, 0xD8ECFF].map(rgb);
+        // Nights in violet, blue, brown and green, dusk, orange, pages in yellow, blue and rose,
+        // white, black and grey.
+        let behind = [0x231A3D, 0x101A33, 0x3A2A0C, 0x123A20, 0x6A3F63, 0xE08A55, 0xFFF0C8, 0xD8ECFF, 0xFFD0DA, 0xFFFFFF, 0x000000, 0x808080].map(rgb);
         for (dark, tint) in [true, false].into_iter().flat_map(|d| [None, Some(rgb(0x3D7BFF)), Some(rgb(0xFF5C8A))].map(|t| (d, t))) {
             let seen = |step: u8, c: Rgb| -> Rgb {
                 let look = Look { tint, ..look(dark, step) };
@@ -603,11 +603,14 @@ mod tests {
                 let r = Material::float(&look).range;
                 std::array::from_fn(|i| r.0[i] + (r.1[i] - r.0[i]) * c[i])
             };
+            let more = |step: u8, a: Rgb, b: Rgb| apart(seen(step, a), seen(step, b)) / apart(seen(50, a), seen(50, b));
             for step in [60, 75, 90, 100] {
-                for c in behind {
-                    for (beside, least) in [([luma(c); 3], 1.0), (mix(c, [1.0 - luma(c).round(); 3], 0.08), 0.9)] {
-                        let (now, then) = (apart(seen(step, c), seen(step, beside)), apart(seen(50, c), seen(50, beside)));
-                        assert!(now >= then * least, "dark {dark}, {step}, {tint:?}, {c:?} beside {beside:?}: {now} after {then}");
+                for (i, c) in behind.into_iter().enumerate() {
+                    if i < 9 {
+                        assert!(more(step, c, [luma(c); 3]) >= 1.0, "dark {dark}, {step}, {tint:?}: {c:?}");
+                    }
+                    for other in &behind[i + 1..] {
+                        assert!(more(step, c, *other) >= 0.9, "dark {dark}, {step}, {tint:?}: {c:?} beside {other:?}: {}", more(step, c, *other));
                     }
                 }
             }
