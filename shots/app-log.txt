@@ -4,56 +4,56 @@ start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 23 ms, open at 110
+menu: painted at 19 ms, open at 102
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 23 ms, open at 110
+menu: painted at 19 ms, open at 101
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 23 ms, open at 110
+menu: painted at 19 ms, open at 101
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 23 ms, open at 110
+menu: painted at 19 ms, open at 101
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 24 ms, open at 109
+menu: painted at 19 ms, open at 100
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 23 ms, open at 109
+menu: painted at 19 ms, open at 102
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 24 ms, open at 110
+menu: painted at 19 ms, open at 100
 start: tray
 start: hotkeys
 start: monitors
 start: audio refresh
 start: event loop
 open_settings
-menu: painted at 24 ms, open at 109
+menu: painted at 21 ms, open at 105
 start: tray
 start: hotkeys
 start: monitors
