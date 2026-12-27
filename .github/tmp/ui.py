@@ -102,10 +102,7 @@ def idle(exe,name,out):
     a.say("asked Sonar in that minute: "+str({q:c1[q]-c0.get(q,0) for q in c1 if c1[q]-c0.get(q,0) and q!='/count'}))
     a.stop()
 def long(exe,name,out):
-    a=App(exe,name,OWNER,out); time.sleep(240); a.fp(180,"idle, 4 minutes after start","--map"); a.stop()
-def timing(exe,name,out):
-    if name.startswith("base"): return
-    a=App(exe,name,OWNER,out,True); time.sleep(250); log(a,200); a.post(STRIP,a.strips() or 0,2); time.sleep(8); log(a,200); a.stop()
+    a=App(exe,name,OWNER,out); time.sleep(420); a.fp(300,"idle, 7 minutes after start","--map"); a.stop()
 def plain(exe,name,out):
     a=App(exe,name,"[general]\nfirst_run_done = true\ncheck_updates = false\n",out); time.sleep(70); a.fp(60,"plain settings, idle"); a.stop()
 def pomo(exe,name,out):
