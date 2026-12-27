@@ -50,7 +50,7 @@ const WATCH_TICK: Duration = Duration::from_millis(500);
 /// How long Sonar is watched that closely after something happened, and how often it is checked
 /// when nothing did.
 const BRISK: Duration = Duration::from_secs(12);
-const CALM_TICK: Duration = Duration::from_secs(30);
+const CALM_TICK: Duration = Duration::from_secs(60);
 
 /// With GG or Sonar not there, the search for them is this much rarer at most.
 const SEARCH_MAX: Duration = Duration::from_secs(600);
@@ -91,7 +91,8 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                             if pace.brisk() && gg_in_front() {
                                 pace.stir();
                             }
-                            let mut notices = keeper.watch(&mut addr);
+                            // With nothing going on the full check alone does.
+                            let mut notices = if pace.brisk() { keeper.watch(&mut addr) } else { Vec::new() };
                             // A switch is shown before the full check, which can take a second.
                             if notices.is_empty() && pace.round_due() {
                                 notices = keeper.round(&mut addr);
@@ -231,13 +232,15 @@ struct Pace {
     always: bool,
     /// Rounds in a row that didn't find Sonar.
     away: u32,
+    /// Rounds in a row with nothing going on.
+    quiet: u32,
     file: std::path::PathBuf,
 }
 
 impl Pace {
     fn new(file: std::path::PathBuf) -> Self {
         let now = Instant::now();
-        Self { brisk_until: now + BRISK, next_round: now + KEEP_TICK, missed: 0, always: file.exists(), away: 0, file }
+        Self { brisk_until: now + BRISK, next_round: now + KEEP_TICK, missed: 0, always: file.exists(), away: 0, quiet: 0, file }
     }
 
     fn stir(&mut self) {
@@ -247,7 +250,7 @@ impl Pace {
             self.next_round = now;
         }
         self.brisk_until = now + BRISK;
-        self.away = 0;
+        (self.away, self.quiet) = (0, 0);
     }
 
     fn brisk(&self) -> bool {
@@ -272,7 +275,11 @@ impl Pace {
         self.away = if reachable { 0 } else { self.away + 1 };
         let tick = match self.away {
             0 if self.brisk() => KEEP_TICK,
-            0 => CALM_TICK,
+            // Rarer once two of these found nothing.
+            0 => {
+                self.quiet += 1;
+                if self.quiet > 2 { CALM_TICK * 2 } else { CALM_TICK }
+            }
             n => (KEEP_TICK * 2u32.pow((n - 1).min(10))).min(SEARCH_MAX),
         };
         self.next_round = Instant::now() + tick;

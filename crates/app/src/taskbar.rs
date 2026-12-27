@@ -183,6 +183,7 @@ struct State {
     /// Arabic texts as drawn, for (dpi, text px, light): the Pomodoro counts every second, and the
     /// prayer countdown beside it needn't be drawn again for that.
     pictures: Vec<((i32, u8, bool, String), std::rc::Rc<Drawn>)>,
+    parts: Vec<Part>,
     /// The taskbar is light, so what is on it is drawn dark.
     light: bool,
 }
@@ -226,8 +227,94 @@ unsafe fn arabic_font(st: &mut State, dpi: i32, px: u8) -> HFONT {
     f
 }
 
-/// Draws the pieces from right to left. `em` is the text size in screen pixels.
-unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Option<Drawn> {
+/// The same before it is turned into ink: for each pixel the sum over its `OVER` by `OVER` dots.
+struct Dots {
+    w: i32,
+    h: i32,
+    base: i32,
+    sums: Vec<u16>,
+}
+
+impl Dots {
+    fn ink(&self, light: bool) -> Drawn {
+        // Light strokes on a dark bar look thinner than dark ones on a light bar.
+        let power = if light { 1.0 } else { 0.84 };
+        let ink = |&sum: &u16| if sum == 0 { 0 } else { ((sum as f32 / (OVER * OVER * 255) as f32).min(1.0).powf(power) * 255.0) as u8 };
+        Drawn { w: self.w, h: self.h, base: self.base, px: self.sums.iter().map(ink).collect() }
+    }
+}
+
+/// A word, or a digit or sign of a number, drawn once: the countdowns only change their digits, so
+/// a new one is mostly put together from these.
+struct Part {
+    dpi: i32,
+    px: u8,
+    text: String,
+    /// Where it starts within its first pixel, in dots.
+    phase: i32,
+    /// How far on the next one starts, in dots.
+    advance: i32,
+    dots: std::rc::Rc<Dots>,
+}
+
+/// More than a day of countdowns takes; then it starts over.
+const MAX_PARTS: usize = 96;
+
+/// Draws the pieces from right to left: what `dots` draws in one go, from its parts.
+unsafe fn draw_arabic(st: &mut State, dpi: i32, px: u8, pieces: &[Piece], light: bool) -> Option<Drawn> {
+    let font = arabic_font(st, dpi, px);
+    let em = px as f32 * dpi as f32 / 96.0;
+    if st.parts.len() > MAX_PARTS {
+        st.parts.clear();
+    }
+    let parts = &mut st.parts;
+    let mut part = |text: &str, phase: i32| -> Option<(i32, std::rc::Rc<Dots>)> {
+        if let Some(p) = parts.iter().find(|p| p.text == text && p.phase == phase && p.px == px && p.dpi == dpi) {
+            return Some((p.advance, p.dots.clone()));
+        }
+        let (dots, advance) = dots(font, em, &[Piece { text: text.to_string(), gap: 0.0 }], Some(phase))?;
+        let dots = std::rc::Rc::new(dots);
+        parts.push(Part { dpi, px, text: text.to_string(), phase, advance, dots: dots.clone() });
+        Some((advance, dots))
+    };
+    // (its parts, the gap to its right, its width) for each piece. A word's letters join, so it stays whole.
+    let mut words: Vec<(Vec<&str>, i32, i32)> = Vec::new();
+    for p in pieces {
+        let number = p.text.chars().all(|c| c.is_numeric() || c == ':');
+        let split: Vec<&str> = if number { p.text.split_inclusive(|_| true).collect() } else { vec![&p.text] };
+        let mut width = 0;
+        for t in &split {
+            width += part(t, 0)?.0;
+        }
+        words.push((split, (p.gap * em * OVER as f32) as i32, width));
+    }
+    // One pixel on each side for tails that reach past their letter.
+    let w = (words.iter().map(|x| x.1 + x.2).sum::<i32>() + OVER - 1) / OVER + 2;
+    let mut all: Option<Dots> = None;
+    let mut end = w * OVER - OVER;
+    for (split, gap, width) in &words {
+        end -= gap + width;
+        let mut x = end;
+        for t in split {
+            let (advance, d) = part(t, x % OVER)?;
+            let all = all.get_or_insert_with(|| Dots { w, h: d.h, base: d.base, sums: vec![0; (w * d.h) as usize] });
+            // Its first column is the pixel before the one it starts in.
+            let left = x / OVER - 1;
+            for (i, sum) in d.sums.iter().enumerate().filter(|(_, s)| **s > 0) {
+                let at = left + i as i32 % d.w;
+                if (0..w).contains(&at) {
+                    all.sums[(i as i32 / d.w * w + at) as usize] += sum;
+                }
+            }
+            x += advance;
+        }
+    }
+    Some(all?.ink(light))
+}
+
+/// The pieces' dots and their width. With `phase`, the text starts that many dots into the second
+/// pixel instead of ending at the last but one.
+unsafe fn dots(font: HFONT, em: f32, pieces: &[Piece], phase: Option<i32>) -> Option<(Dots, i32)> {
     let dc = CreateCompatibleDC(None);
     let old_font = SelectObject(dc, font.into());
     let big = em * OVER as f32;
@@ -241,7 +328,8 @@ unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Op
         })
         .collect();
     // One pixel on each side for tails that reach past their letter.
-    let w = (words.iter().map(|x| x.1 + x.2).sum::<i32>() + OVER - 1) / OVER + 2;
+    let width = words.iter().map(|x| x.1 + x.2).sum::<i32>();
+    let w = (width + phase.unwrap_or(0) + OVER - 1) / OVER + 2;
     let h = (em * 2.0) as i32;
     let base = (em * 1.35) as i32;
     let (bw, bh) = (w * OVER, h * OVER);
@@ -255,23 +343,22 @@ unsafe fn draw_arabic(font: HFONT, em: f32, pieces: &[Piece], light: bool) -> Op
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00FFFFFF));
         SetTextAlign(dc, TA_BASELINE | TA_LEFT);
-        let mut x = bw - OVER;
+        let mut x = phase.map_or(bw - OVER, |p| OVER + p + width);
         for (t, gap, width) in &words {
             x -= gap + width;
             let _ = TextOutW(dc, x, base * OVER, t);
         }
         let _ = GdiFlush();
-        let mut px = vec![0u8; (w * h) as usize];
-        for (i, p) in px.iter_mut().enumerate() {
-            let (cx, cy) = (i as i32 % w * OVER, i as i32 / w * OVER);
-            let sum: u32 = (cy..cy + OVER).map(|y| src[(y * bw + cx) as usize..(y * bw + cx + OVER) as usize].iter().map(|c| c >> 8 & 0xFF).sum::<u32>()).sum();
-            let c = sum as f32 / (OVER * OVER * 255) as f32;
-            // Light strokes on a dark bar look thinner than dark ones on a light bar.
-            *p = (c.powf(if light { 1.0 } else { 0.84 }) * 255.0) as u8;
+        let mut sums = vec![0u16; (w * h) as usize];
+        for (y, line) in src.chunks(bw as usize).enumerate() {
+            let row = &mut sums[y / OVER as usize * w as usize..][..w as usize];
+            for (sum, dots) in row.iter_mut().zip(line.chunks(OVER as usize)) {
+                *sum += dots.iter().map(|c| (c >> 8 & 0xFF) as u16).sum::<u16>();
+            }
         }
         SelectObject(dc, old_bmp);
         let _ = DeleteObject(dib.into());
-        Drawn { w, h, base, px }
+        (Dots { w, h, base, sums }, width)
     });
     SelectObject(dc, old_font);
     let _ = DeleteDC(dc);
@@ -361,7 +448,7 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
         RegisterClassW(&wc);
         #[allow(static_mut_refs)]
         {
-            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), light: light_taskbar() });
+            STATE = Some(State { strips: Vec::new(), items: Vec::new(), notify, click_msg, hinst, timer: 0, burst: BURST_MS.len(), fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), parts: Vec::new(), light: light_taskbar() });
         }
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             #[allow(static_mut_refs)]
@@ -489,8 +576,7 @@ unsafe fn render(st: &mut State, idx: usize) {
             if let Some((_, d)) = st.pictures.iter().find(|p| p.0 == key) {
                 return Some(d.clone());
             }
-            let font = arabic_font(st, dpi, it.text_px);
-            let d = std::rc::Rc::new(draw_arabic(font, it.text_px as f32 * dpi as f32 / 96.0, &pieces, light)?);
+            let d = std::rc::Rc::new(draw_arabic(st, dpi, it.text_px, &pieces, light)?);
             st.pictures.push((key, d.clone()));
             Some(d)
         })
@@ -671,7 +757,14 @@ unsafe fn render(st: &mut State, idx: usize) {
         }
     }
 
-    let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), origin(one.parent), 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Explorer's thread takes part in this, so only when something of it isn't so already.
+    let mut r = RECT::default();
+    let _ = GetWindowRect(one.hwnd, &mut r);
+    let x = origin(one.parent);
+    let there = (r.left, r.top, r.right, r.bottom) == (pr.left + x, pr.top, pr.left + x + width, pr.top + h);
+    if !there || !IsWindowVisible(one.hwnd).as_bool() || GetWindow(one.hwnd, GW_HWNDPREV).is_ok_and(|w| !w.is_invalid()) {
+        let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), x, 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
     st.strips[idx].ranges = ranges;
     let one = &st.strips[idx];
     let size = SIZE { cx: width, cy: h };
@@ -793,5 +886,31 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texts_put_together_are_the_ones_drawn_whole() {
+        for (dpi, px) in [(96, 15u8), (120, 17), (144, 15), (192, 13)] {
+            for text in ["24:59", "05:00", "11:47", "العصر ٢ س ٠٥ د", "العصر 2 س 05 د", "المغرب 47 د"] {
+                for light in [false, true] {
+                    unsafe {
+                        let mut st = State { strips: Vec::new(), items: Vec::new(), notify: HWND::default(), click_msg: 0, hinst: HINSTANCE::default(), timer: 0, burst: 0, fonts: Vec::new(), icon_fonts: Vec::new(), arabic_fonts: Vec::new(), pictures: Vec::new(), parts: Vec::new(), light };
+                        let pieces = arabic_pieces(text).unwrap_or_else(|| vec![Piece { text: text.into(), gap: 0.0 }]);
+                        let whole = dots(arabic_font(&mut st, dpi, px), px as f32 * dpi as f32 / 96.0, &pieces, None).unwrap().0.ink(light);
+                        for _ in 0..2 {
+                            let made = draw_arabic(&mut st, dpi, px, &pieces, light).unwrap();
+                            assert_eq!((made.w, made.h, made.base), (whole.w, whole.h, whole.base), "{text} {dpi} {px}");
+                            assert!(whole.px.iter().any(|p| *p > 200));
+                            assert!(made.px == whole.px, "{text} {dpi} {px}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }
