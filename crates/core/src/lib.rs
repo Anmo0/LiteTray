@@ -23,3 +23,4 @@ pub mod notice;
 pub mod glass;
 pub mod readout;
 pub mod http;
+pub mod ws;
