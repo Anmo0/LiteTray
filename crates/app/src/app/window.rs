@@ -192,6 +192,9 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_DISPLAYCHANGE | WM_DEVICECHANGE => {
             // Debounced: monitors appear and vanish in bursts.
             SetTimer(Some(hwnd), TIMER_DISPLAY, 1500, None);
+            if msg == WM_DEVICECHANGE {
+                with_app(|a| a.sonar_stirs());
+            }
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_SETTINGCHANGE if wp.0 as u32 == SPI_SETWORKAREA.0 => {
