@@ -28,6 +28,8 @@ const LINGER: Duration = Duration::from_secs(15);
 pub(crate) enum Act {
     /// The settings file's new text.
     Settings(String),
+    /// The glass is being picked: how see-through, its colour (0xRRGGBB, None: LiteTray's own).
+    Glass(u8, Option<u32>),
     /// Got the order to open something.
     Opening,
     /// It opened: worth fresh readings.
@@ -208,6 +210,11 @@ impl App {
     /// Hands up what the user did, after any change of the settings it goes with.
     pub(crate) fn tell(&self, act: Act) {
         tell_settings(&self.settings);
+        self.tell_only(act);
+    }
+
+    /// The same without the settings.
+    pub(crate) fn tell_only(&self, act: Act) {
         send_up(&mut TOLD.lock().unwrap(), &act);
     }
 
@@ -257,7 +264,11 @@ impl App {
             }
             told.1.clone_from(&s.settings);
         }
-        let new = Settings::from_text(&s.settings);
+        let mut new = Settings::from_text(&s.settings);
+        if self.glass_at.is_some() {
+            // It is being picked right now, and saved in a moment.
+            (new.glass, new.glass_colour) = (self.settings.glass, self.settings.glass_colour);
+        }
         let changed = new != self.settings;
         if new.arabic != lang::arabic() {
             speak(new.arabic);
@@ -291,6 +302,7 @@ impl App {
         }
         if changed {
             self.tick_prayer();
+            self.dress_glass();
         }
         self.update_flyout();
         if self.refill.replace(s.refill) != s.refill || changed {
@@ -464,6 +476,8 @@ impl App {
         }
         match act {
             Act::Settings(text) => self.take_settings(&text),
+            // Only seen, not saved yet: there is nothing to show below.
+            Act::Glass(clear, tint) => return osd::dress(litetray_core::glass::Clear::new(clear), tint.map(litetray_core::glass::rgb)),
             Act::Opening => self.below.asked = None,
             Act::Opened(what) => self.read_afresh(what),
             Act::SettingsLeft(page) => self.settings_left = Some(page),
@@ -516,6 +530,7 @@ impl App {
         }
         self.settings = new;
         save_settings(&self.settings);
+        self.dress_glass();
         let s = &self.settings;
         if s.arabic != old.arabic {
             self.set_language(s.arabic);

@@ -30,6 +30,7 @@ None of this is documented by SteelSeries; it was found in the notes of other op
 - Asking is not free for Sonar either: another program's user measured Sonar losing handles to being asked every half second, until it crashed (DataNext27/TouchPortal_SteelSeriesGG, issue 18; not seen on the owner's PC so far, nor looked for).
 
 ## Consequences
+- Once Sonar is trusted, a move by another program over its web API while nothing plays can show up to 30 seconds late, once. From then on LiteTray asks twice a second on that PC.
 - A window that hasn't been used for a while takes a moment longer to open if the click comes without the mouse resting first.
 - The two talk in lines of JSON over the second one's input and output; nothing else can reach it. What a window shows comes from the resident process (`Shown`) and what the user does goes to it (`Act`), so the settings file and the devices have one owner.
 - When the second process ends in any way, the resident one just starts another at the next click. When the resident one ends, its windows go with it.

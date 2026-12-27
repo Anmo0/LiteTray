@@ -173,6 +173,18 @@ With Sonar on, the switch changed only the Windows default (a Sonar virtual devi
 | Floating glass | The menu and the card over a white page and a dark one: no window to see around the panes, the text reads. |
 | Not checked | Two monitors with different scaling, taskbar at another edge, rates measured on a moving mouse. |
 
+## Glass: how see-through and its colour (2026-12-27)
+On Windows CI (Windows Server, no graphics card, so the blur was switched on by hand: `ForceEffectMode = 2` under `HKLM\SOFTWARE\Microsoft\Windows\DWM`, then a restart of dwm.exe). Not on the owner's PC.
+
+| Check | Result |
+|---|---|
+| Default | The painted glass is byte for byte that of v2.3.0: windows, floating panes and the five notice looks, dark and light, solid and glass, at 100, 125 and 150 %. |
+| Slider and colours with a real mouse | Each step shows at once; `settings.ini` has them after it is left alone; the menu opens in them after a restart. |
+| Solid, original and clear | Settings, the menu, the battery card and the notices over a photo, and over half white, half black: the text reads, dark and light. Over a page of pale colours and over a night of dim ones, clear shows more of them than original on dark and on light glass (at first it cut both off to one grey). |
+| Colours | Blue, turquoise, green, gold, rose and one mixed, in English and Arabic, dark and light. |
+| Transparency effects switched off and on while Settings is open | It turns solid in the picked colour and says why; then glass again. |
+| Not checked | A real graphics card, two monitors, Wallpaper Engine. |
+
 ## Two processes and asking less (2026-12-27)
 v2.3.0 and this version side by side on GitHub's Windows machine (4 cores, Windows Server 2025), with the owner's settings, stand-ins for SteelSeries GG, Sonar, TranslucentTB and Wallpaper Engine, driven with real clicks and keys and measured from outside with `examples/footprint.rs`.
 
@@ -199,7 +211,34 @@ For scale, on that machine: a Windows process that does nothing has 1.2 MB commi
 | Settings | Eight changes made by mouse: the same lines in `settings.ini` as v2.3.0 writes, and followed at once. Arabic to English: windows, menu and notices at once. |
 | Bug found and fixed | Settings opened in English when it was the first window of a fresh process. |
 | Ends | Exit from the menu leaves neither process nor strip. The windows' process killed: the next click opens the menu again (81 ms). The resident one killed: the windows go with it. |
-| Sonar moves its output | With a device change: the notice comes at once. With nothing to tell it by: after 57 s, and closely watched for good from the second time. |
 | Layout fix | Converted, and undone after its thread had gone. |
 | Update check | Answered from a process of its own. |
 | Not checked | What only the owner's PC has: the real Sonar, the Razer mouse, headsets, two monitors, brightness, audio outputs, a game in front. |
+
+### Sonar's switches shown at once (2026-12-27, evening)
+The owner turned down the late notice of a switch that nothing announces. LiteTray now listens to Sonar itself (ADR 0005), played here by a stand-in that says what other programs' notes say the real one does. From the switch to the notice on the screen:
+
+| Who moved Sonar | v2.3.0 | This version |
+|---|---|---|
+| Sonar itself, and it says so | 17-506 ms | 9-22 ms |
+| Nobody says so, from the first switch on, before Sonar has earned trust | 463-543 ms | 25-484 ms |
+| By hand in GG's window, trusted | up to 500 ms | 46-482 ms |
+| Sonar just started anew, trusted | up to 500 ms, once found | 23-221 ms |
+| Another program, saying nothing, nothing playing, trusted: the first time, and from then on | up to 500 ms | up to 30 s once (21 s here); then 25-505 ms, for good |
+
+| CPU of one core while idle | v2.3.0 | This version |
+|---|---|---|
+| Until Sonar has announced four moves | 0.037-0.044% | 0.030-0.035% |
+| From then on: second minute | 0.036% | 0.0023% |
+| From then on: five minutes, from the fifth on | 0.038% | 0.0027% |
+
+| The best saved output comes back (a wireless headset turned on) and Sonar doesn't move by itself: until LiteTray moves it | v2.3.0 | This version |
+|---|---|---|
+| Sonar says so | 2.5-4.7 s | 0.2 s |
+| Nobody says so | 1.8-4.3 s | up to 5 s, as before |
+
+If Sonar first announces its moves and then, trusted, goes silent, a headset turned off and on again within 30 seconds isn't noticed that one time.
+
+The five-minute figure of the table further up (0.0022%) was taken before this change. Two bugs these tests found, both fixed: after losing its trust Sonar's lists were still checked rarely for up to two minutes, and a check of the lists put the next look off by half a second.
+
+Not seen: the real Sonar saying it, and Windows' announcements of its streams (the test machine has no audio outputs).

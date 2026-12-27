@@ -6,6 +6,8 @@ import { Flyout } from "menu.slint";
 export { Flyout }
 import { PomodoroPanel, PomodoroWords } from "pomodoro_panel.slint";
 export { PomodoroPanel, PomodoroWords }
+import { Glass } from "glass.slint";
+export { Glass }
 
 // `level`: 0..100, or -1 when the device is connected but gives no reading. `low`: below the
 // low-battery level and not charging. Used by the battery card's other looks.
@@ -45,7 +47,7 @@ component BatteryTile inherits Rectangle {
                 Text { horizontal-alignment: Dir.start; text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
                 if root.info.battery != "": Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
             }
-            Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(0.84); }
+            Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(Glass.firm(0.84)); }
         }
     }
 }
@@ -239,7 +241,7 @@ component MousePart inherits Rectangle {
                 horizontal-stretch: 1;
                 alignment: center;
                 Text { horizontal-alignment: Dir.start; text: @tr("Mouse sensitivity"); font-size: 13px; color: root.ink; overflow: elide; }
-                Text { horizontal-alignment: Dir.start; text: "DPI"; font-size: 11px; color: root.ink.with-alpha(0.84); }
+                Text { horizontal-alignment: Dir.start; text: "DPI"; font-size: 11px; color: root.ink.with-alpha(Glass.firm(0.84)); }
             }
             MouseKey { layout-order: Dir.at(1); width: 34px; icon: true; text: "\u{E738}"; label: @tr("Lower DPI"); ink: root.ink; clicked => { root.step(false); } }
             // Not a LineEdit: that one follows the Windows theme, and most looks are always dark.
@@ -285,7 +287,7 @@ component MousePart inherits Rectangle {
             spacing: 5px;
             for r[i] in root.rates: MouseKey { layout-order: Dir.at(i); horizontal-stretch: 1; text: r; label: @tr("Polling rate (Hz)") + " " + r; active: r == root.rate; ink: root.ink; clicked => { root.rate-picked(r); } }
         }
-        if root.note != "": Text { horizontal-alignment: Dir.start; text: root.note; font-size: 12px; color: root.ink.with-alpha(0.8); wrap: word-wrap; }
+        if root.note != "": Text { horizontal-alignment: Dir.start; text: root.note; font-size: 12px; color: root.ink.with-alpha(Glass.firm(0.8)); wrap: word-wrap; }
     }
 }
 

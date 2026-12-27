@@ -8,7 +8,7 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    outputs: { what: "${{ steps.p.outputs.what }}", reuse: "${{ steps.p.outputs.reuse }}" }
+    outputs: { what: "${{ steps.p.outputs.what }}", reuse: "${{ steps.p.outputs.reuse }}", glass: "${{ steps.p.outputs.glass }}" }
     steps:
       - uses: actions/checkout@v7
       - id: p
@@ -54,9 +54,45 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
       - run: cargo test --workspace --locked -- --nocapture
+  main:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: cargo build --release --locked -p litetray --bin litetray
+      - run: mkdir bin; cp target/release/litetray.exe bin/main.exe
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with: { name: binmain, path: bin, retention-days: 3 }
+  glass:
+    needs: [plan, build, main]
+    if: always() && needs.plan.outputs.glass != '' && needs.build.result != 'failure' && needs.main.result != 'failure'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(needs.plan.outputs.glass) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          $r = '${{ needs.plan.outputs.reuse }}'; if (!$r) { $r = '${{ github.run_id }}' }
+          gh run download $r -n bin -D bin; gh run download $r -n binmain -D bin; ls bin
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: python -m pip install -q pillow
+      - run: .github/tmp/setup.ps1
+        shell: pwsh
+      - run: python .github/tmp/glass.py ${{ matrix.what }}
   run:
     needs: [plan, build]
-    if: always() && needs.build.result != 'failure'
+    if: always() && needs.plan.outputs.what != '[]' && needs.build.result != 'failure'
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:

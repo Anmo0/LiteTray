@@ -109,6 +109,7 @@ static HOVERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// when it turns light or dark, so the popups would keep the old theme.
 pub(crate) unsafe extern "system" fn beside_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_SETTINGCHANGE && lp.0 != 0 && PCWSTR(lp.0 as _).as_wide() == w!("ImmersiveColorSet").as_wide() {
+        post(|a| a.recheck_transparency());
         // Telling one of them is enough for all.
         let popup = APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().and_then(|a| a.flyout_hwnd.or(a.card_hwnd).or(a.prayer_hwnd).or(a.pomodoro_hwnd))));
         if let Some(h) = popup {

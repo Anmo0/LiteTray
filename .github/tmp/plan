@@ -1,2 +1,3 @@
-what=["hand","idle,told","longtold","sonar","headset","acts"]
+what=["idle,told","longtold","sonar","acts","settings","headset"]
 reuse=
+glass=["pictures","live"]

@@ -381,7 +381,9 @@ impl App {
             return;
         }
         let pane = (0.0, 0.0, w as f32, h as f32, CARD_RADIUS * scale);
-        let px = litetray_core::glass::floating(w, h, &[pane], c.get_dark(), self.card_solid, scale);
+        let look = self.look(c.get_dark(), self.card_solid, scale);
+        self.card_glass.look_through(look.clear.lens(look.dark));
+        let px = litetray_core::glass::floating(w, h, &[pane], look);
         c.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
     }
 

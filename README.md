@@ -85,6 +85,7 @@ Click the tray icon for what you change during the day, in the same glass as Set
 
 ### Looks
 - **On-screen notices:** LiteTray (the default, a pane like those of Settings), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule, in Settings → General. The glass is live: Windows blurs what is behind the notice and it changes as that changes. *Use it for every message* shows the battery and update messages this way too (the Pomodoro's and the prayer times' always are), instead of Windows notifications. *Show them on* picks the monitor.
+- **Glass:** Settings → General → **Glass** sets both for the whole app at once: the menu, the Settings window, the battery card and the glass notices. *Colour* is LiteTray's own (dark or light with Windows), one of eight, or a shade and strength of your own. *Transparency* goes from solid to clear, with the look it came with in the middle. Text stays readable at every step, whatever is behind. With Windows' transparency effects off the glass is solid, in the colour you picked.
 - **Settings window:** Live sidebar (the default: each page shows its current state) or Home board (every tool as a live tile). A larger window shows more instead of stretching: the board's tiles open up into app volumes, every monitor, all the prayer times and the timer, and pages stand in two columns. It is live glass too, and so is the menu. With Windows' transparency effects off, they are solid.
 - **Cards:** the battery card has five looks and the prayer card three, each picked on its own page.
 
@@ -148,13 +149,14 @@ What saves the CPU: one open connection to Sonar instead of a new one twice a se
 
 | | v2.3.0 | Newest code |
 |---|---|---|
-| CPU while idle (of one core) | 0.049% | **0.0022%** |
+| CPU while idle (of one core) | 0.038% | **0.0027%** |
+| CPU while idle, the first days with Sonar (see below) | 0.037-0.044% | 0.030-0.035% |
 | CPU with the Pomodoro running | 0.15% | **0.047%** |
 | Private memory, idle | 8.5 MB | **3.4 MB** |
 | Private memory after its windows were used | 12.6 MB | **3.4 MB** |
 | Memory in use after its windows were used | 39 MB | **16 MB** |
 
-The windows now run in a second process that is there only while one of them is open and for 15 seconds after, and LiteTray asks Sonar for its output only when something happened instead of twice a second. The numbers on the owner's PC will differ; they come with the next measurement there.
+The windows now run in a second process that is there only while one of them is open and for 15 seconds after. Sonar and Windows now tell LiteTray when Sonar's output moves, so its notice comes at once and LiteTray no longer has to ask twice a second. It keeps asking until Sonar has announced four switches on your PC (a headset turned on and off twice), because SteelSeries documents none of this; until then the processor time is close to what it was. The numbers on the owner's PC will differ; they come with the next measurement there.
 
 To measure it on your own PC, open Settings → General and press **Measure** beside *Measure what LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
@@ -264,7 +266,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 - **البطاريات على شريط المهام:** بطارية الماوس والسماعة في أقصى اليسار، وتضغط عليها تطلع لك بطاقة بالتفاصيل بخمسة أشكال تختار منها. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
 - **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. ولما يدخل الوقت يطلع لك إشعار لطيف 3 ثواني: «حان الآن وقت صلاة العصر»، وتوقفه من الإعدادات > Prayer times. على تقويم أم القرى وبدون إنترنت، والبطاقة لها ثلاثة أشكال.
 - **مؤقت بومودورو:** 25 دقيقة تركيز و5 راحة، والعدّاد بالثواني على شريط المهام. لما تخلص الجولة يطلع لك إشعار فيه أزرار: تاخذ الاستراحة أو تزيد 5 دقايق. ضغطة تبدأ وتوقف مؤقتًا، وكلك يمين ينهيه، وضغطة مطوّلة تفتح لك التحكم كامل. تشغّله من الإعدادات > Pomodoro.
-- **الشكل على ذوقك:** خمسة أشكال للإشعارات منها الزجاجي، وشكلين لنافذة الإعدادات، والزجاج حي: اللي ورا النافذة يبان من خلالها ويتغيّر معها أول بأول.
+- **الشكل على ذوقك:** خمسة أشكال للإشعارات منها الزجاجي، وشكلين لنافذة الإعدادات، والزجاج حي: اللي ورا النافذة يبان من خلالها ويتغيّر معها أول بأول. وتختار لون الزجاج ودرجة شفافيته من الإعدادات ← عام ← **الزجاج**.
 - **تصحيح لغة الكتابة:** كتبت عربي والكيبورد إنجليزي؟ حدد النص واضغط `Ctrl+K` ويتحوّل.
 - **جهاز ما يعرفه البرنامج؟** من الإعدادات > Batteries اضغط **Copy prompt** وانسخ البرومت للذكاء الاصطناعي اللي يشتغل على جهازك (Codex أو Claude Code أو Antigravity). يدوّر طريقة قراءة بطارية جهازك ويكتب ملف `batteries.ini`، والبرنامج يقرأه أول ما تفتح لوحة البطاريات.
 - **التحديث بضغطة زر:** كل 3 أيام يشيّك على GitHub، وإذا فيه نسخة جديدة تختار "Update" من القائمة. يتأكد من بصمة الملف قبل ما يركّبه.
