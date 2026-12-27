@@ -542,7 +542,11 @@ fn run(rx: Receiver<Vec<Item>>, id_tx: std::sync::mpsc::SyncSender<u32>, notify:
                         if let Some(items) = rx.try_iter().last().filter(|i| *i != st.items) {
                             let was_empty = st.items.is_empty();
                             st.items = items;
-                            ensure(st);
+                            // New and lost taskbars are told (`WM_RECHECK`), so a counter's next
+                            // second needn't go looking for them.
+                            if was_empty || st.items.is_empty() || st.strips.iter().any(|o| !IsWindow(Some(o.hwnd)).as_bool()) {
+                                ensure(st);
+                            }
                             for i in 0..st.strips.len() {
                                 render(st, i);
                             }
