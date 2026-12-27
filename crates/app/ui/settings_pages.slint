@@ -543,6 +543,12 @@ export component BatteriesPage inherits Columns {
                     current <=> Prefs.battery-style;
                     picked(i) => { Prefs.battery-style-changed(i); }
                 }
+                Divider { }
+                Row {
+                    title: @tr("Mouse settings on the card");
+                    description: @tr("DPI and polling rate of a Razer mouse, saved in the mouse itself.");
+                    Toggle { label: @tr("Mouse settings on the card"); checked <=> Prefs.mouse-on-card; toggled => { Prefs.mouse-on-card-toggled(self.checked); } }
+                }
             }
         }
         Group {

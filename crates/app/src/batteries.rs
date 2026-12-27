@@ -97,27 +97,164 @@ impl Status {
     }
 }
 
+/// One Razer request and its reply. A wireless mouse passes it on over the air and answers
+/// "busy" (1) until it has, so the reply is asked for again a few times.
+fn razer_ask(dev: &Dev, request: &[u8; RAZER_REPORT_LEN]) -> Option<Vec<u8>> {
+    let mut req = vec![0u8; RAZER_REPORT_LEN + 1];
+    req[1..].copy_from_slice(request);
+    if !dev.set_feature(&req) {
+        return None;
+    }
+    let mut rep = vec![0u8; RAZER_REPORT_LEN + 1];
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(60));
+        rep.fill(0);
+        if !dev.get_feature(&mut rep) {
+            return None;
+        }
+        if rep[1] != 0x01 {
+            break;
+        }
+    }
+    Some(rep[1..].to_vec())
+}
+
+/// Newer Razer mice use transaction ID 0x1F; older ones 0x3F or 0xFF.
+const RAZER_TXIDS: [u8; 3] = [0x1F, 0x3F, 0xFF];
+
 fn razer(ifaces: &[&Info]) -> Option<Reading> {
     let iface = ifaces.iter().find(|i| i.feature_len == RAZER_REPORT_LEN + 1)?;
     let dev = Dev::open_for_features(&iface.path)?;
-    let ask = |txid: u8, id: u8| -> Option<Vec<u8>> {
-        let mut req = vec![0u8; RAZER_REPORT_LEN + 1];
-        req[1..].copy_from_slice(&razer_request(txid, 0x07, id, 0x02));
-        if !dev.set_feature(&req) {
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(60));
-        let mut rep = vec![0u8; RAZER_REPORT_LEN + 1];
-        dev.get_feature(&mut rep).then(|| rep[1..].to_vec())
-    };
-    // Newer Razer mice use transaction ID 0x1F; older ones 0x3F or 0xFF.
-    for txid in [0x1F, 0x3F, 0xFF] {
-        if let Some(p) = ask(txid, 0x80).as_deref().and_then(razer_battery) {
-            let charging = ask(txid, 0x84).as_deref().and_then(razer_charging).unwrap_or(false);
+    for txid in RAZER_TXIDS {
+        if let Some(p) = razer_ask(&dev, &razer_request(txid, 0x07, 0x80, 0x02)).as_deref().and_then(razer_battery) {
+            let charging = razer_ask(&dev, &razer_request(txid, 0x07, 0x84, 0x02)).as_deref().and_then(razer_charging).unwrap_or(false);
             return Some(Reading { percent: p, charging });
         }
     }
     None
+}
+
+/// What the battery card shows and changes of a Razer mouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouse {
+    /// Which mouse this is (from its path): a change goes to that one or to none.
+    pub id: u64,
+    pub dpi: u16,
+    /// Times a second; 0 when it doesn't say.
+    pub rate: u16,
+    /// It takes the rates past 1000 Hz.
+    pub fast: bool,
+}
+
+/// What to change in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Change {
+    pub dpi: Option<u16>,
+    pub rate: Option<u16>,
+}
+
+impl Change {
+    /// This one, then `next`.
+    fn then(self, next: Change) -> Change {
+        Change { dpi: next.dpi.or(self.dpi), rate: next.rate.or(self.rate) }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MouseSeen {
+    /// No Razer mouse here.
+    Gone,
+    /// Here, but it doesn't answer (asleep or out of reach).
+    Silent,
+    Is(Mouse),
+    /// A change it didn't take, and what it uses now if it says.
+    Refused(Option<Mouse>),
+}
+
+/// The mouse collections (page 1, usage 2) that take Razer's reports. Some Razer keyboards have
+/// one too, for their settings.
+fn razer_mice(all: &[Info]) -> impl Iterator<Item = &Info> {
+    all.iter()
+        .filter(|i| i.vid == RAZER && i.feature_len == RAZER_REPORT_LEN + 1 && (i.usage_page, i.usage) == (1, 2))
+        .filter(|i| hid::product(&i.path).is_none_or(|n| Kind::guess(&n) != Kind::Keyboard))
+}
+
+/// A Razer request, up to five times: over the air one can go unanswered, and another program's
+/// can come in between.
+fn razer_try(dev: &Dev, request: &[u8; RAZER_REPORT_LEN]) -> Option<Vec<u8>> {
+    (0..5).find_map(|_| razer_ask(dev, request).filter(|r| razer_answers(request, r)))
+}
+
+fn mouse_id(path: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    path.hash(&mut h);
+    h.finish()
+}
+
+fn razer_read(dev: &Dev, id: u64, txid: u8, dpi: u16) -> Mouse {
+    let rate = |fast| razer_try(dev, &razer_rate_request(txid, fast)).and_then(|r| razer_rate(&r, fast));
+    let (rate, fast) = match rate(true) {
+        Some(hz) => (hz, true),
+        None => (rate(false).unwrap_or(0), false),
+    };
+    Mouse { id, dpi, rate, fast }
+}
+
+/// The mouse at this path, the transaction ID it takes and its settings, if it answers.
+fn razer_mouse(path: &str) -> Option<(Dev, u8, Mouse)> {
+    let dev = Dev::open_for_features(path)?;
+    let (txid, dpi) = RAZER_TXIDS.iter().find_map(|&t| Some((t, razer_dpi(&razer_ask(&dev, &razer_dpi_request(t))?)?)))?;
+    let m = razer_read(&dev, mouse_id(path), txid, dpi);
+    Some((dev, txid, m))
+}
+
+/// The first Razer mouse that answers (one on its cable leaves its dongle plugged in beside it,
+/// and only one of the two does), the one from last time first. `which` keeps its path.
+pub fn read_mouse(present: &Present, which: &mut Option<String>) -> MouseSeen {
+    let mut paths: Vec<&str> = razer_mice(&present.hid).map(|i| i.path.as_str()).collect();
+    paths.sort_by_key(|p| which.as_deref() != Some(*p));
+    if let Some((path, m)) = paths.iter().find_map(|p| Some((p.to_string(), razer_mouse(p)?.2))) {
+        *which = Some(path);
+        return MouseSeen::Is(m);
+    }
+    // Silent only while the known one is still plugged in: another Razer device doesn't count.
+    if which.as_deref().map_or(!paths.is_empty(), |w| paths.contains(&w)) {
+        return MouseSeen::Silent;
+    }
+    *which = None;
+    MouseSeen::Gone
+}
+
+/// Changes the settings in the mouse's own memory and reads them back, so they hold on any PC and
+/// with no Razer app. Only in the mouse with this `id`: never in another one because it fell asleep.
+pub fn change_mouse(which: Option<&str>, id: u64, change: Change) -> MouseSeen {
+    let Some((dev, txid, before)) = which.filter(|p| mouse_id(p) == id).and_then(razer_mouse) else { return MouseSeen::Refused(None) };
+    let dpi = change.dpi.is_none_or(|to| razer_change_dpi(&dev, txid, before.dpi, to));
+    let rate = change.rate.is_none_or(|to| {
+        let all = razer_set_rate_requests(txid, before.fast, to);
+        !all.is_empty() && all.iter().all(|r| razer_try(&dev, r).is_some())
+    });
+    let Some(now) = razer_try(&dev, &razer_dpi_request(txid)).and_then(|r| razer_dpi(&r)).map(|d| razer_read(&dev, id, txid, d)) else { return MouseSeen::Refused(None) };
+    if dpi && rate && change.rate.is_none_or(|to| now.rate == to) {
+        MouseSeen::Is(now)
+    } else {
+        MouseSeen::Refused(Some(now))
+    }
+}
+
+fn razer_change_dpi(dev: &Dev, txid: u8, before: u16, dpi: u16) -> bool {
+    // The step its DPI button is on first: setting the steps can put that step's DPI in use. All
+    // or nothing: with the old step left, the mouse would go back to it later.
+    let Some(steps) = razer_try(dev, &razer_stages_request(txid)) else { return false };
+    if let Some(steps) = razer_stages_with(txid, &steps, dpi) {
+        if !razer_try(dev, &steps).is_some_and(|r| razer_stages_were_set(&r)) {
+            return false;
+        }
+    }
+    let took = razer_try(dev, &razer_set_dpi_request(txid, dpi)).is_some_and(|r| razer_dpi_was_set(&r));
+    // A mouse whose sensor stops earlier caps the value: that one is in use, so it's fine.
+    razer_try(dev, &razer_dpi_request(txid)).and_then(|r| razer_dpi(&r)).is_some_and(|now| now == dpi || (took && (now != before || dpi > before)))
 }
 
 fn nova7(ifaces: &[&Info]) -> Option<Reading> {
@@ -339,6 +476,8 @@ const RELIST: Duration = Duration::from_secs(600);
 /// After a device change, list once more this soon: a new interface can show up a moment after
 /// Windows announces the change.
 const RELIST_AGAIN_SECS: u64 = 3;
+/// How many rounds the card's mouse is looked for after a device change.
+const SETTLE_ROUNDS: u32 = 10;
 
 /// Every battery, listing the devices first (for one-off reads such as the device report).
 pub fn read_all() -> Vec<Status> {
@@ -493,6 +632,11 @@ pub enum Cmd {
     /// `headset_switch::WATCH_TICK_MS` (or, with no quick read, do a full round every
     /// `WATCH_SECS` while it's off) and report it to `seen`. None = stop.
     Watch(Option<String>),
+    /// Whether the card has the Razer mouse's settings: it is asked for them only then.
+    MouseOnCard(bool),
+    /// A change of the Razer mouse with this id, and the change's number (it comes back with the
+    /// result).
+    ChangeMouse(Change, u64, u32),
     /// A device was plugged in or out: list the devices again, then read.
     DevicesChanged,
     Quit,
@@ -501,7 +645,10 @@ pub enum Cmd {
 /// Reads on `ReadNow` and `DevicesChanged`, and on its own every 15 s while anything charges or
 /// changes, every 2 minutes once it all holds still (`Pace`); `emit` gets each round's results,
 /// and `seen` whether the watched headset answered (key, on), after each round and each check.
-pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, bool) + Send + 'static) -> Sender<Cmd> {
+/// `mouse` gets the Razer mouse's settings whenever the devices are listed (so when the card
+/// opens) and after a change, with the number of the last change made; nothing until
+/// `MouseOnCard`.
+pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, bool) + Send + 'static, mouse: impl Fn(MouseSeen, u32) + Send + 'static) -> Sender<Cmd> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("batteries".into())
@@ -511,10 +658,31 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
             let mut listed = std::time::Instant::now();
             let (mut relist, mut relist_again) = (false, false);
             let mut watch: Option<String> = None;
+            // Whether the card shows the mouse, which one (its path), and the last change made.
+            let (mut on_card, mut which, mut changed) = (false, None::<String>, 0);
+            // Rounds left to look for the mouse once a second: between its cable and its dongle it
+            // is gone for a moment, and it answers over the air only some seconds later.
+            let mut settle = 0u32;
+            // Whether it answered last time; until it does it is asked again with every round.
+            let mut found = false;
+            // It was unplugged while settling; said at the end if no mouse turned up.
+            let mut lost = false;
             loop {
-                if relist || listed.elapsed() > RELIST {
+                let list = relist || settle > 0 || listed.elapsed() > RELIST;
+                if list {
                     present = Present::list();
                     listed = std::time::Instant::now();
+                }
+                if on_card && (list || !found) {
+                    let now = read_mouse(&present, &mut which);
+                    found = matches!(now, MouseSeen::Is(_));
+                    lost = !found && (lost || now == MouseSeen::Gone);
+                    settle = if found { 0 } else { settle.saturating_sub(1) };
+                    // On the way from one to the other the card keeps what it has.
+                    if settle == 0 {
+                        mouse(if lost { MouseSeen::Gone } else { now }, changed);
+                        lost = false;
+                    }
                 }
                 let round = read_present(&present);
                 let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
@@ -537,17 +705,38 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                     relist = true;
                     wait = wait.min(RELIST_AGAIN_SECS);
                 }
+                if settle > 0 {
+                    wait = wait.min(1);
+                }
                 // Wait for the next round; meanwhile ask the watched headset alone every tick.
                 // When it turns on or off, read everything at once so the flyout shows it too.
                 let tick = Duration::from_millis(litetray_core::headset_switch::WATCH_TICK_MS);
                 let deadline = std::time::Instant::now() + Duration::from_secs(wait);
+                let mut check = std::time::Instant::now() + tick;
                 let mut cmds: Vec<Cmd> = Vec::new();
                 loop {
                     let left = deadline.saturating_duration_since(std::time::Instant::now());
                     if left.is_zero() {
                         break;
                     }
-                    match rx.recv_timeout(if quick { left.min(tick) } else { left }) {
+                    match rx.recv_timeout(if quick { left.min(check.saturating_duration_since(std::time::Instant::now())) } else { left }) {
+                        Ok(Cmd::ChangeMouse(mut to, mut id, mut n)) => {
+                            // Quick presses add up to one change; no battery round for it.
+                            for c in rx.try_iter() {
+                                match c {
+                                    Cmd::ChangeMouse(t, i, m) => (to, id, n) = (if i == id { to.then(t) } else { t }, i, m),
+                                    c => cmds.push(c),
+                                }
+                            }
+                            if !cmds.is_empty() {
+                                // The devices may have changed: list them first (below).
+                                cmds.push(Cmd::ChangeMouse(to, id, n));
+                                break;
+                            }
+                            changed = n;
+                            mouse(change_mouse(which.as_deref(), id, to), n);
+                            continue;
+                        }
                         Ok(c) => {
                             cmds.push(c);
                             break;
@@ -559,7 +748,9 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                     if std::time::Instant::now() >= deadline {
                         break;
                     }
-                    if let Some(on) = read_one(&present, k) {
+                    let on = read_one(&present, k);
+                    check = std::time::Instant::now() + tick;
+                    if let Some(on) = on {
                         seen(k.clone(), on);
                         if last != Some(on) {
                             break;
@@ -569,18 +760,44 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                 }
                 // Several flyout opens in a row only cause one read.
                 cmds.extend(rx.try_iter());
+                let mut to_set: Option<(Change, u64, u32)> = None;
                 for c in cmds {
                     match c {
                         Cmd::Quit => return,
+                        Cmd::ChangeMouse(to, id, n) => {
+                            let to = to_set.filter(|t| t.1 == id).map_or(to, |t| t.0.then(to));
+                            to_set = Some((to, id, n));
+                        }
+                        Cmd::MouseOnCard(on) => {
+                            on_card = on;
+                            relist |= on;
+                            settle = 0;
+                        }
                         Cmd::Watch(k) => watch = k,
                         Cmd::DevicesChanged => {
                             relist = true;
                             relist_again = true;
+                            settle = if on_card { SETTLE_ROUNDS } else { 0 };
                         }
                         // The flyout or card opened: worth a fresh list, so a device plugged in
                         // while no change was heard still shows up.
                         Cmd::ReadNow => relist = true,
                     }
+                }
+                if let Some((to, id, n)) = to_set {
+                    if relist {
+                        relist = false;
+                        present = Present::list();
+                        listed = std::time::Instant::now();
+                        let now = read_mouse(&present, &mut which);
+                        found = matches!(now, MouseSeen::Is(_));
+                        lost |= now == MouseSeen::Gone;
+                        if settle == 0 || found {
+                            mouse(now, changed);
+                        }
+                    }
+                    changed = n;
+                    mouse(change_mouse(which.as_deref(), id, to), n);
                 }
             }
         })

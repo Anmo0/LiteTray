@@ -163,3 +163,12 @@ With Sonar on, the switch changed only the Windows default (a Sonar virtual devi
 | Idle, 10 minutes | 0.11% of one core, private 10.5-10.7 MB, in use 41-52 MB. v2.0.0 the same night: 0.62%, 11.4 MB, 41 MB (3 minutes). |
 | Settings maximized | 39.5 MB private; 12.4 MB two minutes after closing. |
 | Not checked | Light theme on screen (its readability is tested in `glass.rs` and `notice.rs`), and Windows with transparency effects off. |
+
+## Razer mouse settings, popups and floating glass (2026-12-27, v2.3.0)
+| Check | Result |
+|---|---|
+| DPI and polling rate on the Viper V3 Pro | Set from the real card and read back from the mouse, with Synapse running and closed. Dongle (00C1): 125 to 8000 Hz. Cable (00C0): the older command, 125, 500 and 1000 only. |
+| Typed DPI | 1650 typed at 800 came out as 8001650 and was capped to 35000: a press now picks the whole number, and a number out of range is refused. |
+| The card behind the taskbar | The mouse part came back while the card was open: it grew down to 1547 on a screen of 1440. Now 4 times off and on, sampled every 15 ms: its bottom never below 1380 (taskbar from 1392). Prayer and Pomodoro too, on both screens. |
+| Floating glass | The menu and the card over a white page and a dark one: no window to see around the panes, the text reads. |
+| Not checked | Two monitors with different scaling, taskbar at another edge, rates measured on a moving mouse. |

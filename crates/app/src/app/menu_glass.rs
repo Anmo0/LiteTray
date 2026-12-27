@@ -1,6 +1,6 @@
 //! Where the menu opens and the glass it is made of.
 //!
-//! Windows blurs what is behind the menu, live. The picture that lies over it is painted into the
+//! Windows blurs what is behind each pane, live; between them there is no window to see. The picture that lies over it is painted into the
 //! menu's first frame: it opens finished. Windows keeps it hidden ("cloaked") for the few
 //! milliseconds until that frame is drawn. Closing the menu lets go of the picture.
 
@@ -9,7 +9,7 @@ use crate::*;
 use litetray::live_glass;
 use litetray_core::glass;
 use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
-use windows::Win32::Graphics::Dwm::DWMWA_CLOAK;
+use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE};
 
 /// The corners of its panes, as in menu.slint.
 const RADIUS: f32 = 14.0;
@@ -34,9 +34,27 @@ pub(crate) struct MenuGlass {
     /// The apps that play now are known, so they stand first.
     pub(crate) sorted: bool,
     shown: bool,
+    under: live_glass::Panes,
+}
+
+/// A window of panes that stand alone has no corners, edge or shadow of its own; a solid one has
+/// Windows' own.
+pub(crate) fn stand_alone(hwnd: HWND, on: bool) {
+    const DO_NOT_ROUND: u32 = 1;
+    const ROUND: u32 = 2;
+    const NO_COLOUR: u32 = 0xFFFF_FFFE;
+    const DEFAULT_COLOUR: u32 = 0xFFFF_FFFF;
+    attribute(hwnd.0 as isize, DWMWA_WINDOW_CORNER_PREFERENCE, if on { DO_NOT_ROUND } else { ROUND });
+    attribute(hwnd.0 as isize, DWMWA_BORDER_COLOR, if on { NO_COLOUR } else { DEFAULT_COLOUR });
 }
 
 impl MenuGlass {
+    fn lay(&mut self, hwnd: HWND) {
+        if let Some(p) = self.painted.as_ref().filter(|_| !self.solid) {
+            self.under.lay(hwnd, &p.4);
+        }
+    }
+
     pub(crate) fn on_screen(&self) -> bool {
         self.shown
     }
@@ -56,7 +74,9 @@ impl App {
         let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
         let scale = dpi.max(96) as f32 / 96.0;
         self.flyout.set_listing(false);
-        self.menu = Some(MenuGlass { solid: !sys::transparency(), work, right: anchor.right, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
+        let mut under = live_glass::Panes::default();
+        let solid = !under.ready(1);
+        self.menu = Some(MenuGlass { under, solid, work, right: anchor.right, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         if let Some(m) = &mut self.menu {
@@ -66,7 +86,7 @@ impl App {
         match self.flyout_hwnd {
             Some(h) => {
                 attribute(h.0 as isize, DWMWA_CLOAK, 1);
-                live_glass::behind_window(h, true);
+                stand_alone(h, !solid);
             }
             None => self.flyout.window().set_position(slint::PhysicalPosition::new(-32000, -32000)),
         }
@@ -105,7 +125,7 @@ impl App {
         self.flyout_hwnd = popup_setup(self.flyout.window(), POPUP_FLYOUT);
         if let Some(h) = self.flyout_hwnd {
             attribute(h.0 as isize, DWMWA_CLOAK, 1);
-            live_glass::behind_window(h, true);
+            stand_alone(h, self.menu.as_ref().is_some_and(|m| !m.solid));
         }
         self.flyout.window().on_winit_window_event(|_, e| {
             match e {
@@ -130,6 +150,7 @@ impl App {
         let ready = m.painted.as_ref().is_some_and(|p| p.2 == dark) && (m.sorted || m.since.elapsed() >= APPS_WAIT);
         if !m.shown && (ready || m.since.elapsed() >= PATIENCE) {
             m.shown = true;
+            m.lay(h);
             attribute(h.0 as isize, DWMWA_CLOAK, 0);
             paths::log(&format!("menu: painted at {} ms, open at {}", m.ready.as_millis(), m.since.elapsed().as_millis()));
         }
@@ -154,6 +175,16 @@ impl App {
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         self.flyout.window().set_position(slint::PhysicalPosition::new(r.left, r.top));
+        self.lay_menu();
+    }
+
+    /// The menu moved, changed its size or came to the front: its glass goes with it.
+    pub(crate) fn lay_menu(&mut self) {
+        if let (Some(h), Some(m)) = (self.flyout_hwnd, &mut self.menu) {
+            if m.shown {
+                m.lay(h);
+            }
+        }
     }
 
     fn paint_menu(&mut self, scale: f32) {
@@ -166,7 +197,7 @@ impl App {
         if w <= 0 || h <= 0 || m.painted.as_ref() == Some(&now) {
             return;
         }
-        let px = glass::window(w, h, &now.4, dark, m.solid, scale);
+        let px = glass::floating(w, h, &now.4, dark, m.solid, scale);
         f.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
         f.set_glass_dark(dark);
         m.painted = Some(now);

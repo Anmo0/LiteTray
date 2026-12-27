@@ -4,7 +4,7 @@
 //! (Windows.UI.Composition's host backdrop brush, cut to rounded corners). It never takes the
 //! focus or the mouse.
 //!
-//! A whole window (Settings, the menu) gets its glass with `behind_window` instead: it then moves,
+//! A whole window (Settings) gets its glass with `behind_window` instead: it then moves,
 //! resizes and minimizes with the window, corners included.
 
 use std::cell::RefCell;
@@ -75,7 +75,9 @@ pub struct Pane {
     _target: DesktopWindowTarget,
     glass: SpriteVisual,
     shape: CompositionRoundedRectangleGeometry,
+    /// Its size, and the size and place of the whole pane when this is only the part to be seen.
     size: (i32, i32),
+    whole: (f32, f32, f32, f32),
 }
 
 impl Pane {
@@ -104,7 +106,7 @@ impl Pane {
                 Ok((target, glass, shape))
             })();
             match made {
-                Ok((target, glass, shape)) => Ok(Pane { hwnd, _target: target, glass, shape, size: (0, 0) }),
+                Ok((target, glass, shape)) => Ok(Pane { hwnd, _target: target, glass, shape, size: (0, 0), whole: (0.0, 0.0, 0.0, 0.0) }),
                 Err(e) => {
                     let _ = DestroyWindow(hwnd);
                     Err(e)
@@ -115,15 +117,64 @@ impl Pane {
 
     /// Puts it right under `above`, on these screen pixels, `there` (0 to 1) of it.
     pub fn place(&mut self, above: HWND, x: i32, y: i32, size: (i32, i32), radius: f32, there: f32) -> Result<()> {
-        if self.size != size {
-            let v = Vector2 { X: size.0 as f32, Y: size.1 as f32 };
-            self.glass.SetSize(v)?;
-            self.shape.SetSize(v)?;
+        self.place_part(above, x, y, size, (0.0, 0.0, size.0 as f32, size.1 as f32), radius, there)
+    }
+
+    /// The same for the part of a pane that is inside its window: `whole` is the pane (x, y, width,
+    /// height from that part's corner), so only its real corners are round.
+    #[allow(clippy::too_many_arguments)]
+    fn place_part(&mut self, above: HWND, x: i32, y: i32, size: (i32, i32), whole: (f32, f32, f32, f32), radius: f32, there: f32) -> Result<()> {
+        if self.size != size || self.whole != whole {
+            self.glass.SetSize(Vector2 { X: size.0 as f32, Y: size.1 as f32 })?;
+            self.shape.SetOffset(Vector2 { X: whole.0, Y: whole.1 })?;
+            self.shape.SetSize(Vector2 { X: whole.2, Y: whole.3 })?;
             self.shape.SetCornerRadius(Vector2 { X: radius, Y: radius })?;
-            self.size = size;
+            (self.size, self.whole) = (size, whole);
         }
         self.glass.SetOpacity(there)?;
         unsafe { SetWindowPos(self.hwnd, Some(above), x, y, size.0, size.1, SWP_NOACTIVATE | SWP_SHOWWINDOW) }
+    }
+}
+
+/// The live glass under a window whose panes stand alone (the menu, the battery card): one `Pane`
+/// each, so there is no blurred window to see around them.
+#[derive(Default)]
+pub struct Panes(Vec<Pane>);
+
+impl Panes {
+    /// Makes `n` of them, not shown yet. False where Windows has no live glass to give.
+    pub fn ready(&mut self, n: usize) -> bool {
+        self.0.truncate(n);
+        while self.0.len() < n {
+            match Pane::new() {
+                Ok(p) => self.0.push(p),
+                Err(_) => {
+                    self.0.clear();
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Puts them right under `above`, at these places in it (x, y, width, height, radius).
+    pub fn lay(&mut self, above: HWND, shapes: &[(f32, f32, f32, f32, f32)]) {
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(above, &mut r) }.is_err() || !self.ready(shapes.len()) {
+            return;
+        }
+        let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        for (pane, s) in self.0.iter_mut().zip(shapes) {
+            // Only what is inside the window: a menu taller than the screen scrolls.
+            let (l, t, e, b) = (s.0.max(0.0).round(), s.1.max(0.0).round(), (s.0 + s.2).min(w).round(), (s.1 + s.3).min(h).round());
+            let size = ((e - l).max(1.0) as i32, (b - t).max(1.0) as i32);
+            let whole = (s.0.round() - l, s.1.round() - t, s.2.round(), s.3.round());
+            let _ = pane.place_part(above, r.left + l as i32, r.top + t as i32, size, whole, s.4, if e > l && b > t { 1.0 } else { 0.0 });
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 }
 

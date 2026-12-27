@@ -131,6 +131,13 @@ impl Material {
         }
     }
 
+    /// The panes of the menu and the battery card, each on its own over anything: lighter than those
+    /// of Settings, which have a window's tone around them (owner, 2026-12-27: too dark; then: see
+    /// more through them). As clear as white text over a white page allows.
+    pub fn float(dark: bool, scale: f32) -> Material {
+        Material { range: if dark { (0.07, 0.455) } else { (0.56, 1.0) }, ..Material::panel(dark, scale) }
+    }
+
     /// The light on the pane, over whatever has been drawn on its body.
     pub fn light(&self, mut c: Rgb, f: (f32, f32, f32), half: f32) -> Rgb {
         let (d, nx, ny) = f;
@@ -182,13 +189,26 @@ pub fn grain(x: i32, y: i32) -> f32 {
     ((h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 24) as f32 / 255.0 - 0.5
 }
 
-/// The glass of a window (Settings, the menu), to lay over the live blur: premultiplied RGBA
+/// The glass of a window (Settings), to lay over the live blur: premultiplied RGBA
 /// bytes, with thick panes (x, y, w, h, radius) on it. `solid` when there is no blur under it.
 pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32) -> Vec<u8> {
-    let base = if dark { (0.045, 0.43) } else { (0.62, 1.0) };
+    paint(w, h, panes, dark, solid, scale, false)
+}
+
+/// Panes that stand alone (the menu, the battery card): between them there is nothing but their
+/// shadows, no window to see. `solid` as in `window`, with a window's ground.
+pub fn floating(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32) -> Vec<u8> {
+    paint(w, h, panes, dark, solid, scale, !solid)
+}
+
+fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32, alone: bool) -> Vec<u8> {
+    // Alone, what is behind shows as it is.
+    let base = if alone { (0.0, 1.0) } else if dark { (0.045, 0.43) } else { (0.62, 1.0) };
     // A breath of blue in the dark, as in the app's cards.
     let tone = if dark { [0.95, 1.0, 1.25] } else { [1.0; 3] };
-    let m = Material::panel(dark, scale);
+    let m = if alone { Material::float(dark, scale) } else { Material::panel(dark, scale) };
+    // A shadow cut off at the window's edge would show that edge.
+    let fade = |x: f32, y: f32| if alone { smooth(0.0, 9.0 * scale, x.min(y).min(w as f32 - x).min(h as f32 - y)) } else { 1.0 };
     let panes: Vec<Shape> = panes.iter().map(|p| Shape::new(p.0, p.1, p.2, p.3, p.4)).collect();
     let reach = m.shadow_size * 2.2 + m.shadow_y;
     let of = |range: (f32, f32), back: f32| tone.map(|t| (range.0 * t).min(1.0) * (1.0 - back) + range.1 * back);
@@ -200,9 +220,10 @@ pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, s
             let on: Vec<_> = here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0).map(|p| (p.field(px, py), p.hw.min(p.hh))).filter(|(f, _)| cover(f.0) > 0.0).collect();
             let open = 1.0 - on.iter().map(|(f, _)| cover(f.0)).sum::<f32>().min(1.0);
             // The panes' shadows, on what lies between them.
-            let shade: f32 = if open > 0.0 { here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py)).product() } else { 1.0 };
+            let shade: f32 = if open > 0.0 { here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py) * fade(px, py)).product() } else { 1.0 };
             let over = |back: f32| {
-                let mut c = of(base, back).map(|v| v * shade * open);
+                let ground = if alone { [back; 3] } else { of(base, back) };
+                let mut c = ground.map(|v| v * shade * open);
                 for (f, half) in &on {
                     let b = m.light(of(m.range, back), *f, *half);
                     c = std::array::from_fn(|i| c[i] + b[i] * cover(f.0));
@@ -298,6 +319,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn floating_panes_have_no_window_around_them() {
+        let lum = |c: Rgb| luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
+        for dark in [true, false] {
+            let px = floating(300, 300, &[(10.0, 10.0, 280.0, 130.0, 14.0), (10.0, 160.0, 280.0, 130.0, 14.0)], dark, false, 1.0);
+            assert!(px.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
+            // Nothing at all along the window's edge, corners included; only shadow between them.
+            for i in 0..300 {
+                for (x, y) in [(i, 0), (i, 299), (0, i), (299, i)] {
+                    assert!(px[((y * 300 + x) * 4 + 3) as usize] <= 2, "dark {dark}: the edge shows at {x}, {y}");
+                }
+            }
+            assert!(seen(&px, 300, 150, 150, 1.0)[0] > 0.45, "dark {dark}: the gap is open");
+            for back in [seen(&px, 300, 150, 75, 0.0), seen(&px, 300, 150, 75, 1.0)] {
+                let (ink, b) = (if dark { 1.0 } else { 0.0 }, lum(back));
+                assert!((f32::max(ink, b) + 0.05) / (f32::min(ink, b) + 0.05) >= 4.5, "dark {dark}: reads");
+            }
+        }
+        assert!(floating(60, 40, &[(5.0, 5.0, 30.0, 30.0, 8.0)], true, true, 1.0).chunks(4).all(|p| p[3] == 255), "solid without a blur");
     }
 
     #[test]

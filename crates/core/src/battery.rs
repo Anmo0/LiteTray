@@ -16,13 +16,125 @@ pub const RAZER_REPORT_LEN: usize = 90;
 /// A Razer request: status 0, transaction id, data size, command class/id, args, CRC.
 /// CRC is the XOR of bytes 2..=87.
 pub fn razer_request(transaction_id: u8, class: u8, id: u8, data_size: u8) -> [u8; RAZER_REPORT_LEN] {
+    razer_request_with(transaction_id, class, id, data_size, &[])
+}
+
+/// The same with arguments (at most 80 bytes).
+fn razer_request_with(transaction_id: u8, class: u8, id: u8, data_size: u8, args: &[u8]) -> [u8; RAZER_REPORT_LEN] {
     let mut r = [0u8; RAZER_REPORT_LEN];
     r[1] = transaction_id;
     r[5] = data_size;
     r[6] = class;
     r[7] = id;
+    r[8..8 + args.len()].copy_from_slice(args);
     r[88] = r[2..88].iter().fold(0, |a, b| a ^ b);
     r
+}
+
+/// The DPI LiteTray sets: the range of the Viper V3 Pro's sensor. A mouse that stops earlier
+/// refuses or caps it, and the value read back afterwards is the one shown.
+pub const DPI_MIN: u16 = 100;
+pub const DPI_MAX: u16 = 35_000;
+
+/// "Get DPI" (0x04, 0x85): what the mouse uses now.
+pub fn razer_dpi_request(transaction_id: u8) -> [u8; RAZER_REPORT_LEN] {
+    razer_request_with(transaction_id, 0x04, 0x85, 0x07, &[0])
+}
+
+/// The horizontal DPI from its reply.
+pub fn razer_dpi(reply: &[u8]) -> Option<u16> {
+    razer_ok(reply, 0x04, 0x85).then(|| u16::from_be_bytes([reply[9], reply[10]])).filter(|d| *d > 0)
+}
+
+/// "Set DPI" (0x04, 0x05), both directions alike, kept in the mouse's own memory.
+pub fn razer_set_dpi_request(transaction_id: u8, dpi: u16) -> [u8; RAZER_REPORT_LEN] {
+    let [h, l] = dpi.to_be_bytes();
+    razer_request_with(transaction_id, 0x04, 0x05, 0x07, &[1, h, l, h, l, 0, 0])
+}
+
+pub fn razer_dpi_was_set(reply: &[u8]) -> bool {
+    razer_ok(reply, 0x04, 0x05)
+}
+
+pub fn razer_stages_were_set(reply: &[u8]) -> bool {
+    razer_ok(reply, 0x04, 0x06)
+}
+
+/// Whether this is the mouse's word on `request`, a refusal included. Not one, and worth asking
+/// again: nothing yet (0), busy (1), out of reach (4), or the reply to another program's request
+/// (Synapse asks the same mouse, and there is one reply for all).
+pub fn razer_answers(request: &[u8], reply: &[u8]) -> bool {
+    reply.len() >= RAZER_REPORT_LEN && !matches!(reply[0], 0x00 | 0x01 | 0x04) && reply[6..8] == request[6..8]
+}
+
+/// "Get DPI stages" (0x04, 0x86): the steps the mouse's own DPI button goes through, as stored.
+pub fn razer_stages_request(transaction_id: u8) -> [u8; RAZER_REPORT_LEN] {
+    razer_request_with(transaction_id, 0x04, 0x86, 0x26, &[1])
+}
+
+/// "Set DPI stages" (0x04, 0x06) from the stages' reply: the same steps with the active one at
+/// `dpi`, or the mouse would go back to that step's old value. None when the reply names no
+/// active step (then the steps are left alone).
+pub fn razer_stages_with(transaction_id: u8, reply: &[u8], dpi: u16) -> Option<[u8; RAZER_REPORT_LEN]> {
+    if !razer_ok(reply, 0x04, 0x86) {
+        return None;
+    }
+    // Store, active step, count, then 7 bytes a step: its number, x, y, two spare.
+    let mut args = reply[8..8 + 0x26].to_vec();
+    // The active step counts from 1. Its place is what counts: OpenRazer numbers steps from 0.
+    let (active, count) = (args[1] as usize, args[2] as usize);
+    if !(1..=5).contains(&count) || !(1..=count).contains(&active) {
+        return None;
+    }
+    let at = 3 + (active - 1) * 7;
+    let [h, l] = dpi.to_be_bytes();
+    args[0] = 1;
+    args[at + 1..at + 5].copy_from_slice(&[h, l, h, l]);
+    Some(razer_request_with(transaction_id, 0x04, 0x06, 0x26, &args))
+}
+
+/// The polling rates of a mouse with the fast command, and of the older ones.
+pub const RATES: [u16; 6] = [125, 500, 1000, 2000, 4000, 8000];
+pub const OLD_RATES: [u16; 3] = [125, 500, 1000];
+
+/// "Get polling rate": the fast command (0x00, 0xC0) of mice that go past 1000 Hz, or the older
+/// one (0x00, 0x85).
+pub fn razer_rate_request(transaction_id: u8, fast: bool) -> [u8; RAZER_REPORT_LEN] {
+    razer_request_with(transaction_id, 0x00, if fast { 0xC0 } else { 0x85 }, 0x01, &[0])
+}
+
+/// Times a second, from its reply: the mouse says how many 8000ths (fast) or 1000ths it waits.
+pub fn razer_rate(reply: &[u8], fast: bool) -> Option<u16> {
+    let (id, at, of) = if fast { (0xC0, 9, 8000) } else { (0x85, 8, 1000) };
+    razer_ok(reply, 0x00, id).then(|| of / (reply[at].max(1) as u16)).filter(|_| reply[at] > 0)
+}
+
+/// "Set polling rate". The fast command goes out twice, for both of the mouse's rates (OpenRazer
+/// does the same). Empty for a rate that command doesn't have.
+pub fn razer_set_rate_requests(transaction_id: u8, fast: bool, hz: u16) -> Vec<[u8; RAZER_REPORT_LEN]> {
+    match fast {
+        true if RATES.contains(&hz) => (0..2).map(|which| razer_request_with(transaction_id, 0x00, 0x40, 0x02, &[which, (8000 / hz) as u8])).collect(),
+        false if OLD_RATES.contains(&hz) => vec![razer_request_with(transaction_id, 0x00, 0x05, 0x01, &[(1000 / hz) as u8])],
+        _ => Vec::new(),
+    }
+}
+
+/// One press of the card's - or + : to the next multiple of 50, within the range.
+pub fn dpi_step(dpi: u16, up: bool) -> u16 {
+    let next = if up { (dpi / 50 + 1).saturating_mul(50) } else { (dpi.max(1) - 1) / 50 * 50 };
+    next.clamp(DPI_MIN, DPI_MAX)
+}
+
+/// What was typed as a DPI, in Latin or Arabic digits. None for anything that isn't a number in
+/// the range: a slip of the finger must not send the pointer flying at the highest DPI.
+pub fn dpi_typed(text: &str) -> Option<u16> {
+    let digit = |c: char| match c {
+        '\u{660}'..='\u{669}' => char::from_digit(c as u32 - 0x660, 10),
+        c => c.is_ascii_digit().then_some(c),
+    };
+    let n: String = text.trim().chars().map(digit).collect::<Option<_>>()?;
+    let n: u32 = n.parse().ok()?;
+    (DPI_MIN as u32..=DPI_MAX as u32).contains(&n).then_some(n as u16)
 }
 
 fn razer_ok(reply: &[u8], class: u8, id: u8) -> bool {
@@ -503,6 +615,97 @@ mod tests {
         assert_eq!(razer_battery(&razer_reply(0x07, 0x80, 0, 200, 0x03)), None, "status 3 = failure");
         assert_eq!(razer_battery(&razer_reply(0x07, 0x80, 0, 200, 0x04)), None, "status 4 = timeout (asleep)");
         assert_eq!(razer_battery(&[0u8; 10]), None);
+    }
+
+    fn dpi_reply(id: u8, size: u8, args: &[u8]) -> Vec<u8> {
+        let mut r = razer_request_with(0x1F, 0x04, id, size, args).to_vec();
+        r[0] = 0x02;
+        r
+    }
+
+    #[test]
+    fn razer_dpi_is_read_and_set() {
+        // What the owner's Viper V3 Pro answered (2026-12-27).
+        assert_eq!(razer_dpi(&dpi_reply(0x85, 7, &[0, 0x0C, 0x80, 0x0C, 0x80])), Some(3200));
+        assert_eq!(razer_dpi(&dpi_reply(0x86, 7, &[0, 0x0C, 0x80, 0x0C, 0x80])), None, "another command's reply");
+        assert_eq!(razer_dpi(&[2; 10]), None);
+        let r = razer_set_dpi_request(0x1F, 850);
+        assert_eq!(r[5..15], [7, 4, 5, 1, 0x03, 0x52, 0x03, 0x52, 0, 0]);
+        assert_eq!(r[88], r[2..88].iter().fold(0, |a, b| a ^ b));
+        assert!(razer_dpi_was_set(&dpi_reply(0x05, 7, &[])));
+        let mut asleep = dpi_reply(0x05, 7, &[]);
+        asleep[0] = 0x04;
+        assert!(!razer_dpi_was_set(&asleep));
+    }
+
+    #[test]
+    fn only_the_active_dpi_stage_moves() {
+        let two = [1, 2, 2, 1, 0x01, 0x90, 0x01, 0x90, 0, 0, 2, 0x0C, 0x80, 0x0C, 0x80, 0, 0];
+        let r = razer_stages_with(0x1F, &dpi_reply(0x86, 0x26, &two), 850).unwrap();
+        assert_eq!(r[5..8], [0x26, 4, 6]);
+        assert_eq!(r[8..25], [1, 2, 2, 1, 0x01, 0x90, 0x01, 0x90, 0, 0, 2, 0x03, 0x52, 0x03, 0x52, 0, 0]);
+        let from_0 = [1, 1, 2, 0, 0x01, 0x90, 0x01, 0x90, 0, 0, 1, 0x0C, 0x80, 0x0C, 0x80, 0, 0];
+        let r = razer_stages_with(0x1F, &dpi_reply(0x86, 0x26, &from_0), 850).unwrap();
+        assert_eq!(r[8..25], [1, 1, 2, 0, 0x03, 0x52, 0x03, 0x52, 0, 0, 1, 0x0C, 0x80, 0x0C, 0x80, 0, 0], "steps numbered from 0");
+        assert_eq!(razer_stages_with(0x1F, &dpi_reply(0x86, 0x26, &[1, 3, 1, 1, 0x0C, 0x80]), 850), None, "active step not listed");
+        assert_eq!(razer_stages_with(0x1F, &dpi_reply(0x86, 0x26, &[1, 0, 1, 1, 0x0C, 0x80]), 850), None, "no active step");
+        assert_eq!(razer_stages_with(0x1F, &dpi_reply(0x86, 0x26, &[1, 1, 9]), 850), None, "too many steps");
+    }
+
+    #[test]
+    fn only_the_mouse_s_own_reply_is_an_answer() {
+        let ask = razer_dpi_request(0x1F);
+        let mut r = dpi_reply(0x85, 7, &[0, 0x0C, 0x80]);
+        assert!(razer_answers(&ask, &r));
+        r[0] = 0x05;
+        assert!(razer_answers(&ask, &r), "refused is an answer");
+        for status in [0x00, 0x01, 0x04] {
+            r[0] = status;
+            assert!(!razer_answers(&ask, &r));
+        }
+        assert!(!razer_answers(&ask, &razer_reply(0x07, 0x80, 0, 200, 0x02)), "a battery reply");
+        assert!(!razer_answers(&ask, &[]));
+    }
+
+    #[test]
+    fn razer_polling_rates() {
+        let reply = |id: u8, args: &[u8]| {
+            let mut r = razer_request_with(0x1F, 0x00, id, 1, args).to_vec();
+            r[0] = 0x02;
+            r
+        };
+        // The owner's Viper V3 Pro at 4000 Hz over its dongle (2026-12-27), where it refuses the
+        // older command (5). On its cable it is the other way round, and stops at 1000 Hz.
+        assert_eq!(razer_rate(&reply(0xC0, &[0, 0x02]), true), Some(4000));
+        assert_eq!(razer_rate(&reply(0xC0, &[0, 0x40]), true), Some(125));
+        assert_eq!(razer_rate(&reply(0xC0, &[0, 0]), true), None);
+        assert_eq!(razer_rate(&reply(0x85, &[2]), false), Some(500));
+        let mut refused = reply(0x85, &[1]);
+        refused[0] = 0x05;
+        assert_eq!(razer_rate(&refused, false), None);
+        for hz in RATES {
+            let r = razer_set_rate_requests(0x1F, true, hz);
+            assert_eq!((r.len(), r[0][8], r[1][8]), (2, 0, 1));
+            assert_eq!(r[0][5..8], [2, 0, 0x40]);
+            assert_eq!(razer_rate(&reply(0xC0, &r[1][8..10]), true), Some(hz));
+        }
+        for hz in OLD_RATES {
+            let r = razer_set_rate_requests(0x1F, false, hz);
+            assert_eq!(razer_rate(&reply(0x85, &r[0][8..9]), false), Some(hz));
+        }
+        assert!(razer_set_rate_requests(0x1F, true, 3000).is_empty());
+        assert!(razer_set_rate_requests(0x1F, false, 8000).is_empty());
+    }
+
+    #[test]
+    fn dpi_steps_and_typing_stay_in_range() {
+        assert_eq!((dpi_step(3200, true), dpi_step(3200, false)), (3250, 3150));
+        assert_eq!((dpi_step(3210, true), dpi_step(3210, false)), (3250, 3200));
+        assert_eq!((dpi_step(DPI_MAX, true), dpi_step(DPI_MIN, false), dpi_step(0, false)), (DPI_MAX, DPI_MIN, DPI_MIN));
+        assert_eq!((dpi_typed(" 850 "), dpi_typed("٨٥٠")), (Some(850), Some(850)));
+        assert_eq!((dpi_typed("100"), dpi_typed("35000")), (Some(DPI_MIN), Some(DPI_MAX)));
+        assert_eq!((dpi_typed("99"), dpi_typed("35001"), dpi_typed("8001650")), (None, None, None));
+        assert_eq!((dpi_typed(""), dpi_typed("fast"), dpi_typed("-800")), (None, None, None));
     }
 
     #[test]

@@ -476,6 +476,30 @@ msgstr "لا توجد قراءة من {}."
 msgid "Charging"
 msgstr "يشحن"
 
+msgid "Mouse sensitivity"
+msgstr "حساسية الماوس"
+
+msgid "Polling rate (Hz)"
+msgstr "معدل الاستجابة (Hz)"
+
+msgid "Mouse settings on the card"
+msgstr "إعدادات الماوس في البطاقة"
+
+msgid "DPI and polling rate of a Razer mouse, saved in the mouse itself."
+msgstr "حساسية DPI ومعدل الاستجابة لماوس Razer، وتُحفظ في الماوس نفسه."
+
+msgid "Lower DPI"
+msgstr "خفض DPI"
+
+msgid "Higher DPI"
+msgstr "رفع DPI"
+
+msgid "The mouse didn't answer. Move it and try again."
+msgstr "لم يستجب الماوس. حرّكه ثم حاول مجددًا."
+
+msgid "The mouse didn't take it. Try again."
+msgstr "لم يقبل الماوس التغيير. حاول مجددًا."
+
 msgid "On battery"
 msgstr "على البطارية"
 
