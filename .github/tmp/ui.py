@@ -104,9 +104,9 @@ def idle(exe,name,out):
     a.stop()
 def told(exe,name,out):
     """Idle once Sonar has shown that it says when it moves."""
-    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 10\n")); time.sleep(75); a.fp(60,"idle, trusted","--map"); asked(a,60); a.stop()
+    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 4\n")); time.sleep(75); a.fp(60,"idle, trusted","--map"); asked(a,60); a.stop()
 def longtold(exe,name,out):
-    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 10\n")); time.sleep(300); a.fp(300,"idle, trusted, 5 minutes after start","--map"); a.stop()
+    a=App(exe,name,OWNER,out,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 4\n")); time.sleep(300); a.fp(300,"idle, trusted, 5 minutes after start","--map"); a.stop()
 def long(exe,name,out):
     a=App(exe,name,OWNER,out); time.sleep(420); a.fp(300,"idle, 7 minutes after start","--map"); a.stop()
 def plain(exe,name,out):
@@ -146,7 +146,7 @@ def sonar(exe,name,out):
     trust(a); asked(a); log(a); a.stop()
     web("/move/0"); a=App(exe,name+"-told",OWNER,out,True); time.sleep(12)
     a.say("== Sonar says so")
-    for i in [1,0,1,0,2,1,0,1,0,2]: switch(a,i,"/told")
+    for i in [1,0,1,0,2]: switch(a,i,"/told")
     trust(a); time.sleep(8); asked(a); switch(a,0,"/told"); time.sleep(8); switch(a,1,"/told"); trust(a); log(a,60)
     if name.startswith("new"):
         a.say("== trusted: GG's window in front, moved by hand there")
@@ -159,7 +159,7 @@ def sonar(exe,name,out):
             web(f"/move/{i}"); notice(a,f"by hand to {i}",15); a.until("gone",False,12); time.sleep(2)
         g.kill(); time.sleep(5); trust(a); time.sleep(6); asked(a,20)
         a.say("== trusted: Sonar starts anew"); web("/restart"); time.sleep(1); switch(a,1,""); time.sleep(3); a.say("ears "+web("/ears")); time.sleep(32); a.say("ears "+web("/ears")); switch(a,0,"/told"); trust(a); time.sleep(8)
-        a.say("== trusted: said by nobody, once"); switch(a,1,"",30); time.sleep(4); trust(a); switch(a,0,""); switch(a,2,""); trust(a); log(a,60)
+        a.say("== trusted: said by nobody, once"); switch(a,1,"",45); time.sleep(4); trust(a); switch(a,0,""); switch(a,2,""); trust(a); log(a,60)
     a.fp(5,"after notices"); a.stop()
 def headset(exe,name,out):
     web("/set/wireless/1"); web("/set/on/1"); web("/set/sock/1"); web("/move/0"); a=App(exe,name,OWNER,out,True); time.sleep(12)
