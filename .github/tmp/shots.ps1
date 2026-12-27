@@ -63,12 +63,18 @@ function Put($h,$w,$hh){ [W]::ShowWindow($h,9)|Out-Null; [W]::SetWindowPos($h,[I
 function Park { [W]::SetCursorPos(1910,500)|Out-Null }
 
 function Trans($v){ Set-ItemProperty $pk EnableTransparency $v -Type DWord -Force; [W]::Theme(); Start-Sleep -Milliseconds 1200 }
+# The runner has no graphics card: Windows then leaves blur out unless told to do it anyway.
+New-Item 'HKLM:\SOFTWARE\Microsoft\Windows\DWM' -Force -EA SilentlyContinue|Out-Null
+Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\DWM' ForceEffectMode 2 -Type DWord -Force
+Stop-Process -Name dwm -Force; Start-Sleep 6; $log+="dwm: $((Get-Process dwm -EA SilentlyContinue).Count)"
+$r=[W]::Mode(1920,1080); $log+="mode again: $r"; Start-Sleep 1
 Trans 1
 # Half white, half black, with some colour: the hardest ground for text.
 $e=New-Object Drawing.Bitmap 1920,1080; $g=[Drawing.Graphics]::FromImage($e); $g.Clear([Drawing.Color]::White); $g.FillRectangle([Drawing.Brushes]::Black,960,0,960,1080); $g.FillRectangle([Drawing.Brushes]::Black,0,900,170,180); $g.FillRectangle([Drawing.Brushes]::White,1700,540,220,540); $e.Save("$t\edges.png",'Png'); $g.Dispose(); $e.Dispose()
 $log+="dpi100: $([W]::Dpi(0))"
-function All($lang){ $script:p=Go $lang; $s=Win 'LiteTray Settings'; [W]::ShowWindow($s,9)|Out-Null; [W]::SetWindowPos($s,[IntPtr]::Zero,400,14,1070,820,4)|Out-Null; Start-Sleep 1; Cmd 'look=0 page=0'; $h=(StripH).ToInt32(); Cmd "card=$h"; Start-Sleep 1; Cmd 'flyout=1'; Start-Sleep 1; $r=Rect (Win 'LiteTray'); $script:log+="menu $($r.l),$($r.t),$($r.r),$($r.b)"; $r=Rect (Win 'LiteTray Batteries'); $script:log+="card $($r.l),$($r.t),$($r.r),$($r.b)"; Park }
-function State($n,$c){ Cmd $c; Cmd 'bright=1'; Start-Sleep -Milliseconds 500; Shot $n }
+function All($lang){ $script:p=Go $lang; $s=Win 'LiteTray Settings'; [W]::ShowWindow($s,9)|Out-Null; [W]::SetWindowPos($s,[IntPtr]::Zero,372,8,890,1010,4)|Out-Null; Start-Sleep 1; Cmd 'look=0 page=0'; $h=(StripH).ToInt32(); Cmd "card=$h"; Start-Sleep 1; Cmd 'flyout=1'; Start-Sleep 1; $r=Rect (Win 'LiteTray'); $script:log+="menu $($r.l),$($r.t),$($r.r),$($r.b)"; $r=Rect (Win 'LiteTray Batteries'); $script:log+="card $($r.l),$($r.t),$($r.r),$($r.b)"; Park }
+function State($n,$c){ Cmd $c; Start-Sleep -Milliseconds 300; Shot $n }
+function Say($n,$c){ Cmd $c; Cmd 'bright=1'; Start-Sleep -Milliseconds 500; Shot $n 560 760 800 260 }
 # ---- dark ----
 Theme 0; Back 'wall'; Park; All 'en'
 State 'dark-000' 'style=0 clear=0 colour=auto'
@@ -80,10 +86,11 @@ State 'dark-c040ff-000' 'clear=0'
 Cmd 'arabic=1'; Start-Sleep 1; State 'dark-ar-17b8c4-080' 'clear=80 colour=17b8c4'; Cmd 'arabic=0'
 Cmd 'clear=50 colour=auto'
 Trans 0; State 'dark-off-auto' 'clear=100'; State 'dark-off-blue' 'colour=3d7bff'; Trans 1; State 'dark-on-again' 'clear=100'
+Stop-Process $p -Force; $p=Go 'en'; Cmd 'close=1'; foreach($c in '000 auto','050 auto','100 auto','050 3d7bff','050 ff5c8a','100 2ec47a'){ $a=$c.Split(' '); Say "note-dark-$($a[0])-$($a[1])" "clear=$([int]$a[0]) colour=$($a[1])"; Start-Sleep 1 }
 Stop-Process $p -Force; Back 'edges'; Park; All 'en'
 foreach($c in '000','050','100'){ State "edges-dark-$c" "clear=$([int]$c) colour=auto" }
 State 'edges-dark-green-100' 'clear=100 colour=2ec47a'
-foreach($k in 1,2,3){ Cmd "style=$k clear=100 colour=3d7bff"; foreach($w in 'bright','mic'){ Cmd "$w=1"; Start-Sleep -Milliseconds 400; Shot "edges-notice-$k-$w" 480 780 960 300 } }
+foreach($k in 1,2,3){ Cmd "close=1 style=$k clear=100 colour=3d7bff"; foreach($w in 'bright','mic'){ Cmd "$w=1"; Start-Sleep -Milliseconds 400; Shot "edges-notice-$k-$w" 480 780 960 300 } }
 Stop-Process $p -Force; Start-Sleep 1
 # ---- light ----
 Theme 1; Back 'wall'; Park; All 'en'
