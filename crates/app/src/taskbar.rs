@@ -643,6 +643,7 @@ unsafe fn place(one: &One) {
 
 /// Draws the items for strip `idx` and pushes them with UpdateLayeredWindow.
 unsafe fn render(st: &mut State, idx: usize) {
+    let t0 = std::time::Instant::now();
     let Some(one) = st.strips.get_mut(idx) else { return };
     one.drawn = shape(one.parent);
     let dpi = GetDpiForWindow(one.parent).max(96) as i32;
@@ -667,6 +668,7 @@ unsafe fn render(st: &mut State, idx: usize) {
             Some(d)
         })
         .collect();
+    let t1 = std::time::Instant::now();
     // Only what is on the taskbars now is worth keeping.
     st.pictures.retain(|(k, _)| items.iter().any(|i| i.text == k.3));
     let mut pr = RECT::default();
@@ -701,6 +703,7 @@ unsafe fn render(st: &mut State, idx: usize) {
 
     let dc = CreateCompatibleDC(None);
     let width_of = |d: &Option<std::rc::Rc<Drawn>>| d.as_ref().map_or(0, |d| d.w);
+    let t2 = std::time::Instant::now();
     // Groups are drawn as separate buttons: each gets its own padding and hover highlight.
     let mut width = 0;
     let mut parts = Vec::new();
@@ -817,6 +820,7 @@ unsafe fn render(st: &mut State, idx: usize) {
         }
     }
 
+    let t3 = std::time::Instant::now();
     // Explorer's thread takes part in this, so only when something of it isn't so already.
     let mut r = RECT::default();
     let _ = GetWindowRect(one.hwnd, &mut r);
@@ -825,15 +829,19 @@ unsafe fn render(st: &mut State, idx: usize) {
     if !there || !IsWindowVisible(one.hwnd).as_bool() || GetWindow(one.hwnd, GW_HWNDPREV).is_ok_and(|w| !w.is_invalid()) {
         let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), x, 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
+    let t4 = std::time::Instant::now();
     st.strips[idx].ranges = ranges;
     let one = &st.strips[idx];
     let size = SIZE { cx: width, cy: h };
     let src = POINT::default();
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let _ = UpdateLayeredWindow(one.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
+    let t5 = std::time::Instant::now();
     SelectObject(dc, old_bmp);
     let _ = DeleteObject(dib.into());
     let _ = DeleteDC(dc);
+    let us = |a: std::time::Instant, b: std::time::Instant| b.duration_since(a).as_micros();
+    crate::paths::log(&format!("render: arabic {} glyphs {} compose {} place {} push {} free {}", us(t0, t1), us(t1, t2), us(t2, t3), us(t3, t4), us(t4, t5), t5.elapsed().as_micros()));
 }
 
 /// `x` is the mouse's client x, or None when it left the strip.
