@@ -16,7 +16,7 @@ fn load_when_used() {
     if !msvc || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    for dll in ["comctl32", "comdlg32", "d2d1", "d3d11", "dcomp", "dwmapi", "dwrite", "dxgi", "dxva2", "gdiplus", "hid", "imm32", "mscms", "opengl32", "powrprof", "propsys", "rstrtmgr", "setupapi", "shcore", "shlwapi", "uiautomationcore", "uxtheme", "windowscodecs", "winhttp", "winmm", "wtsapi32", "xinput1_4", "xinput9_1_0"] {
+    for dll in ["bcrypt", "comctl32", "comdlg32", "coremessaging", "d2d1", "d3d11", "dcomp", "dwmapi", "dwrite", "dxgi", "dxva2", "gdiplus", "hid", "imm32", "mscms", "opengl32", "powrprof", "propsys", "psapi", "rstrtmgr", "setupapi", "shcore", "shlwapi", "uiautomationcore", "uxtheme", "version", "windowscodecs", "winhttp", "winmm", "wtsapi32", "xinput1_4", "xinput9_1_0"] {
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
     }
     println!("cargo:rustc-link-arg-bins=delayimp.lib");

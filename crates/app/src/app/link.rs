@@ -212,7 +212,7 @@ impl App {
     }
 
     /// Makes the window for this, if it isn't there, without showing it. False until the event
-    /// loop has given it its place on the screen, on its next round.
+    /// loop has made it one of Windows' windows, on its next round.
     fn ready(&self, what: Open) -> bool {
         fn there<T: ComponentHandle>(w: &Made<T>) -> bool {
             use slint::winit_030::WinitWindowAccessor;
@@ -231,7 +231,8 @@ impl App {
             return;
         }
         if !self.ready(what) {
-            return post(move |a| a.on_open(what, tray));
+            // Not with `post`: the loop goes through all that is posted before it makes windows.
+            return after(Duration::from_millis(1), move || with_app(move |a| a.on_open(what, tray)));
         }
         self.tell(Act::Opening);
         paths::log(&format!("open {what:?}"));

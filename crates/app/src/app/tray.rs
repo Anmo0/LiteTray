@@ -22,7 +22,13 @@ impl App {
         let ic = unsafe {
             let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
             let id = if self.keep_awake { 2usize } else { 1 };
-            windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+            // As drawn for this size, at any of Windows' usual scales; the other call would load more
+            // than it draws.
+            if icon::LOGO_SIZES.contains(&size) {
+                LoadImageW(Some(hinst), PCWSTR(id as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0))
+            } else {
+                windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+            }
         }
         .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)));
         // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.

@@ -4,7 +4,7 @@
 //! An Arabic text that starts with a Latin word ("LiteTray ...") carries a right-to-left mark in
 //! the file, or it would be laid out as an English sentence.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -35,8 +35,15 @@ pub fn fill(text: &'static str, args: &[&dyn Display]) -> String {
 }
 
 pub fn to_arabic(text: &str) -> Option<&'static str> {
-    static ALL: OnceLock<HashMap<String, String>> = OnceLock::new();
-    ALL.get_or_init(|| parse(ARABIC_PO).into_iter().collect()).get(text).map(String::as_str)
+    // Sorted, and mostly pointing into the file itself: this stays in memory all day.
+    static ALL: OnceLock<Vec<(Text, Text)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let mut all = parse(ARABIC_PO);
+        all.sort();
+        all.shrink_to_fit();
+        all
+    });
+    all.binary_search_by(|e| (*e.0).cmp(text)).ok().map(|i| &*all[i].1)
 }
 
 fn put(text: &str, args: &[&dyn Display]) -> String {
@@ -60,9 +67,11 @@ fn put(text: &str, args: &[&dyn Display]) -> String {
     out + rest
 }
 
+type Text = Cow<'static, str>;
+
 /// The (msgid, msgstr) pairs of a .po file, without its header and untranslated entries.
-fn parse(po: &str) -> Vec<(String, String)> {
-    let mut all: Vec<(String, String)> = Vec::new();
+fn parse(po: &'static str) -> Vec<(Text, Text)> {
+    let mut all: Vec<(Text, Text)> = Vec::new();
     let mut in_id = false;
     for line in po.lines().map(str::trim) {
         let text = if let Some(t) = line.strip_prefix("msgid ") {
@@ -77,9 +86,10 @@ fn parse(po: &str) -> Vec<(String, String)> {
         } else {
             continue;
         };
-        let text = text.trim().trim_start_matches('"').strip_suffix('"').unwrap_or("").replace("\\n", "\n").replace("\\\"", "\"");
+        let text = text.trim().trim_start_matches('"').strip_suffix('"').unwrap_or("");
+        let text = if text.contains('\\') { Cow::Owned(text.replace("\\n", "\n").replace("\\\"", "\"")) } else { Cow::Borrowed(text) };
         if let Some(e) = all.last_mut() {
-            if in_id { &mut e.0 } else { &mut e.1 }.push_str(&text);
+            *if in_id { &mut e.0 } else { &mut e.1 } += text;
         }
     }
     all.retain(|e| !e.0.is_empty() && !e.1.is_empty());
@@ -103,7 +113,7 @@ mod tests {
     #[test]
     fn reads_a_po_file() {
         let po = "msgid \"\"\nmsgstr \"\"\n\"Language: ar\\n\"\n\n# note\nmsgid \"A \\\"b\\\"\"\nmsgstr \"\"\n\"one \"\n\"two\"\n\nmsgid \"empty\"\nmsgstr \"\"\n";
-        assert_eq!(parse(po), [("A \"b\"".to_string(), "one two".to_string())]);
+        assert_eq!(parse(po), [("A \"b\"".into(), "one two".into())]);
     }
 
     fn holes(t: &str) -> usize {
@@ -178,7 +188,7 @@ mod tests {
                 }
             }
         }
-        let left: Vec<_> = parse(ARABIC_PO).into_iter().map(|e| e.0).filter(|t| !used.contains(t)).collect();
+        let left: Vec<_> = parse(ARABIC_PO).into_iter().map(|e| e.0).filter(|t| !used.contains(&**t)).collect();
         assert!(left.is_empty(), "in the file but used nowhere: {left:?}");
     }
 }

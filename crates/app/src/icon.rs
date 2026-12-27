@@ -15,6 +15,9 @@ pub enum Glyph<'a> {
     Text(&'a str),
 }
 
+/// The sizes the logo is drawn in for the tray (assets/litetray.ico).
+pub const LOGO_SIZES: [i32; 7] = [16, 20, 24, 32, 40, 48, 64];
+
 /// Tray icon size in pixels for a DPI.
 pub fn tray_size(dpi: u32) -> i32 {
     unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) }.max(16)
