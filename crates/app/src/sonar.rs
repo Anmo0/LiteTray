@@ -5,8 +5,9 @@
 //! is found through GG: `coreProps.json` gives GG's local HTTPS address (self-signed, localhost
 //! only), whose `/subApps` reply names Sonar's HTTP address.
 //!
-//! With "Keep Sonar's devices" on, the thread also checks Sonar every few seconds and puts the
-//! saved arrangement back (`litetray_core::sonar::plan`): the only time the mic channel is set.
+//! With "Keep Sonar's devices" on, the thread also checks Sonar and puts the saved arrangement back
+//! (`litetray_core::sonar::plan`): the only time the mic channel is set. It asks twice a second
+//! while something is going on, and next to never otherwise (see `Pace`).
 
 use litetray_core::lang::{fill, tr};
 use litetray_core::headset_switch::{self, Switch};
@@ -33,20 +34,31 @@ pub enum Cmd {
     Keep(Option<Saved>),
     /// Read Sonar's Device Manager into a new save, on top of this older one (`State::saved`).
     Save(Saved),
+    /// Something happened that Sonar may move its output or mic on: a device came or went, its own
+    /// sound started somewhere else, GG's window came to the front or left it.
+    Stir,
     Quit,
 }
 
 /// How often Sonar is checked while its devices are kept: about 3 small requests each time.
 const KEEP_TICK: Duration = Duration::from_secs(5);
 
-/// How often Sonar is asked which output and mic it uses, so a switch is shown right away:
+/// How often Sonar is asked which output and mic it uses while it may move, so a switch is shown right away:
 /// one request of about a millisecond.
 const WATCH_TICK: Duration = Duration::from_millis(500);
+
+/// How long Sonar is watched that closely after something happened, and how often it is checked
+/// when nothing did.
+const BRISK: Duration = Duration::from_secs(12);
+const CALM_TICK: Duration = Duration::from_secs(60);
+
+/// With GG or Sonar not there, the search for them is this much rarer at most.
+const SEARCH_MAX: Duration = Duration::from_secs(600);
 
 /// At most one "LiteTray put your list back" notice this often.
 const RESTORE_NOTICE_EVERY: Duration = Duration::from_secs(600);
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub outputs: Vec<Device>,
     pub current: Option<String>,
@@ -70,17 +82,24 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
             // The output Sonar played through before the headset turned on (its id).
             let mut before: Option<String> = None;
             let mut keeper = Keeper::default();
-            let mut next_round = Instant::now() + KEEP_TICK;
+            let mut pace = Pace::new(crate::paths::dir().join("sonar_watch.txt"));
             loop {
                 let cmd = if keeper.saved.is_some() {
-                    match rx.recv_timeout(WATCH_TICK) {
+                    match rx.recv_timeout(pace.wait(addr.is_some())) {
                         Ok(c) => c,
                         Err(RecvTimeoutError::Timeout) => {
-                            let mut notices = keeper.watch(&mut addr);
+                            if pace.brisk() && gg_in_front() {
+                                pace.stir();
+                            }
+                            // With nothing going on the full check alone does.
+                            let mut notices = if pace.brisk() { keeper.watch(&mut addr) } else { Vec::new() };
                             // A switch is shown before the full check, which can take a second.
-                            if notices.is_empty() && Instant::now() >= next_round {
+                            if notices.is_empty() && pace.round_due() {
                                 notices = keeper.round(&mut addr);
-                                next_round = Instant::now() + KEEP_TICK;
+                                pace.checked(addr.is_some());
+                            }
+                            if !notices.is_empty() {
+                                pace.found();
                             }
                             if !notices.is_empty() {
                                 if let Some((host, port)) = addr.clone() {
@@ -106,9 +125,17 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                 let mut headset = None;
                 let mut save = None;
                 let mut quit = false;
+                let mut only_stirred = true;
                 for c in std::iter::once(cmd).chain(rx.try_iter()) {
                     match c {
-                        Cmd::Keep(s) => keeper = Keeper { saved: s, ..Keeper::default() },
+                        Cmd::Keep(s) => {
+                            keeper = Keeper { saved: s, ..Keeper::default() };
+                            pace.stir();
+                        }
+                        Cmd::Stir => {
+                            pace.stir();
+                            continue;
+                        }
                         Cmd::Save(old) => save = Some(old),
                         Cmd::Set(id) => {
                             set = Some(id);
@@ -122,9 +149,16 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                         Cmd::Refresh => {}
                         Cmd::Quit => quit = true,
                     }
+                    only_stirred = false;
                 }
                 if quit {
                     break;
+                }
+                if only_stirred {
+                    continue;
+                }
+                if set.is_some() || headset.is_some() {
+                    pace.stir();
                 }
                 let mut state = None;
                 let mut moved = None;
@@ -150,15 +184,15 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                     }
                     if let Some(id) = &set {
                         for ch in OUTPUT_CHANNELS {
-                            let _ = request(false, &host, port, "PUT", &sonar::redirect_path(ch, id));
+                            let _ = request(&host, port, "PUT", &sonar::redirect_path(ch, id));
                         }
                     }
                     if let Some(v) = master {
-                        let _ = request(false, &host, port, "PUT", &sonar::master_volume_path(v));
+                        let _ = request(&host, port, "PUT", &sonar::master_volume_path(v));
                     }
                     if let Some(mut s) = read_state(&host, port) {
                         if let Some(old) = &save {
-                            s.saved = request(false, &host, port, "GET", "/fallbackSettings/lists")
+                            s.saved = request(&host, port, "GET", "/fallbackSettings/lists")
                                 .filter(|(c, _)| *c == 200)
                                 .map(|(_, b)| Saved::from_lists(&sonar::parse_lists(&b), old))
                                 // Empty: the app says Sonar's devices couldn't be read.
@@ -181,6 +215,89 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
         })
         .expect("sonar thread");
     tx
+}
+
+/// How often Sonar is asked.
+///
+/// Sonar says nothing by itself, so a switch only shows by asking. Asking twice a second around the
+/// clock was nearly all the processor time LiteTray used, so it does so only while something is
+/// going on (`Cmd::Stir`), and otherwise checks now and then. If those checks keep finding switches
+/// nothing announced, this PC's Sonar is watched closely all the time, as before, and that is
+/// remembered in a file.
+struct Pace {
+    brisk_until: Instant,
+    next_round: Instant,
+    /// Switches the rare checks came upon.
+    missed: u32,
+    always: bool,
+    /// Rounds in a row that didn't find Sonar.
+    away: u32,
+    /// Rounds in a row with nothing going on.
+    quiet: u32,
+    file: std::path::PathBuf,
+}
+
+impl Pace {
+    fn new(file: std::path::PathBuf) -> Self {
+        let now = Instant::now();
+        Self { brisk_until: now + BRISK, next_round: now + KEEP_TICK, missed: 0, always: file.exists(), away: 0, quiet: 0, file }
+    }
+
+    fn stir(&mut self) {
+        let now = Instant::now();
+        // The arrangement is checked as soon as things started moving, and then every few seconds.
+        if !self.brisk() {
+            self.next_round = now;
+        }
+        self.brisk_until = now + BRISK;
+        (self.away, self.quiet) = (0, 0);
+    }
+
+    fn brisk(&self) -> bool {
+        self.always || Instant::now() < self.brisk_until
+    }
+
+    /// How long to wait before the next look. With no address there is nothing to ask in between.
+    fn wait(&self, reachable: bool) -> Duration {
+        if self.brisk() && reachable {
+            WATCH_TICK
+        } else {
+            self.next_round.saturating_duration_since(Instant::now()).max(WATCH_TICK)
+        }
+    }
+
+    fn round_due(&self) -> bool {
+        Instant::now() >= self.next_round
+    }
+
+    /// A round ran, and Sonar answered or not.
+    fn checked(&mut self, reachable: bool) {
+        self.away = if reachable { 0 } else { self.away + 1 };
+        let tick = match self.away {
+            0 if self.brisk() => KEEP_TICK,
+            // Rarer once two of these found nothing.
+            0 => {
+                self.quiet += 1;
+                if self.quiet > 2 { CALM_TICK * 2 } else { CALM_TICK }
+            }
+            n => (KEEP_TICK * 2u32.pow((n - 1).min(10))).min(SEARCH_MAX),
+        };
+        self.next_round = Instant::now() + tick;
+    }
+
+    /// Something had changed in Sonar.
+    fn found(&mut self) {
+        if self.brisk() {
+            return;
+        }
+        self.missed += 1;
+        crate::paths::log(&format!("sonar: moved with nothing to tell it by ({})", self.missed));
+        if self.missed >= 2 {
+            self.always = true;
+            let _ = crate::paths::write_atomic(&self.file, "watched twice a second: its switches can't be told any other way here\n");
+        }
+        self.stir();
+    }
 }
 
 /// Keeping Sonar's devices between checks.
@@ -207,7 +324,7 @@ impl Keeper {
         if self.last.iter().all(Option::is_none) {
             return Vec::new(); // Nothing to compare with before the first round.
         }
-        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let get = |path: &str| request(&host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
         let Some(red) = get("/classicRedirections") else {
             *addr = None; // The next round looks for Sonar again.
             return Vec::new();
@@ -253,7 +370,7 @@ impl Keeper {
             *addr = discover();
         }
         let Some((host, port)) = addr.clone() else { return Vec::new() };
-        let get = |path: &str| request(false, &host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
+        let get = |path: &str| request(&host, port, "GET", path).filter(|(c, _)| *c == 200).map(|(_, b)| b);
         let (Some(lists), Some(red)) = (get("/fallbackSettings/lists"), get("/classicRedirections")) else {
             *addr = None; // Sonar restarted on another port, or is gone.
             return Vec::new();
@@ -281,7 +398,7 @@ impl Keeper {
             crate::paths::log(&format!("sonar keep {a:?}"));
             let mut ok = true;
             for p in sonar::act_paths(&a) {
-                ok &= matches!(request(false, &host, port, "PUT", &p), Some((200, _)));
+                ok &= matches!(request(&host, port, "PUT", &p), Some((200, _)));
                 // Sonar logs a warning past 3 calls in half a second.
                 std::thread::sleep(Duration::from_millis(150));
             }
@@ -322,7 +439,7 @@ fn short(name: &str) -> String {
 }
 
 /// SteelSeries GG (where Sonar's Device Manager is) is the window in front.
-fn gg_in_front() -> bool {
+pub fn gg_in_front() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
@@ -345,16 +462,16 @@ fn gg_in_front() -> bool {
 }
 
 fn read_state(host: &str, port: u16) -> Option<State> {
-    let (code, devices) = request(false, host, port, "GET", "/audioDevices?onlyConnected=true")?;
+    let (code, devices) = request(host, port, "GET", "/audioDevices?onlyConnected=true")?;
     if code != 200 {
         return None;
     }
-    let (code, redirections) = request(false, host, port, "GET", "/classicRedirections")?;
+    let (code, redirections) = request(host, port, "GET", "/classicRedirections")?;
     if code != 200 {
         return None;
     }
     let r = sonar::parse_redirections(&redirections);
-    let master = request(false, host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
+    let master = request(host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
     Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None, notices: Vec::new(), saved: None })
 }
 
@@ -365,11 +482,10 @@ fn discover() -> Option<(String, u16)> {
     let i = props.find(key)? + key.len();
     let gg: String = props[i..].trim_start().trim_start_matches('"').chars().take_while(|c| *c != '"').collect();
     let (host, port) = split_host(&gg)?;
-    let (code, body) = request(true, &host, port, "GET", "/subApps")?;
-    if code != 200 {
-        return None;
-    }
-    let url = sonar::sonar_address(&body)?;
+    // The process for the question is only worth starting when GG is there to answer it.
+    let at = (host.as_str(), port).to_socket_addrs().ok()?.next()?;
+    drop(TcpStream::connect_timeout(&at, Duration::from_secs(1)).ok()?);
+    let url = sonar::sonar_address(&crate::apart::ask_gg(&host, port, "/subApps")?)?;
     split_host(url.trim_start_matches("http://").trim_end_matches('/'))
 }
 
@@ -378,11 +494,8 @@ fn split_host(s: &str) -> Option<(String, u16)> {
     Some((h.to_string(), p.parse().ok()?))
 }
 
-/// One HTTP request to a localhost service: (status, body). `https` is for GG's own address.
-fn request(https: bool, host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
-    if https {
-        return request_https(host, port, verb, path);
-    }
+/// One HTTP request to Sonar: (status, body).
+fn request(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
     // The connection to Sonar, and the address it goes to.
     thread_local!(static OPEN: RefCell<Option<(String, u16, BufReader<TcpStream>)>> = const { RefCell::new(None) });
     let text = http::request_text(verb, host, port, path);
@@ -422,8 +535,15 @@ fn ask(conn: &mut BufReader<TcpStream>, text: &str) -> std::io::Result<http::Rep
     http::read_reply(conn)
 }
 
-/// The same over HTTPS (WinHTTP) without certificate checks, used only for GG's own self-signed
-/// localhost endpoint.
+/// GG's own address over HTTPS, in the process `apart` starts for it. Its certificate is
+/// self-signed, so it isn't checked, and nothing but this PC is ever asked this way.
+pub(crate) fn ask_gg(host: &str, port: u16, path: &str) -> Option<String> {
+    if host != "127.0.0.1" && host != "localhost" {
+        return None;
+    }
+    request_https(host, port, "GET", path).filter(|(code, _)| *code == 200).map(|(_, body)| body)
+}
+
 fn request_https(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, String)> {
     unsafe {
         let session = WinHttpOpen(w!("LiteTray"), WINHTTP_ACCESS_TYPE_NO_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
@@ -467,5 +587,42 @@ fn request_https(host: &str, port: u16, verb: &str, path: &str) -> Option<(u32, 
         })();
         let _ = WinHttpCloseHandle(session);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sonar_is_asked_often_only_while_something_goes_on() {
+        let file = std::env::temp_dir().join(format!("litetray-pace-{}.txt", std::process::id()));
+        let mut p = Pace::new(file.clone());
+        assert_eq!(p.wait(true), WATCH_TICK);
+        let calm = |p: &mut Pace| {
+            p.brisk_until = Instant::now();
+            p.checked(true);
+        };
+        calm(&mut p);
+        assert!(p.wait(true) > CALM_TICK - Duration::from_secs(1) && !p.round_due());
+        p.stir();
+        assert!(p.wait(true) == WATCH_TICK && p.round_due());
+        // Not there: asked for less and less often, until something happens.
+        for _ in 0..12 {
+            p.checked(false);
+        }
+        assert!(p.wait(false) > SEARCH_MAX - Duration::from_secs(1));
+        p.stir();
+        p.checked(false);
+        assert!(p.wait(false) <= KEEP_TICK);
+        // Switches that come out of nowhere twice: watched all the time, also after a restart.
+        calm(&mut p);
+        p.found();
+        assert!(!p.always);
+        calm(&mut p);
+        p.found();
+        calm(&mut p);
+        assert!(p.wait(true) == WATCH_TICK && Pace::new(file.clone()).always);
+        let _ = std::fs::remove_file(file);
     }
 }

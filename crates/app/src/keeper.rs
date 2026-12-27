@@ -3,22 +3,32 @@
 //! Engine off leaves the same picture instead of the black default.
 //!
 //! It holds a handle to each process it watches. Windows tells it the moment TranslucentTB
-//! exits (a thread-pool wait), so it can restart it at once without polling. The process list
+//! exits (a thread-pool wait), so it can restart it at once without polling, and when a file in
+//! Wallpaper Engine's folder changed, as its config does with each new wallpaper. The process list
 //! is read only while it is still looking for a program (and then only the names of processes that
-//! are new since the last look), and Wallpaper Engine's config only
-//! when the file changed. With both found, it wakes once a minute (it used to take a process
-//! snapshot every 10 s).
+//! are new since the last look), and Wallpaper Engine's config only when the file changed. With
+//! all found and watched, it wakes by itself every ten minutes; with one of them not in use, once a
+//! minute.
 
 use litetray_core::keeper::{we_selection, RestartGuard};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use windows::core::HSTRING;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_LAST_WRITE};
+use windows::Win32::System::Threading::{OpenProcess, RegisterWaitForSingleObject, UnregisterWaitEx, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WT_EXECUTEONLYONCE};
+
 const TTB_FAMILY: &str = "28017CharlesMilette.TranslucentTB_v826wp6bftszj";
 /// While looking for a program (or waiting for a new wallpaper to settle).
 const TICK: Duration = Duration::from_secs(10);
-/// When every program it cares about is found and watched.
+/// When every program it cares about is found and watched, and Windows tells of all that matters.
+const QUIET_TICK: Duration = Duration::from_secs(600);
+/// When it is all found, but something of it has to be looked at.
 const SLOW_TICK: Duration = Duration::from_secs(60);
+/// Wallpaper Engine is looked for on every `TICK` this long, then on every `SLOW_TICK`.
+const LOOK_LONG: Duration = Duration::from_secs(600);
 /// TranslucentTB starts itself at sign-in; give it time before stepping in.
 const STARTUP_GRACE: Duration = Duration::from_secs(45);
 /// A new wallpaper needs a moment to load before it's photographed.
@@ -30,7 +40,7 @@ pub enum Cmd {
     Set { ttb: bool, wallpaper: bool },
     /// Explorer restarted (TaskbarCreated): TranslucentTB gets a fresh set of restarts.
     ExplorerRestarted,
-    /// A watched process exited (sent from the thread pool).
+    /// A watched process exited, or a watched folder changed (sent from the thread pool).
     Exited,
     Quit,
 }
@@ -59,11 +69,13 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             let mut guard = RestartGuard::default();
             let mut ttb_up_since: Option<Instant> = None;
             let mut wp = WallpaperState::load();
-            // TranslucentTB with an exit wait (it sends `Cmd::Exited`); Wallpaper Engine is only
-            // checked on each wake, as nothing needs doing the moment it closes.
+            // Both with an exit wait (it sends `Cmd::Exited`).
             let mut ttb_proc: Option<Watched> = None;
             let mut we_proc: Option<Watched> = None;
+            let mut we_folder = Folder::default();
             let mut finder = Finder::default();
+            // Since when it looks for a program without finding it.
+            let mut looking: Option<Instant> = None;
             let mut wait = TICK;
             loop {
                 match rx.recv_timeout(wait) {
@@ -77,6 +89,10 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 }
                 ttb_proc = ttb_proc.filter(|p| ttb && p.alive());
                 we_proc = we_proc.filter(|p| wallpaper && p.alive());
+                if we_proc.is_none() {
+                    // A folder someone listens to can't be deleted, say when it's uninstalled.
+                    we_folder = Folder::default();
+                }
                 let want_ttb = ttb && born.elapsed() > STARTUP_GRACE && ttb_installed();
                 let look_ttb = want_ttb && ttb_proc.is_none();
                 let look_we = wallpaper && we_proc.is_none();
@@ -113,11 +129,16 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 }
                 if wallpaper {
                     if we_proc.is_none() {
-                        we_proc = procs.iter().find(|(n, _)| n == "wallpaper64.exe" || n == "wallpaper32.exe").and_then(|&(_, pid)| Watched::open(pid, None));
+                        we_proc = procs.iter().find(|(n, _)| n == "wallpaper64.exe" || n == "wallpaper32.exe").and_then(|&(_, pid)| Watched::open(pid, Some(own_tx.clone())));
                     }
                     if let Some(p) = &we_proc {
-                        if wp.tick(p.pid) {
-                            on(Event::WallpaperSaved);
+                        if let Some(dir) = exe_dir(p.pid) {
+                            we_folder.watch(&dir, &own_tx);
+                            let seen = wp.seen.as_ref().map(|s| s.0);
+                            if wp.tick(&dir.join("config.json")) {
+                                on(Event::WallpaperSaved);
+                            }
+                            we_folder.told(seen != wp.seen.as_ref().map(|s| s.0));
                         }
                     }
                 }
@@ -125,64 +146,142 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 let ttb_settled = !want_ttb || ttb_proc.is_some() || guard.gave_up();
                 let we_settled = !wallpaper || (we_proc.is_some() && !wp.busy());
                 let starting = born.elapsed() <= STARTUP_GRACE && ttb;
-                wait = if ttb_settled && we_settled && !starting && !ttb_unwatched { SLOW_TICK } else { TICK };
+                let settled = ttb_settled && we_settled && !starting && !ttb_unwatched;
+                // A program that isn't used at the moment is looked for once a minute as well.
+                let we_missing = wallpaper && we_proc.is_none();
+                looking = looking.filter(|_| we_missing).or(we_missing.then(Instant::now));
+                let missing_long = ttb_settled && !starting && !ttb_unwatched && looking.is_some_and(|t| t.elapsed() > LOOK_LONG);
+                // Nothing is left to look at: TranslucentTB's end and a new wallpaper are told.
+                let told = (!ttb || ttb_proc.is_some()) && (!wallpaper || we_folder.watched());
+                wait = if settled && told { QUIET_TICK } else if settled || missing_long { SLOW_TICK } else { TICK };
             }
         })
         .expect("keeper thread");
     tx
 }
 
-/// A process the keeper holds a handle to. With `on_exit`, Windows sends `Cmd::Exited` from the
-/// thread pool when it ends.
-struct Watched {
-    pid: u32,
-    handle: windows::Win32::Foundation::HANDLE,
-    /// The registered wait and its boxed sender (freed after the wait is unregistered).
-    wait: Option<(windows::Win32::Foundation::HANDLE, *mut Sender<Cmd>)>,
+/// Has Windows send `Cmd::Exited` from its thread pool, once, when a handle is signalled.
+struct Signal {
+    wait: HANDLE,
+    /// The boxed sender (freed after the wait is unregistered).
+    ctx: *mut Sender<Cmd>,
 }
 
-unsafe extern "system" fn on_exit(ctx: *mut core::ffi::c_void, _timed_out: bool) {
+unsafe extern "system" fn on_signal(ctx: *mut core::ffi::c_void, _timed_out: bool) {
     let tx = unsafe { &*(ctx as *const Sender<Cmd>) };
     let _ = tx.send(Cmd::Exited);
 }
 
+impl Signal {
+    fn of(handle: HANDLE, tx: Sender<Cmd>) -> Option<Self> {
+        let ctx = Box::into_raw(Box::new(tx));
+        let mut wait = HANDLE::default();
+        match unsafe { RegisterWaitForSingleObject(&mut wait, handle, Some(on_signal), Some(ctx as *const _), INFINITE, WT_EXECUTEONLYONCE) } {
+            Ok(()) => Some(Signal { wait, ctx }),
+            Err(_) => {
+                drop(unsafe { Box::from_raw(ctx) });
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Signal {
+    fn drop(&mut self) {
+        unsafe {
+            // INVALID_HANDLE_VALUE: return only once a running callback has finished, so the
+            // sender it uses can be freed.
+            let _ = UnregisterWaitEx(self.wait, Some(INVALID_HANDLE_VALUE));
+            drop(Box::from_raw(self.ctx));
+        }
+    }
+}
+
+fn signalled(handle: HANDLE) -> bool {
+    unsafe { WaitForSingleObject(handle, 0) == WAIT_OBJECT_0 }
+}
+
+/// A process the keeper holds a handle to.
+struct Watched {
+    pid: u32,
+    /// Tells when it ends, if that matters. Goes before the handle it waits on.
+    exit: Option<Signal>,
+    handle: HANDLE,
+}
+
 impl Watched {
     fn open(pid: u32, on_exit_tx: Option<Sender<Cmd>>) -> Option<Self> {
-        use windows::Win32::System::Threading::*;
-        unsafe {
-            let handle = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut w = Watched { pid, handle, wait: None };
-            if let Some(tx) = on_exit_tx {
-                let ctx = Box::into_raw(Box::new(tx));
-                let mut wait = windows::Win32::Foundation::HANDLE::default();
-                if RegisterWaitForSingleObject(&mut wait, handle, Some(on_exit), Some(ctx as *const _), INFINITE, WT_EXECUTEONLYONCE).is_ok() {
-                    w.wait = Some((wait, ctx));
-                } else {
-                    drop(Box::from_raw(ctx));
-                }
-            }
-            Some(w)
-        }
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        Some(Watched { pid, exit: on_exit_tx.and_then(|tx| Signal::of(handle, tx)), handle })
     }
 
     fn alive(&self) -> bool {
-        use windows::Win32::Foundation::WAIT_TIMEOUT;
-        unsafe { windows::Win32::System::Threading::WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
+        !signalled(self.handle)
     }
 }
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-        unsafe {
-            if let Some((wait, ctx)) = self.wait.take() {
-                // INVALID_HANDLE_VALUE: return only once a running callback has finished, so the
-                // sender it uses can be freed.
-                let _ = windows::Win32::System::Threading::UnregisterWaitEx(wait, Some(INVALID_HANDLE_VALUE));
-                drop(Box::from_raw(ctx));
-            }
-            let _ = CloseHandle(self.handle);
+        self.exit = None;
+        let _ = unsafe { CloseHandle(self.handle) };
+    }
+}
+
+/// How often in a row the folder may change without a new wallpaper before it isn't worth hearing.
+const IDLE_NEWS: u32 = 20;
+
+/// Wallpaper Engine's folder: Windows tells when a file in it was written.
+#[derive(Default)]
+struct Folder {
+    dir: PathBuf,
+    change: Option<HANDLE>,
+    signal: Option<Signal>,
+    /// It told of something at this wake; how often that was for nothing.
+    news: bool,
+    idle: u32,
+}
+
+impl Folder {
+    /// Watches `dir` from now on; whatever changed until now is to be read after this.
+    fn watch(&mut self, dir: &std::path::Path, tx: &Sender<Cmd>) {
+        if self.dir != dir {
+            self.close();
+            (self.dir, self.idle) = (dir.to_path_buf(), 0);
+            self.change = unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE) }.ok();
         }
+        let Some(change) = self.change else { return };
+        self.news = signalled(change);
+        if self.news {
+            self.signal = None;
+            if unsafe { FindNextChangeNotification(change) }.is_err() || self.idle >= IDLE_NEWS {
+                return self.close();
+            }
+        }
+        if self.signal.is_none() {
+            self.signal = Signal::of(change, tx.clone());
+        }
+    }
+
+    /// Whether what it told of was a changed config.
+    fn told(&mut self, useful: bool) {
+        self.idle = if useful { 0 } else { self.idle + self.news as u32 };
+    }
+
+    fn watched(&self) -> bool {
+        self.signal.is_some()
+    }
+
+    fn close(&mut self) {
+        self.signal = None;
+        if let Some(c) = self.change.take() {
+            let _ = unsafe { FindCloseChangeNotification(c) };
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -226,9 +325,8 @@ impl WallpaperState {
     }
 
     /// True when a snapshot was taken and set.
-    fn tick(&mut self, pid: u32) -> bool {
-        let Some(cfg) = exe_dir(pid).map(|d| d.join("config.json")) else { return false };
-        let Some(sel) = self.selection(&cfg) else {
+    fn tick(&mut self, cfg: &std::path::Path) -> bool {
+        let Some(sel) = self.selection(cfg) else {
             return false;
         };
         if self.done.as_deref() == Some(sel.as_str()) {
@@ -382,6 +480,32 @@ mod tests {
         assert!(pids().binary_search(&me).is_ok());
         let (name, _) = processes().into_iter().find(|(_, p)| *p == me).unwrap();
         assert!(crate::audio::exe_path(me).unwrap().to_lowercase().ends_with(&format!("\\{name}")));
+    }
+
+    #[test]
+    fn a_new_config_is_told_and_endless_news_is_not() {
+        let dir = std::env::temp_dir().join(format!("litetray-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = channel();
+        let mut f = Folder::default();
+        f.watch(&dir, &tx);
+        assert!(f.watched() && rx.recv_timeout(Duration::from_millis(300)).is_err());
+        for _ in 0..2 {
+            std::fs::write(dir.join("config.json"), "{}").unwrap();
+            assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Cmd::Exited)));
+            f.watch(&dir, &tx);
+            f.told(true);
+            assert!(f.watched() && f.idle == 0);
+        }
+        for i in 0..60 {
+            std::fs::write(dir.join("log.txt"), i.to_string()).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+            f.watch(&dir, &tx);
+            f.told(false);
+        }
+        assert!(!f.watched());
+        drop(f);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

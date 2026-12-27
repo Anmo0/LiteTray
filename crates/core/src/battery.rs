@@ -3,7 +3,7 @@
 //! Solaar (Logitech HID++ 2.0), HeadsetControl (SteelSeries, HyperX and Corsair headsets),
 //! the DualShock 4 report layout documented by the Linux hid-sony driver.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Reading {
     pub percent: u8,
     pub charging: bool,

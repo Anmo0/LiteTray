@@ -5,7 +5,23 @@ fn main() {
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("slint");
     write_version_header();
+    load_when_used();
     embed_resource::compile("litetray.rc", embed_resource::NONE).manifest_optional().expect("resources");
+}
+
+/// Windows' libraries that only the windows, the monitors, a controller or an update need are loaded
+/// when first used, not at start: LiteTray sits in the tray without them nearly all the time.
+fn load_when_used() {
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if !msvc || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    for dll in ["bcrypt", "comctl32", "comdlg32", "coremessaging", "d2d1", "d3d11", "dcomp", "dwmapi", "dwrite", "dxgi", "dxva2", "gdiplus", "hid", "imm32", "mscms", "opengl32", "powrprof", "propsys", "psapi", "rstrtmgr", "setupapi", "shcore", "shlwapi", "uiautomationcore", "uxtheme", "version", "windowscodecs", "winhttp", "winmm", "wtsapi32", "xinput1_4", "xinput9_1_0"] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
+    }
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    // A library that isn't used at all is no reason for a warning.
+    println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
 }
 
 /// The version the exe reports: the release tag when the release workflow sets

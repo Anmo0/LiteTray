@@ -52,7 +52,32 @@ fn render(svg: &str, size: u32) -> resvg::tiny_skia::Pixmap {
     pm
 }
 
-/// ICO with PNG-compressed entries (supported for every size since Vista).
+/// One entry as a bitmap: drawing the tray icon from a PNG one would bring Windows' picture library
+/// into the process, for good. The largest stays a PNG, being the only one worth compressing.
+fn bitmap(pm: &resvg::tiny_skia::Pixmap) -> Vec<u8> {
+    let n = pm.width();
+    let mut out = Vec::new();
+    for v in [40, n, 2 * n, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let row = |y: u32| (0..n).map(move |x| pm.pixel(x, y).unwrap().demultiply());
+    for y in (0..n).rev() {
+        for c in row(y) {
+            out.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+        }
+    }
+    // The mask from before icons had an alpha channel: set where nothing is.
+    for y in (0..n).rev() {
+        let mut bits = vec![0u8; n.div_ceil(32) as usize * 4];
+        for (x, _) in row(y).enumerate().filter(|(_, c)| c.alpha() == 0) {
+            bits[x / 8] |= 0x80 >> (x % 8);
+        }
+        out.extend_from_slice(&bits);
+    }
+    out
+}
+
+/// ICO from entries that are bitmaps or PNGs.
 fn ico(entries: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut out = vec![0, 0, 1, 0];
     out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
@@ -80,7 +105,13 @@ fn main() {
         let name = if awake { "litetray_awake" } else { "litetray" };
         let (big, small) = (svg(false, awake), svg(true, awake));
         std::fs::write(format!("assets/{name}.svg"), &big).unwrap();
-        let entries: Vec<(u32, Vec<u8>)> = sizes.iter().map(|&n| (n, render(if n <= 24 { &small } else { &big }, n).encode_png().unwrap())).collect();
+        let entries: Vec<(u32, Vec<u8>)> = sizes
+            .iter()
+            .map(|&n| {
+                let pm = render(if n <= 24 { &small } else { &big }, n);
+                (n, if n < 256 { bitmap(&pm) } else { pm.encode_png().unwrap() })
+            })
+            .collect();
         std::fs::write(format!("assets/{name}.ico"), ico(&entries)).unwrap();
         if !awake {
             std::fs::write("assets/litetray_small.svg", &small).unwrap();

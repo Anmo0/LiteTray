@@ -13,13 +13,22 @@ pub(crate) fn measuring() -> String {
 
 impl App {
     pub(crate) fn refresh_tray(&mut self) {
+        if in_windows() {
+            return;
+        }
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
         let size = icon::tray_size(dpi);
         // The logo from the exe's resources (2 = with the Keep Awake dot); drawn glyph as fallback.
         let ic = unsafe {
             let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
             let id = if self.keep_awake { 2usize } else { 1 };
-            windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+            // As drawn for this size, at any of Windows' usual scales; the other call would load more
+            // than it draws.
+            if icon::LOGO_SIZES.contains(&size) {
+                LoadImageW(Some(hinst), PCWSTR(id as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0))
+            } else {
+                windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+            }
         }
         .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)));
         // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.
@@ -58,6 +67,9 @@ impl App {
     }
 
     pub(crate) fn show_notice(&self, n: &Notice, ms: u32) {
+        if in_windows() {
+            return self.tell(Act::Notice(n.clone(), ms));
+        }
         let Some(osd) = &self.osd else { return };
         let (work, dpi) = self.notice_place();
         osd.show(n, self.settings.notice_style, work, dpi, ms);
@@ -76,6 +88,9 @@ impl App {
 
 
     pub(crate) fn register_hotkeys(&mut self) {
+        if in_windows() {
+            return self.tell(Act::Hotkeys);
+        }
         unsafe {
             for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN, HK_MIC] {
                 let _ = UnregisterHotKey(Some(self.hwnd), id);
@@ -122,6 +137,9 @@ impl App {
 
     /// Reads whether the microphone is muted (it may have been muted elsewhere), for the tray icon.
     pub(crate) fn read_mic(&mut self) {
+        if in_windows() {
+            return self.tell(Act::ReadMic);
+        }
         if !self.settings.mic_mute {
             if self.mic_muted {
                 self.mic_muted = false;
@@ -142,6 +160,9 @@ impl App {
 
     /// Layout fix hotkeys; released while a full-screen game is in front.
     pub(crate) fn register_fix_hotkeys(&mut self) {
+        if in_windows() {
+            return self.tell(Act::Hotkeys);
+        }
         for id in HK_FIX {
             unsafe {
                 let _ = UnregisterHotKey(Some(self.hwnd), id);
@@ -170,6 +191,11 @@ impl App {
     }
 
     pub(crate) fn on_foreground_change(&mut self) {
+        // Sonar's Device Manager was opened, or left.
+        if self.sonar_kept && sonar::gg_in_front() != self.gg_in_front {
+            self.gg_in_front = !self.gg_in_front;
+            self.sonar_stirs();
+        }
         let full = layout_fix::foreground_is_fullscreen();
         if full != self.fix_suspended {
             self.fix_suspended = full;
@@ -189,6 +215,9 @@ impl App {
     pub(crate) fn set_keep_awake(&mut self, on: bool) {
         paths::log(&format!("keep awake {on}"));
         self.keep_awake = on;
+        if in_windows() {
+            return self.tell(Act::KeepAwake(on));
+        }
         sys::keep_awake(on);
         self.refresh_tray();
         self.update_flyout();
@@ -199,6 +228,9 @@ impl App {
         if self.apollo_busy {
             self.update_flyout();
             return;
+        }
+        if in_windows() {
+            return self.tell(Act::Apollo(on));
         }
         paths::log(&format!("apollo {on}"));
         self.apollo_busy = true;
@@ -261,12 +293,10 @@ impl App {
         let _ = self.audio.send(audio_thread::Cmd::Quit);
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
         let _ = self.sonar_tx.send(sonar::Cmd::Quit);
-        let _ = self.obs_tx.send(obs::Cmd::Quit);
         let _ = self.keeper_tx.send(keeper::Cmd::Quit);
-        let _ = self.updater_tx.send(updater::Cmd::Quit);
         sys::keep_awake(false);
         self.tray.remove();
-        let _ = slint::quit_event_loop();
+        pump::quit();
     }
 
     pub(crate) fn on_keeper(&mut self, e: keeper::Event) {
@@ -289,15 +319,52 @@ impl App {
 
     /// Asks GitHub when the last check is 3 days old (or never ran), if checks are on.
     pub(crate) fn maybe_check_updates(&mut self) {
+        if in_windows() {
+            return self.tell(Act::UpdateIfDue);
+        }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         if self.settings.check_updates && litetray_core::update::check_due(now, self.settings.last_update_check) {
-            let _ = self.updater_tx.send(updater::Cmd::Check { beta: self.settings.beta_updates });
+            self.updater_tx.send(updater::Cmd::Check { beta: self.settings.beta_updates });
+        }
+    }
+
+    /// Asks GitHub now.
+    pub(crate) fn check_updates(&mut self) {
+        if in_windows() {
+            return self.tell(Act::UpdateCheck);
+        }
+        self.updater_tx.send(updater::Cmd::Check { beta: self.settings.beta_updates });
+    }
+
+    /// Samples LiteTray's own CPU, memory and handles for ten minutes, then opens usage.txt.
+    pub(crate) fn measure_usage(&mut self) {
+        if in_windows() {
+            return self.tell(Act::Measure);
+        }
+        let started = usage::start(|text| {
+            let path = paths::dir().join("usage.txt");
+            let saved = paths::write_atomic(&path, &text).is_ok();
+            if saved {
+                let p: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain(Some(0)).collect();
+                open_uri(PCWSTR(p.as_ptr()));
+            }
+            post(move |a| {
+                a.usage_status = if saved { tr("Saved to usage.txt in LiteTray's settings folder.").into() } else { tr("Couldn't save usage.txt.").into() };
+                a.update_settings_window();
+            });
+        });
+        if started {
+            self.usage_status = measuring();
+            self.update_settings_window();
         }
     }
 
     pub(crate) fn install_update(&mut self) {
+        if in_windows() {
+            return self.tell(Act::UpdateInstall);
+        }
         if let Some(r) = self.update.clone() {
-            let _ = self.updater_tx.send(updater::Cmd::Install(r));
+            self.updater_tx.send(updater::Cmd::Install(r));
         }
     }
 

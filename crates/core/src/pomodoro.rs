@@ -10,13 +10,13 @@
 //! before went, and a focus that was stopped or skipped is never `Finished`.
 
 /// What the timer is counting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     Focus,
     Break,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum State {
     /// Waiting for a click to start a focus.
     Ready,
@@ -27,7 +27,7 @@ pub enum State {
 }
 
 /// How the round before went, while the timer waits.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Last {
     /// None yet, or its focus was skipped.
     #[default]
@@ -56,7 +56,7 @@ pub const MAX_BREAK_MIN: u32 = 60;
 /// One press of the controls adds or takes this many minutes.
 pub const STEP_MIN: u32 = 5;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pomodoro {
     pub state: State,
     pub last: Last,

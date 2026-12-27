@@ -38,7 +38,7 @@ pub mod glyph {
     pub const MOSQUE: char = '\0';
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Notice {
     pub glyph: char,
     /// The colour of the event, 0xRRGGBB.
