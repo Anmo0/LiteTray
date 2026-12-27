@@ -156,6 +156,8 @@ impl App {
         let step = self.headset_watch.step(seen);
         if seen != was_on {
             paths::log(&format!("headset {key} seen={seen}"));
+            // Sonar may move on this too, and its list be put back.
+            self.sonar_stirs();
         }
         let Some(sw) = step else { return };
         let name = match sw {

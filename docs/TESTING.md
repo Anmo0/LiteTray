@@ -199,7 +199,34 @@ For scale, on that machine: a Windows process that does nothing has 1.2 MB commi
 | Settings | Eight changes made by mouse: the same lines in `settings.ini` as v2.3.0 writes, and followed at once. Arabic to English: windows, menu and notices at once. |
 | Bug found and fixed | Settings opened in English when it was the first window of a fresh process. |
 | Ends | Exit from the menu leaves neither process nor strip. The windows' process killed: the next click opens the menu again (81 ms). The resident one killed: the windows go with it. |
-| Sonar moves its output | With a device change: the notice comes at once. With nothing to tell it by: after 57 s, and closely watched for good from the second time. |
 | Layout fix | Converted, and undone after its thread had gone. |
 | Update check | Answered from a process of its own. |
 | Not checked | What only the owner's PC has: the real Sonar, the Razer mouse, headsets, two monitors, brightness, audio outputs, a game in front. |
+
+### Sonar's switches shown at once (2026-12-27, evening)
+The owner turned down the late notice of a switch that nothing announces. LiteTray now listens to Sonar itself (ADR 0005), played here by a stand-in that says what other programs' notes say the real one does. From the switch to the notice on the screen:
+
+| Who moved Sonar | v2.3.0 | This version |
+|---|---|---|
+| Sonar itself, and it says so | 17-506 ms | 9-22 ms |
+| Nobody says so, from the first switch on, before Sonar has earned trust | 463-543 ms | 25-484 ms |
+| By hand in GG's window, trusted | up to 500 ms | 46-482 ms |
+| Sonar just started anew, trusted | up to 500 ms, once found | 23-221 ms |
+| Another program, saying nothing, nothing playing, trusted: the first time, and from then on | up to 500 ms | up to 30 s once (21 s here); then 25-505 ms, for good |
+
+| CPU of one core while idle | v2.3.0 | This version |
+|---|---|---|
+| Until Sonar has announced four moves | 0.037-0.044% | 0.030-0.035% |
+| From then on: second minute | 0.036% | 0.0023% |
+| From then on: five minutes, from the fifth on | 0.038% | 0.0027% |
+
+| The best saved output comes back (a wireless headset turned on) and Sonar doesn't move by itself: until LiteTray moves it | v2.3.0 | This version |
+|---|---|---|
+| Sonar says so | 2.5-4.7 s | 0.2 s |
+| Nobody says so | 1.8-4.3 s | up to 5 s, as before |
+
+If Sonar first announces its moves and then, trusted, goes silent, a headset turned off and on again within 30 seconds isn't noticed that one time.
+
+The five-minute figure of the table further up (0.0022%) was taken before this change. Two bugs these tests found, both fixed: after losing its trust Sonar's lists were still checked rarely for up to two minutes, and a check of the lists put the next look off by half a second.
+
+Not seen: the real Sonar saying it, and Windows' announcements of its streams (the test machine has no audio outputs).

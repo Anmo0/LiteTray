@@ -457,6 +457,14 @@ pub fn master_volume_path(v: f32) -> String {
     format!("/volumeSettings/classic/Master/Volume/{:.3}", v.clamp(0.0, 1.0))
 }
 
+/// Whether a message of Sonar's own (`/sock`: `{"event":"SONAR_EVENT_...","data":...}`) can mean
+/// that an output or mic moved, or that a device can or can't be used now. The kinds that come with
+/// volumes, apps starting to play and presets don't; one that isn't known counts.
+pub fn tells_of_a_move(message: &str) -> bool {
+    let event = message.split_once("\"event\"").and_then(|(_, r)| r.split('"').nth(1)).unwrap_or("");
+    !["VOLUME", "CHATMIX", "AUDIO_SESSION", "ROUTING", "CONFIG", "QUICKSET", "PLAYER", "RECORDING", "FEATURE"].iter().any(|w| event.contains(w))
+}
+
 /// Sonar's web server address from GG's `/subApps` reply ("http://127.0.0.1:53744").
 pub fn sonar_address(sub_apps: &str) -> Option<String> {
     let i = sub_apps.find("\"sonar\":")?;
@@ -471,6 +479,16 @@ mod tests {
     const DEVICES: &str = r#"[{"friendlyName":"SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)","id":"{0.0.0.00000000}.{29732a4e-56b5-43af-9c4b-57b4fa436ec6}","dataFlow":"render","role":"game","channels":8,"defaultRole":"multimedia","fwUpdateRequired":false,"state":"active","isVad":true},{"friendlyName":"Realtek Digital Output (2- Realtek(R) Audio)","id":"{0.0.0.00000000}.{2e9ae1e3-c151-48a5-a032-caa916b33cd0}","dataFlow":"render","role":"none","channels":2,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false},{"friendlyName":"Headphones (GAMING DONGLE)","id":"{0.0.0.00000000}.{7928d573-8f93-41fd-bb37-47e82f066201}","dataFlow":"render","role":"none","channels":2,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false},{"friendlyName":"VG27AQ3A (NVIDIA High Definition Audio)","id":"{0.0.0.00000000}.{879a2516-bd6a-4023-98fa-3adf289eb43c}","dataFlow":"render","role":"none","channels":2,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false},{"friendlyName":"Speakers (VB-Audio Voicemeeter VAIO)","id":"{0.0.0.00000000}.{88b25cde-2ac2-4ee8-ad89-ef64b88ee34d}","dataFlow":"render","role":"none","channels":2,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false},{"friendlyName":"Headphones (2- Arctis Nova 7)","id":"{0.0.0.00000000}.{ab2d9013-d334-43f3-94d0-96623e810ab1}","dataFlow":"render","role":"none","channels":2,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false},{"friendlyName":"Microphone (GAMING DONGLE)","id":"{0.0.1.00000000}.{79c82523-e736-4aca-af1b-456148567e39}","dataFlow":"capture","role":"none","channels":1,"defaultRole":"console","fwUpdateRequired":false,"state":"active","isVad":false}]"#;
 
     const REDIRECTIONS: &str = r#"[{"id":"aux","deviceId":"{0.0.0.00000000}.{879a2516-bd6a-4023-98fa-3adf289eb43c}","isRunning":true},{"id":"chat","deviceId":"{0.0.0.00000000}.{879a2516-bd6a-4023-98fa-3adf289eb43c}","isRunning":true},{"id":"game","deviceId":"{0.0.0.00000000}.{879a2516-bd6a-4023-98fa-3adf289eb43c}","isRunning":true},{"id":"media","deviceId":"{0.0.0.00000000}.{879a2516-bd6a-4023-98fa-3adf289eb43c}","isRunning":true},{"id":"mic","deviceId":"{0.0.1.00000000}.{e2de3060-3a75-4319-8c78-037d78c776e6}","isRunning":true}]"#;
+
+    #[test]
+    fn sonars_messages_about_moves_are_told_from_the_rest() {
+        for m in [r#"{"event":"SONAR_EVENT_REDIRECTION_STATUS_UPDATE","data":null}"#, r#"{"event": "SONAR_EVENT_FALLBACK_UPDATED", "data":{"game":[]}}"#, r#"{"event":"SONAR_EVENT_DEVICE_STATUS_UPDATE","data":{"id":"x"}}"#, r#"{"event":"SONAR_EVENT_SOMETHING_NEW"}"#, "?"] {
+            assert!(tells_of_a_move(m), "{m}");
+        }
+        for m in [r#"{"event":"SONAR_EVENT_VOLUME_DATA","data":{}}"#, r#"{"event":"EVENT_SONAR_CHATMIX_DATA"}"#, r#"{"event":"SONAR_EVENT_AUDIO_SESSION_OPENED_DATA"}"#, r#"{"event":"SONAR_EVENT_ROUTING_DATA"}"#] {
+            assert!(!tells_of_a_move(m), "{m}");
+        }
+    }
 
     #[test]
     fn outputs_are_the_real_render_devices_only() {

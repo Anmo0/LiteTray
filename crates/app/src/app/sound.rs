@@ -250,7 +250,7 @@ impl App {
         let _ = self.sonar_tx.send(sonar::Cmd::Keep(keep));
     }
 
-    /// Something Sonar may move on: it is watched closely for a while.
+    /// Something Sonar may move on: it is looked at at once.
     pub(crate) fn sonar_stirs(&self) {
         if self.sonar_kept {
             let _ = self.sonar_tx.send(sonar::Cmd::Stir);

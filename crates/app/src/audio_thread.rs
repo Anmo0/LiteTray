@@ -31,6 +31,8 @@ pub enum Cmd {
     WatchSonar(bool),
     /// From one of Sonar's own streams.
     SonarStream,
+    /// A process started to record from a microphone.
+    NewRecording(u32),
     Quit,
 }
 
@@ -64,6 +66,19 @@ impl IAudioSessionNotification_Impl for Watcher_Impl {
                     let _ = self.0.send(Cmd::NewSession(pid));
                 }
             }
+        }
+        Ok(())
+    }
+}
+
+/// The same on the microphones: only Sonar's own recording matters there (its mic moved).
+#[implement(IAudioSessionNotification)]
+struct Recorders(Sender<Cmd>);
+
+impl IAudioSessionNotification_Impl for Recorders_Impl {
+    fn OnSessionCreated(&self, s: Ref<IAudioSessionControl>) -> Result<()> {
+        if let Some(pid) = s.as_ref().and_then(|s| s.cast::<IAudioSessionControl2>().ok()).and_then(|c| unsafe { c.GetProcessId() }.ok()) {
+            let _ = self.0.send(Cmd::NewRecording(pid));
         }
         Ok(())
     }
@@ -129,6 +144,9 @@ struct Watching {
     new_sessions: IAudioSessionNotification,
     devices: Option<(IMMDeviceEnumerator, IMMNotificationClient)>,
     managers: Vec<IAudioSessionManager2>,
+    /// The microphones that are on, while Sonar is watched.
+    mics: Vec<IAudioSessionManager2>,
+    recorders: IAudioSessionNotification,
     streams: Vec<(IAudioSessionControl, IAudioSessionEvents)>,
     sonar: bool,
 }
@@ -137,39 +155,28 @@ impl Watching {
     fn new(audio: &Audio, tx: Sender<Cmd>) -> Self {
         let client: IMMNotificationClient = Devices(tx.clone()).into();
         let devices = unsafe { audio.enumerator().RegisterEndpointNotificationCallback(&client) }.is_ok().then(|| (audio.enumerator().clone(), client));
-        let mut w = Self { new_sessions: Watcher(tx.clone()).into(), tx, devices, managers: Vec::new(), streams: Vec::new(), sonar: false };
+        let mut w = Self { new_sessions: Watcher(tx.clone()).into(), recorders: Recorders(tx.clone()).into(), tx, devices, managers: Vec::new(), mics: Vec::new(), streams: Vec::new(), sonar: false };
         w.outputs(audio);
         w
     }
 
-    /// The outputs that are on now.
+    /// The outputs (and microphones) that are on now.
     fn outputs(&mut self, audio: &Audio) {
         self.drop_outputs();
-        unsafe {
-            let Ok(all) = audio.enumerator().EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return };
-            for i in 0..all.GetCount().unwrap_or(0) {
-                let Ok(d) = all.Item(i) else { continue };
-                let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
-                // Notifications are only delivered after the list has been enumerated once.
-                if let Ok(e) = m.GetSessionEnumerator() {
-                    let _ = e.GetCount();
-                }
-                if m.RegisterSessionNotification(&self.new_sessions).is_ok() {
-                    self.managers.push(m);
-                }
-            }
-        }
-        self.find_streams();
+        self.managers = managers(audio, eRender, &self.new_sessions);
+        self.find_streams(audio);
     }
 
-    /// Sonar's own streams on those outputs. Its mic side has none here; GG's window coming to the
-    /// front and devices coming and going announce that one.
-    fn find_streams(&mut self) {
+    /// Sonar's own streams on those outputs, and on the microphones.
+    fn find_streams(&mut self, audio: &Audio) {
         self.drop_streams();
         if !self.sonar {
-            return;
+            return self.drop_mics();
         }
-        for m in &self.managers {
+        if self.mics.is_empty() {
+            self.mics = managers(audio, eCapture, &self.recorders);
+        }
+        for m in self.managers.iter().chain(&self.mics) {
             unsafe {
                 let Ok(all) = m.GetSessionEnumerator() else { continue };
                 for i in 0..all.GetCount().unwrap_or(0) {
@@ -186,6 +193,12 @@ impl Watching {
         }
     }
 
+    fn drop_mics(&mut self) {
+        for m in self.mics.drain(..) {
+            let _ = unsafe { m.UnregisterSessionNotification(&self.recorders) };
+        }
+    }
+
     fn drop_streams(&mut self) {
         for (s, e) in self.streams.drain(..) {
             let _ = unsafe { s.UnregisterAudioSessionNotification(&e) };
@@ -194,6 +207,7 @@ impl Watching {
 
     fn drop_outputs(&mut self) {
         self.drop_streams();
+        self.drop_mics();
         for m in self.managers.drain(..) {
             let _ = unsafe { m.UnregisterSessionNotification(&self.new_sessions) };
         }
@@ -209,9 +223,30 @@ impl Drop for Watching {
     }
 }
 
+/// The devices of this kind that are on, each telling `who` of new sessions.
+fn managers(audio: &Audio, flow: EDataFlow, who: &IAudioSessionNotification) -> Vec<IAudioSessionManager2> {
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(all) = audio.enumerator().EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return out };
+        for i in 0..all.GetCount().unwrap_or(0) {
+            let Ok(d) = all.Item(i) else { continue };
+            let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            // Notifications are only delivered after the list has been enumerated once.
+            if let Ok(e) = m.GetSessionEnumerator() {
+                let _ = e.GetCount();
+            }
+            if m.RegisterSessionNotification(who).is_ok() {
+                out.push(m);
+            }
+        }
+    }
+    out
+}
+
 /// A process of SteelSeries' (Sonar's engine).
 fn is_sonar(pid: u32) -> bool {
-    pid != 0 && crate::audio::process_name(pid).is_some_and(|n| n.to_ascii_lowercase().starts_with("steelseries"))
+    // The list of every process only for one that won't say its name itself.
+    pid != 0 && crate::audio::exe_path(pid).or_else(|| crate::audio::process_name(pid)).is_some_and(|n| crate::sonar::of_steelseries(&n))
 }
 
 /// Starts the thread. `released` is the saved Pin Release flag; `emit` gets every event. `only_look`:
@@ -314,7 +349,13 @@ fn run(rx: Receiver<Cmd>, tx: Option<Sender<Cmd>>, mut released: bool, emit: imp
                     let _ = if released { p.release_pid(pid) } else { p.restore_pid(pid) };
                 }
                 if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
-                    w.find_streams();
+                    w.find_streams(&audio);
+                    emit(Event::SonarStirred);
+                }
+            }
+            Cmd::NewRecording(pid) => {
+                if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
+                    w.find_streams(&audio);
                     emit(Event::SonarStirred);
                 }
             }
@@ -329,7 +370,7 @@ fn run(rx: Receiver<Cmd>, tx: Option<Sender<Cmd>>, mut released: bool, emit: imp
             Cmd::WatchSonar(on) => {
                 if let Some(w) = watching.as_mut().filter(|w| w.sonar != on) {
                     w.sonar = on;
-                    w.find_streams();
+                    w.find_streams(&audio);
                 }
             }
             Cmd::SonarStream => emit(Event::SonarStirred),

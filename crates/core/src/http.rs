@@ -43,6 +43,18 @@ fn exactly(r: &mut impl BufRead, n: u64, into: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+/// What follows the headers, when the bytes at hand hold all of them.
+pub fn after_headers(reply: &[u8]) -> Option<&[u8]> {
+    reply.windows(4).position(|w| w == b"\r\n\r\n").map(|i| &reply[i + 4..])
+}
+
+/// Reads the reply to a `ws::greeting`: whether the server took it.
+pub fn switched(r: &mut impl BufRead) -> Result<bool> {
+    let status = line(r)?;
+    while !line(r)?.is_empty() {}
+    Ok(status.split(' ').nth(1) == Some("101"))
+}
+
 /// One reply, read to its end so the next one can follow on the same connection.
 pub fn read_reply(r: &mut impl BufRead) -> Result<Reply> {
     let status = line(r)?;
@@ -112,6 +124,15 @@ mod tests {
     fn a_closing_server_is_not_kept() {
         assert_eq!(read("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok").unwrap(), Reply { code: 200, body: "ok".into(), keep: false });
         assert_eq!(read("HTTP/1.1 200 OK\r\n\r\nall of it").unwrap(), Reply { code: 200, body: "all of it".into(), keep: false });
+    }
+
+    #[test]
+    fn the_body_is_found_and_a_switch_is_told_from_a_refusal() {
+        assert_eq!(after_headers(b"HTTP/1.1 200 OK\r\nDate: x\r\n\r\n[1]"), Some(&b"[1]"[..]));
+        assert_eq!(after_headers(b"HTTP/1.1 200 OK\r\nDate: x\r\n"), None);
+        let mut r = &b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\nxy"[..];
+        assert!(switched(&mut r).unwrap() && r == b"xy");
+        assert!(!switched(&mut &b"HTTP/1.1 404 Not Found\r\n\r\n"[..]).unwrap());
     }
 
     #[test]
