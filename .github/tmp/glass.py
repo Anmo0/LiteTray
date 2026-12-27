@@ -71,6 +71,15 @@ def pictures(exe,name):
             a.post(STRIP,a.strips() or 0,0); a.until("card open",True); time.sleep(1.5); alike(a,tag+"-card",a.windows()); a.post(STRIP,a.strips() or 0,0); a.until("shut",False); time.sleep(.6)
             a.key(0x11,0x12,0x26); time.sleep(.9); alike(a,tag+"-notice",notices(a)); a.until("shut",False); time.sleep(.3)
             open_settings(a); alike(a,tag+"-settings",a.windows()); log(a,6) if light+clear==0 else None; a.stop()
+def everything(a,what):
+    F=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM); d=C.windll.dwmapi; names={p:n for p,pp,n in ui.procs()}
+    def f(h,_):
+        r=W.RECT(); u.GetWindowRect(h,C.byref(r)); c=C.create_unicode_buffer(80); u.GetClassNameW(h,c,80); t=C.create_unicode_buffer(80); u.GetWindowTextW(h,t,80); p=W.DWORD(); u.GetWindowThreadProcessId(h,C.byref(p)); k=C.c_int(); d.DwmGetWindowAttribute(W.HWND(h),14,C.byref(k),4)
+        if u.IsWindowVisible(h) and r.right-r.left>30 and r.bottom-r.top>30: a.say(f"  {what} {names.get(p.value)} {p.value} {c.value!r} {t.value!r} {(r.left,r.top,r.right,r.bottom)} cloaked {k.value} ex {u.GetWindowLongW(h,-20)&0xffffffff:x}")
+        return True
+    u.EnumWindows(F(f),0)
+def who(exe,name):
+    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); everything(a,"before"); open_settings(a); everything(a,"settings"); shot(name+"-who1-d"); general(a); everything(a,"general"); shot(name+"-who2-d"); a.stop()
 def told(a): a.say("settings.ini: "+" ".join(l.strip() for l in open(a.ini,encoding="utf-8") if l.startswith("glass")))
 def notice(a,what): a.key(0x11,0x12,0x26); time.sleep(.9); alike(a,what+"-notice",notices(a))
 def menu(a,what):
@@ -107,5 +116,6 @@ def cold(exe,name):
 def general(a): a.click(1142,926); time.sleep(1.5)
 if __name__=="__main__":
     back=prepare(); time.sleep(3); what=sys.argv[1]
-    for exe,name in [("bin/main.exe","main"),("bin/new.exe","joined")]: globals()[what](exe,name)
+    l=[("bin/main.exe","main"),("bin/new.exe","joined")]
+    for exe,name in (l[::-1]+l if what=="who" else l): globals()[what](exe,name)
     back.kill()
