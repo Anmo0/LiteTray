@@ -7,6 +7,14 @@ Windows now blurs what is behind, live, on the graphics card. LiteTray paints a 
 - **Settings** uses the blur-behind accent of `SetWindowCompositionAttribute`. It is undocumented, as is the API of ADR 0002, and used by TranslucentTB among others. The documented system backdrop turns flat grey whenever the window isn't in front (tried on build 26300).
 - **Notices, the menu and the battery card** need rounder corners than Windows gives a window, and no window to see around or between their panes (owner, 2026-12-27: "why is there a square behind it?"), so each pane lies on one of `Windows.UI.Composition`'s host backdrop brush, which is documented.
 
+## How see-through, and in what colour (owner, 2026-12-27)
+
+Settings > General > Glass changes only the painted picture, so everything above stays as it is. The middle of the slider is the look the glass was designed with, pixel for pixel.
+
+- **Towards solid** the tone goes to one colour for whatever is behind.
+- **Towards clear** the tone alone can't go much further: white text over a white page needs 4.5 to 1, and the menu was there already. So the panes of the notices, the menu and the battery card look at the blur through one more effect of the compositor (Direct2D's gamma transfer): it makes what is behind up to 1.6 times stronger and stops at white (on light glass, at black). More shows, and the brightest it can get stays the same. The blur of the Settings window takes no effects; there the tone, and the cards on it, get thinner.
+- **A picked colour** is laid on by its hue only, at the lightness the glass had (`glass::dyed` keeps the WCAG luminance), so text reads on every colour as it did without one.
+
 ## Consequences
 - With "Transparency effects" off, or if a Windows build drops the accent, the windows are solid.
 - The glass no longer bends what is behind it at its edges.
