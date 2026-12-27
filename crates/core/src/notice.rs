@@ -431,11 +431,14 @@ pub fn paint(l: &Laid) -> Picture {
     // The Settings window's glass, with a notice's shadow.
     let mat = Material { shadow: n.shadow, shadow_size: n.shadow_size, shadow_y: n.shadow_y, ..Material::panel(&Look { dark: !light, solid: l.solid, scale: l.scale, clear: l.clear, tint: l.glass_tint }) };
     let (body, veil) = if l.glass { VEIL[light as usize] } else { (0x1B1C20, 1.0) };
-    let body = match l.glass_tint {
-        Some(c) if l.glass => glass::dyed(if light { 0.90 } else { 0.07 }, c),
-        _ => rgb(body),
+    let thin = THIN[light as usize];
+    // A picked colour lies a little lighter and thicker on dark glass, or it would look black.
+    let (body, veil, thin) = match l.glass_tint {
+        Some(c) if l.glass && light => (glass::dyed(0.90, c), veil, thin),
+        Some(c) if l.glass => (glass::dyed(0.125, c), veil + 0.07, thin + 0.07),
+        _ => (rgb(body), veil, thin),
     };
-    let (body, veil) = (body, if l.solid { veil.max(0.97) } else if l.glass { veil + (1.0 - veil) * l.clear.less() + (THIN[light as usize] - veil) * l.clear.more() } else { veil });
+    let veil = if l.solid { veil.max(0.97) } else if l.glass { veil + (1.0 - veil) * l.clear.less() + (thin - veil) * l.clear.more() } else { veil };
     let (ox, oy) = (m as f32, m as f32);
     let shape = Shape::new(ox, oy, l.w as f32, l.h as f32, l.radius);
     let half = shape.hw.min(shape.hh);
