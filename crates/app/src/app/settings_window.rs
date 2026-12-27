@@ -150,6 +150,7 @@ impl App {
         }
         if self.settings_win.is_none() {
             let Ok(w) = SettingsWindow::new() else { return };
+            speak(lang::arabic());
             wire_settings(&w);
             follow(&w);
             if let Some(page) = self.settings_left {
