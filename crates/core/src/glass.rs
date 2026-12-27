@@ -28,6 +28,142 @@ pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How see-through the glass is, as picked in Settings: 0 solid, 50 as it was designed (everyone who
+/// never moves the slider), 100 the clearest. Text reads at every step: the glass only goes as far
+/// as 4.5 to 1 allows over black and over white, and gets the rest from `lens`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clear(u8);
+
+impl Default for Clear {
+    fn default() -> Clear {
+        Clear::DESIGNED
+    }
+}
+
+impl Clear {
+    const MIDDLE: u8 = 50;
+    pub const DESIGNED: Clear = Clear(Clear::MIDDLE);
+
+    pub fn new(percent: u8) -> Clear {
+        Clear(percent.min(100))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    /// The way from the middle to solid, 0 to 1.
+    pub fn less(self) -> f32 {
+        (1.0 - self.0 as f32 / Clear::MIDDLE as f32).max(0.0)
+    }
+
+    /// The way from the middle to the clearest, 0 to 1.
+    pub fn more(self) -> f32 {
+        (self.0 as f32 / Clear::MIDDLE as f32 - 1.0).max(0.0)
+    }
+
+    /// What Windows does to the live blur before the tone lies over it, as (strength, offset) of
+    /// each colour: on dark glass it is made brighter and stops at white, on light glass darker and
+    /// stops at black. More shows, and the brightest (darkest) there can be stays what it was.
+    /// None: the blur as it is.
+    pub fn lens(self, dark: bool) -> Option<(f32, f32)> {
+        let strength = 1.0 + 0.6 * self.more();
+        (strength > 1.0).then_some((strength, if dark { 0.0 } else { 1.0 - strength }))
+    }
+}
+
+/// What stands in for the screen where there is no blur.
+fn solid_ground(dark: bool) -> f32 {
+    if dark { 0.12 } else { 0.85 }
+}
+
+/// What all glass in a window has in common.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub dark: bool,
+    /// There is no live blur under it (transparency effects are off).
+    pub solid: bool,
+    pub scale: f32,
+    pub clear: Clear,
+    /// The colour picked for the glass. None: LiteTray's own.
+    pub tint: Option<Rgb>,
+}
+
+impl Look {
+    /// What a material makes of black and of white behind it, given as greys: from one tone for
+    /// both (solid), over what it was designed with, to `most`.
+    fn range(&self, designed: (f32, f32), most: (f32, f32)) -> (Rgb, Rgb) {
+        // White can't be coloured, nor can black: a picked colour gets a little room at that end.
+        let room = |r: (f32, f32)| match self.tint {
+            None => r,
+            Some(_) if self.dark => (r.0 + 0.06, r.1),
+            Some(_) => (r.0, r.1 - 0.09),
+        };
+        let (designed, most) = (room(designed), room(most));
+        // With nothing to see through it, it is the same at every step.
+        let clear = if self.solid { Clear::default() } else { self.clear };
+        let tone = designed.0 + (designed.1 - designed.0) * solid_ground(self.dark);
+        let to = |v: f32, most: f32| v + (tone - v) * clear.less() + (most - v) * clear.more();
+        let (black, white) = (to(designed.0, most.0), to(designed.1, most.1));
+        match self.tint {
+            Some(c) => (dyed(black, c), dyed(white, c)),
+            // A breath of blue in the dark, as in the app's cards.
+            None if self.dark => ([0.95, 1.0, 1.25].map(|t| (black * t).min(1.0)), [0.95, 1.0, 1.25].map(|t| white * (1.0 + (t - 1.0) * clear.less()))),
+            None => ([black; 3], [white; 3]),
+        }
+    }
+
+    /// The Settings window's ground between its panes.
+    fn ground(&self) -> (Rgb, Rgb) {
+        if self.dark { self.range((0.045, 0.43), (0.035, 0.455)) } else { self.range((0.62, 1.0), (0.50, 1.0)) }
+    }
+
+    /// That ground as one colour, for the title bar, which can't be glass.
+    pub fn bar(&self) -> Rgb {
+        let (black, white) = self.ground();
+        mix(black, white, solid_ground(self.dark))
+    }
+}
+
+fn linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+/// A grey in a colour, exactly as light as before to the eye: whatever colour is picked, text
+/// stands out from it as much as it did.
+pub fn dyed(grey: f32, colour: Rgb) -> Rgb {
+    let y = linear(grey);
+    // How much of the colour the glass takes on: a dark one shows less of it.
+    let deep = if grey < 0.5 { 0.85 } else { 0.65 };
+    let c = colour.map(linear);
+    let own = luma(c);
+    if own < 1e-4 {
+        return [grey; 3];
+    }
+    let mut full = c.map(|v| v * y / own);
+    let top = full.iter().copied().fold(0.0, f32::max);
+    if top > 1.0 {
+        // Too light for so pure a colour: paler, until it fits.
+        let t = (top - 1.0) / (top - y);
+        full = full.map(|v| v + (y - v) * t);
+    }
+    full.map(|v| {
+        let v = y + (v - y) * deep;
+        if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    })
+}
+
+/// The colours of a card on the Settings window's glass, top and bottom: LiteTray's own, or in the
+/// picked colour.
+pub fn card(dark: bool, tint: Option<Rgb>) -> [Rgb; 2] {
+    match (tint, dark) {
+        (None, true) => [rgb(0x20222A), rgb(0x0C0D12)],
+        (None, false) => [[1.0; 3]; 2],
+        (Some(c), true) => [dyed(0.15, c), dyed(0.09, c)],
+        (Some(c), false) => [dyed(0.965, c), dyed(0.955, c)],
+    }
+}
+
 pub fn rgb(c: u32) -> Rgb {
     [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0)
 }
@@ -87,7 +223,7 @@ pub struct Material {
     /// How wide its curved edge is.
     pub depth: f32,
     /// What it makes of black and of white behind it, so the text reads over both.
-    pub range: (f32, f32),
+    pub range: (Rgb, Rgb),
     pub rim: f32,
     pub glow: f32,
     /// The light that gathers inside the far edge, below and to the right.
@@ -101,11 +237,11 @@ pub struct Material {
 }
 
 impl Material {
-    /// Small panes over anything: the notices.
+    /// Small panes over anything: the light and shadow of the notices, which bring their own tone.
     pub fn notice(dark: bool, scale: f32) -> Material {
         Material {
             depth: 20.0 * scale,
-            range: if dark { (0.075, 0.45) } else { (0.60, 1.0) },
+            range: Default::default(),
             rim: if dark { 0.80 } else { 0.95 },
             glow: 0.20,
             halo: 0.30,
@@ -119,10 +255,11 @@ impl Material {
     }
 
     /// Large panes inside the Settings window.
-    pub fn panel(dark: bool, scale: f32) -> Material {
+    pub fn panel(look: &Look) -> Material {
+        let Look { dark, scale, .. } = *look;
         Material {
             depth: 24.0 * scale,
-            range: if dark { (0.045, 0.30) } else { (0.76, 1.0) },
+            range: if dark { look.range((0.045, 0.30), (0.035, 0.40)) } else { look.range((0.76, 1.0), (0.60, 1.0)) },
             shadow: if dark { 0.34 } else { 0.14 },
             // Many panes side by side: a strong inner light would read as dirt along every edge.
             glow: 0.05,
@@ -133,9 +270,10 @@ impl Material {
 
     /// The panes of the menu and the battery card, each on its own over anything: lighter than those
     /// of Settings, which have a window's tone around them (owner, 2026-12-27: too dark; then: see
-    /// more through them). As clear as white text over a white page allows.
-    pub fn float(dark: bool, scale: f32) -> Material {
-        Material { range: if dark { (0.07, 0.455) } else { (0.56, 1.0) }, ..Material::panel(dark, scale) }
+    /// more through them). As clear as white text over a white page allows: past the middle of the
+    /// slider it is `Clear::lens` that shows more.
+    pub fn float(look: &Look) -> Material {
+        Material { range: if look.dark { look.range((0.07, 0.455), (0.05, 0.455)) } else { look.range((0.56, 1.0), (0.50, 1.0)) }, ..Material::panel(look) }
     }
 
     /// The light on the pane, over whatever has been drawn on its body.
@@ -190,28 +328,27 @@ pub fn grain(x: i32, y: i32) -> f32 {
 }
 
 /// The glass of a window (Settings), to lay over the live blur: premultiplied RGBA
-/// bytes, with thick panes (x, y, w, h, radius) on it. `solid` when there is no blur under it.
-pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32) -> Vec<u8> {
-    paint(w, h, panes, dark, solid, scale, false)
+/// bytes, with thick panes (x, y, w, h, radius) on it.
+pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look) -> Vec<u8> {
+    paint(w, h, panes, look, false)
 }
 
 /// Panes that stand alone (the menu, the battery card): between them there is nothing but their
-/// shadows, no window to see. `solid` as in `window`, with a window's ground.
-pub fn floating(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32) -> Vec<u8> {
-    paint(w, h, panes, dark, solid, scale, !solid)
+/// shadows, no window to see. A solid one has a window's ground.
+pub fn floating(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look) -> Vec<u8> {
+    paint(w, h, panes, look, !look.solid)
 }
 
-fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid: bool, scale: f32, alone: bool) -> Vec<u8> {
+fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, alone: bool) -> Vec<u8> {
+    let Look { dark, solid, scale, .. } = look;
     // Alone, what is behind shows as it is.
-    let base = if alone { (0.0, 1.0) } else if dark { (0.045, 0.43) } else { (0.62, 1.0) };
-    // A breath of blue in the dark, as in the app's cards.
-    let tone = if dark { [0.95, 1.0, 1.25] } else { [1.0; 3] };
-    let m = if alone { Material::float(dark, scale) } else { Material::panel(dark, scale) };
+    let base = if alone { ([0.0; 3], [1.0; 3]) } else { look.ground() };
+    let m = if alone { Material::float(&look) } else { Material::panel(&look) };
     // A shadow cut off at the window's edge would show that edge.
     let fade = |x: f32, y: f32| if alone { smooth(0.0, 9.0 * scale, x.min(y).min(w as f32 - x).min(h as f32 - y)) } else { 1.0 };
     let panes: Vec<Shape> = panes.iter().map(|p| Shape::new(p.0, p.1, p.2, p.3, p.4)).collect();
     let reach = m.shadow_size * 2.2 + m.shadow_y;
-    let of = |range: (f32, f32), back: f32| tone.map(|t| (range.0 * t).min(1.0) * (1.0 - back) + range.1 * back);
+    let of = |range: (Rgb, Rgb), back: f32| -> Rgb { std::array::from_fn(|i| range.0[i] * (1.0 - back) + range.1[i] * back) };
     let row = |y: i32, out: &mut [u8]| {
         let py = y as f32 + 0.5;
         let here: Vec<&Shape> = panes.iter().filter(|p| (py - p.cy).abs() < p.hh + reach).collect();
@@ -232,7 +369,7 @@ fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], dark: bool, solid:
             };
             // Over black it is the glass's own light; what white behind adds is what it lets through.
             let (c, a) = if solid {
-                (over(if dark { 0.12 } else { 0.85 }), 1.0)
+                (over(solid_ground(dark)), 1.0)
             } else {
                 let (c, w) = (over(0.0), over(1.0));
                 (c, 1.0 - ((0..3).map(|i| w[i] - c[i]).sum::<f32>() / 3.0).clamp(0.0, 1.0))
@@ -301,21 +438,75 @@ mod tests {
         std::array::from_fn(|i| p[i] as f32 / 255.0 + back * (1.0 - p[3] as f32 / 255.0))
     }
 
+    fn look(dark: bool, clear: u8) -> Look {
+        Look { dark, solid: false, scale: 1.0, clear: Clear::new(clear), tint: None }
+    }
+
+    /// LiteTray's own, then colours from every corner: pure, pale, dark, black and white.
+    fn tints() -> Vec<Option<Rgb>> {
+        let part = |i: u32| [0.0, 0.3, 1.0][i as usize % 3];
+        std::iter::once(None).chain((0..27).map(|i| Some([part(i), part(i / 3), part(i / 9)]))).collect()
+    }
+
+    fn lum(c: Rgb) -> f32 {
+        luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }))
+    }
+
+    /// White text on dark glass, black on light.
+    fn contrast(dark: bool, back: Rgb) -> f32 {
+        let (ink, b) = (if dark { 1.0 } else { 0.0 }, lum(back));
+        (f32::max(ink, b) + 0.05) / (f32::min(ink, b) + 0.05)
+    }
+
+    #[test]
+    fn text_reads_on_glass_of_every_colour() {
+        for tint in tints() {
+            for (dark, clear) in [true, false].into_iter().flat_map(|d| [0, 50, 100].map(|c| (d, c))) {
+                let look = Look { tint, ..look(dark, clear) };
+                let g = look.ground();
+                let cards = card(dark, tint).map(|c| if dark { contrast(dark, c) } else { contrast(dark, mix(g.0, c, 0.45)) });
+                for back in [g.0, g.1, look.bar(), Material::panel(&look).range.0, Material::panel(&look).range.1, Material::float(&look).range.0, Material::float(&look).range.1] {
+                    assert!(contrast(dark, back) >= 4.5, "dark {dark}, {clear}, {tint:?}: {}", contrast(dark, back));
+                }
+                assert!(cards.iter().all(|c| *c >= 7.0), "dark {dark}, {clear}, {tint:?}: {cards:?}");
+                assert!((0..3).all(|i| g.0[i] <= g.1[i] + 1e-4), "white behind is never darker than black");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picked_colour_shows() {
+        let blue = |c: Rgb| c[2] - c[0];
+        for dark in [true, false] {
+            let own = Look { tint: Some(rgb(0x3D7BFF)), ..look(dark, 50) }.ground();
+            let auto = look(dark, 50).ground();
+            assert!(blue(own.0) > blue(auto.0) + 0.08 && blue(own.1) > blue(auto.1) + 0.05, "dark {dark}: {own:?}");
+        }
+    }
+
     #[test]
     fn a_window_shows_what_is_behind_and_its_text_still_reads() {
-        let lum = |c: Rgb| luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
         for dark in [true, false] {
-            let px = window(400, 300, &[(20.0, 20.0, 200.0, 200.0, 16.0)], dark, false, 1.0);
-            assert_eq!(px.len(), 400 * 300 * 4);
-            assert!(px.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
-            // In the pane, and on the window beside it.
-            for (x, y) in [(120, 120), (320, 150)] {
-                let (black, white) = (seen(&px, 400, x, y, 0.0), seen(&px, 400, x, y, 1.0));
-                assert!(luma(white) - luma(black) > 0.2, "dark {dark}: lets the screen through");
-                for back in [black, white] {
-                    let (ink, b) = (if dark { 1.0 } else { 0.0 }, lum(back));
-                    let contrast = (f32::max(ink, b) + 0.05) / (f32::min(ink, b) + 0.05);
-                    assert!(contrast >= 4.5, "dark {dark} at {x}: {contrast}");
+            // How much the pane and the window beside it let through, step by step.
+            let mut before = [-1.0; 2];
+            for clear in [0, 25, 50, 75, 100] {
+                let px = window(400, 300, &[(20.0, 20.0, 200.0, 200.0, 16.0)], look(dark, clear));
+                assert_eq!(px.len(), 400 * 300 * 4);
+                assert!(px.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
+                for (i, (x, y)) in [(120, 120), (320, 150)].into_iter().enumerate() {
+                    let (black, white) = (seen(&px, 400, x, y, 0.0), seen(&px, 400, x, y, 1.0));
+                    let through = luma(white) - luma(black);
+                    assert!(through > before[i] + 0.01, "dark {dark} at {x}: {clear} is clearer than the step before");
+                    before[i] = through;
+                    match clear {
+                        0 => assert!(through < 0.01, "dark {dark}: solid"),
+                        50 => assert!(through > 0.2, "dark {dark}: lets the screen through"),
+                        _ => {}
+                    }
+                    for back in [black, white] {
+                        let c = contrast(dark, back);
+                        assert!(c >= 4.5, "dark {dark} at {x}, {clear}: {c}");
+                    }
                 }
             }
         }
@@ -323,9 +514,8 @@ mod tests {
 
     #[test]
     fn floating_panes_have_no_window_around_them() {
-        let lum = |c: Rgb| luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
-        for dark in [true, false] {
-            let px = floating(300, 300, &[(10.0, 10.0, 280.0, 130.0, 14.0), (10.0, 160.0, 280.0, 130.0, 14.0)], dark, false, 1.0);
+        for (dark, clear) in [true, false].into_iter().flat_map(|d| [0, 50, 100].map(|c| (d, c))) {
+            let px = floating(300, 300, &[(10.0, 10.0, 280.0, 130.0, 14.0), (10.0, 160.0, 280.0, 130.0, 14.0)], look(dark, clear));
             assert!(px.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
             // Nothing at all along the window's edge, corners included; only shadow between them.
             for i in 0..300 {
@@ -334,16 +524,30 @@ mod tests {
                 }
             }
             assert!(seen(&px, 300, 150, 150, 1.0)[0] > 0.45, "dark {dark}: the gap is open");
-            for back in [seen(&px, 300, 150, 75, 0.0), seen(&px, 300, 150, 75, 1.0)] {
-                let (ink, b) = (if dark { 1.0 } else { 0.0 }, lum(back));
-                assert!((f32::max(ink, b) + 0.05) / (f32::min(ink, b) + 0.05) >= 4.5, "dark {dark}: reads");
+            for back in [0.0, 1.0] {
+                assert!(contrast(dark, seen(&px, 300, 150, 75, back)) >= 4.5, "dark {dark}, {clear}: reads");
             }
         }
-        assert!(floating(60, 40, &[(5.0, 5.0, 30.0, 30.0, 8.0)], true, true, 1.0).chunks(4).all(|p| p[3] == 255), "solid without a blur");
+        assert!(floating(60, 40, &[(5.0, 5.0, 30.0, 30.0, 8.0)], Look { solid: true, ..look(true, 50) }).chunks(4).all(|p| p[3] == 255), "solid without a blur");
     }
 
     #[test]
-    fn without_a_blur_it_is_solid() {
-        assert!(window(60, 40, &[(5.0, 5.0, 30.0, 30.0, 8.0)], true, true, 1.0).chunks(4).all(|p| p[3] == 255));
+    fn without_a_blur_it_is_solid_and_the_same_at_every_step() {
+        let at = |clear| window(60, 40, &[(5.0, 5.0, 30.0, 30.0, 8.0)], Look { solid: true, ..look(true, clear) });
+        assert!(at(50).chunks(4).all(|p| p[3] == 255));
+        assert!(at(0) == at(50) && at(100) == at(50));
+    }
+
+    #[test]
+    fn the_lens_shows_more_and_keeps_the_limits() {
+        assert_eq!(Clear::default().percent(), 50);
+        assert_eq!(Clear::new(200).percent(), 100);
+        assert!(Clear::new(0).lens(true).is_none() && Clear::default().lens(false).is_none());
+        for dark in [true, false] {
+            let (k, plus) = Clear::new(100).lens(dark).unwrap();
+            let through = |v: f32| (v * k + plus).clamp(0.0, 1.0);
+            assert_eq!((through(0.0), through(1.0)), (0.0, 1.0), "black stays black, white stays white");
+            assert!(through(0.5) - through(0.45) > 0.05, "what lies between stands out more");
+        }
     }
 }

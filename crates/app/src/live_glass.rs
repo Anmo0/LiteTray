@@ -8,16 +8,19 @@
 //! resizes and minimizes with the window, corners included.
 
 use std::cell::RefCell;
-use windows::core::{s, w, Interface, Result, BOOL, PCWSTR};
+use windows::core::{implement, s, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR};
+use windows::Foundation::{IPropertyValue, PropertyValue};
+use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_HOSTBACKDROPBRUSH};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::Win32::System::WinRT::Graphics::Direct2D::{IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl, GRAPHICS_EFFECT_PROPERTY_MAPPING};
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, SpriteVisual};
+use windows::UI::Composition::{CompositionBrush, CompositionEffectFactory, CompositionEffectSourceParameter, CompositionRoundedRectangleGeometry, Compositor, SpriteVisual};
 use windows_numerics::Vector2;
 
 thread_local! {
@@ -36,6 +39,86 @@ fn maker() -> Result<Compositor> {
         *m = Some((c.clone(), queue));
         Ok(c)
     })
+}
+
+/// How the blur is strengthened (`litetray_core::glass::Clear::lens`). None: as it is.
+pub type Lens = Option<(f32, f32)>;
+
+thread_local! {
+    /// The last lens, kept because Windows builds a shader for it and the menu has to open at once.
+    static GROUND: RefCell<Option<((f32, f32), CompositionEffectFactory)>> = const { RefCell::new(None) };
+}
+
+/// Direct2D's gamma transfer, one of the effects Windows' compositor takes: every colour becomes
+/// strength x colour + offset, held between black and white.
+#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
+struct Transfer {
+    strength: f32,
+    offset: f32,
+    behind: IGraphicsEffectSource,
+}
+
+impl IGraphicsEffectSource_Impl for Transfer_Impl {}
+
+impl IGraphicsEffect_Impl for Transfer_Impl {
+    fn Name(&self) -> Result<HSTRING> {
+        Ok(HSTRING::from("Lens"))
+    }
+    fn SetName(&self, _: &HSTRING) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl IGraphicsEffectD2D1Interop_Impl for Transfer_Impl {
+    fn GetEffectId(&self) -> Result<GUID> {
+        // CLSID_D2D1GammaTransfer
+        Ok(GUID::from_u128(0x409444C4_C419_41A0_B0C1_8CD0C0A18E42))
+    }
+    fn GetNamedPropertyMapping(&self, _: &PCWSTR, _: *mut u32, _: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
+        Err(E_INVALIDARG.into())
+    }
+    fn GetPropertyCount(&self) -> Result<u32> {
+        Ok(17)
+    }
+    /// Amplitude, exponent, offset and "leave it alone" for red, green, blue and alpha, then
+    /// whether to hold the result between 0 and 1.
+    fn GetProperty(&self, i: u32) -> Result<IPropertyValue> {
+        let v = match i {
+            0 | 4 | 8 => PropertyValue::CreateSingle(self.strength),
+            1 | 5 | 9 | 12 | 13 => PropertyValue::CreateSingle(1.0),
+            2 | 6 | 10 => PropertyValue::CreateSingle(self.offset),
+            14 => PropertyValue::CreateSingle(0.0),
+            3 | 7 | 11 => PropertyValue::CreateBoolean(false),
+            15 | 16 => PropertyValue::CreateBoolean(true),
+            _ => return Err(E_INVALIDARG.into()),
+        };
+        v?.cast()
+    }
+    fn GetSource(&self, i: u32) -> Result<IGraphicsEffectSource> {
+        if i == 0 { Ok(self.behind.clone()) } else { Err(E_INVALIDARG.into()) }
+    }
+    fn GetSourceCount(&self) -> Result<u32> {
+        Ok(1)
+    }
+}
+
+/// The live blur, through the lens.
+fn blur(c: &Compositor, lens: Lens) -> Result<CompositionBrush> {
+    let plain = c.CreateHostBackdropBrush()?;
+    let Some((strength, offset)) = lens else { return plain.cast() };
+    let name = HSTRING::from("behind");
+    let factory = GROUND.with_borrow_mut(|g| match g {
+        Some((l, f)) if *l == (strength, offset) => Ok(f.clone()),
+        _ => {
+            let effect: IGraphicsEffect = Transfer { strength, offset, behind: CompositionEffectSourceParameter::Create(&name)?.cast()? }.into();
+            let f = c.CreateEffectFactory(&effect)?;
+            *g = Some(((strength, offset), f.clone()));
+            Ok::<_, windows::core::Error>(f)
+        }
+    })?;
+    let brush = factory.CreateBrush()?;
+    brush.SetSourceParameter(&name, &plain)?;
+    brush.cast()
 }
 
 /// Has Windows blur what lies behind `hwnd` wherever its picture is see-through, or stops it. False
@@ -78,12 +161,13 @@ pub struct Pane {
     /// Its size, and the size and place of the whole pane when this is only the part to be seen.
     size: (i32, i32),
     whole: (f32, f32, f32, f32),
+    lens: Lens,
 }
 
 impl Pane {
     /// An invisible pane; `place` shows it. An error where Windows has no live glass to give, also
     /// while "Transparency effects" are off.
-    pub fn new() -> Result<Pane> {
+    pub fn new(lens: Lens) -> Result<Pane> {
         if !crate::sys::transparency() {
             return Err(E_NOTIMPL.into());
         }
@@ -106,12 +190,27 @@ impl Pane {
                 Ok((target, glass, shape))
             })();
             match made {
-                Ok((target, glass, shape)) => Ok(Pane { hwnd, _target: target, glass, shape, size: (0, 0), whole: (0.0, 0.0, 0.0, 0.0) }),
+                Ok((target, glass, shape)) => {
+                    let mut p = Pane { hwnd, _target: target, glass, shape, size: (0, 0), whole: (0.0, 0.0, 0.0, 0.0), lens: None };
+                    p.look_through(lens);
+                    Ok(p)
+                }
                 Err(e) => {
                     let _ = DestroyWindow(hwnd);
                     Err(e)
                 }
             }
+        }
+    }
+
+    /// Changes how the blur shows, at once. It stays as it was where Windows can't.
+    pub fn look_through(&mut self, lens: Lens) {
+        if self.lens == lens {
+            return;
+        }
+        self.lens = lens;
+        if let Err(e) = maker().and_then(|c| self.glass.SetBrush(&blur(&c, lens)?)) {
+            crate::paths::log(&format!("glass: no lens: {e}"));
         }
     }
 
@@ -139,14 +238,14 @@ impl Pane {
 /// The live glass under a window whose panes stand alone (the menu, the battery card): one `Pane`
 /// each, so there is no blurred window to see around them.
 #[derive(Default)]
-pub struct Panes(Vec<Pane>);
+pub struct Panes(Vec<Pane>, Lens);
 
 impl Panes {
     /// Makes `n` of them, not shown yet. False where Windows has no live glass to give.
     pub fn ready(&mut self, n: usize) -> bool {
         self.0.truncate(n);
         while self.0.len() < n {
-            match Pane::new() {
+            match Pane::new(self.1) {
                 Ok(p) => self.0.push(p),
                 Err(_) => {
                     self.0.clear();
@@ -155,6 +254,12 @@ impl Panes {
             }
         }
         true
+    }
+
+    /// How the blur shows in all of them, and in those still to be made.
+    pub fn look_through(&mut self, lens: Lens) {
+        self.1 = lens;
+        self.0.iter_mut().for_each(|p| p.look_through(lens));
     }
 
     /// Puts them right under `above`, at these places in it (x, y, width, height, radius).

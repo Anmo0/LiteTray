@@ -97,6 +97,10 @@ pub struct Settings {
     /// Battery and update messages as on-screen notices too, instead of Windows
     /// notifications (which stay in the notification center).
     pub notice_all: bool,
+    /// How see-through the glass of every window and notice is (`glass::Clear`).
+    pub glass: crate::glass::Clear,
+    /// The colour picked for it, 0xRRGGBB. None: LiteTray's own (`auto`).
+    pub glass_colour: Option<u32>,
     /// Look of the Settings window, an index into SETTINGS_STYLES (owner, 2026-12-22: every
     /// new design offered, picked in Settings; the old look removed).
     pub settings_style: u32,
@@ -169,6 +173,8 @@ impl Default for Settings {
             mouse_on_card: false,
             notice_style: 0,
             notice_all: false,
+            glass: Default::default(),
+            glass_colour: None,
             settings_style: 0,
             low_battery: crate::battery::LOW_PERCENT,
             pomodoro: false,
@@ -235,6 +241,8 @@ impl Settings {
         o += &format!("mouse_on_card = {}\n", self.mouse_on_card);
         o += &format!("notice_style = {}\n", crate::notice::STYLES[(self.notice_style as usize).min(crate::notice::STYLES.len() - 1)]);
         o += &format!("notice_all = {}\n", self.notice_all);
+        o += &format!("glass = {}\n", self.glass.percent());
+        o += &format!("glass_colour = {}\n", self.glass_colour.map_or("auto".into(), |c| format!("#{c:06X}")));
         o += &format!("settings_style = {}\n", SETTINGS_STYLES[(self.settings_style as usize).min(SETTINGS_STYLES.len() - 1)]);
         o += &format!("low_battery = {}\n", self.low_battery);
         o += &format!("pomodoro = {}\npomodoro_focus = {}\npomodoro_break = {}\npomodoro_sound = {}\n", self.pomodoro, self.pomodoro_focus, self.pomodoro_break, self.pomodoro_sound);
@@ -364,6 +372,12 @@ impl Settings {
                             s.notice_style = i as u32;
                         }
                     }
+                    "glass" => {
+                        if let Ok(n) = v.parse::<u8>() {
+                            s.glass = crate::glass::Clear::new(n);
+                        }
+                    }
+                    "glass_colour" => s.glass_colour = v.strip_prefix('#').filter(|h| h.len() == 6).and_then(|h| u32::from_str_radix(h, 16).ok()),
                     "settings_style" => {
                         if let Some(i) = SETTINGS_STYLES.iter().position(|n| *n == v) {
                             s.settings_style = i as u32;
@@ -582,6 +596,8 @@ mod tests {
             mouse_on_card: true,
             notice_style: 2,
             notice_all: true,
+            glass: crate::glass::Clear::new(85),
+            glass_colour: Some(0x3D7BFF),
             settings_style: 1,
             low_battery: 20,
             pomodoro: true,
@@ -668,6 +684,12 @@ mod tests {
         assert!(!d.mouse_on_card, "the mouse's settings are off until turned on");
         // An update changes nobody's notices by itself; Settings opens on the live sidebar.
         assert_eq!((d.notice_style, d.notice_all, d.settings_style), (0, false, 0));
+        assert_eq!(d.glass.percent(), 50, "the glass as it was designed");
+        assert_eq!(Settings::from_text("[general]\nglass = 120\n").glass.percent(), 100);
+        assert_eq!(Settings::from_text("[general]\nglass = clear\n").glass, d.glass);
+        assert_eq!(d.glass_colour, None);
+        assert_eq!(Settings::from_text("[general]\nglass_colour = #3d7bff\n").glass_colour, Some(0x3D7BFF));
+        assert_eq!(Settings::from_text("[general]\nglass_colour = blue\n").glass_colour, None);
         let s = Settings::from_text("[general]\nnotice_style = ring\nsettings_style = board\n");
         assert_eq!((s.notice_style, s.settings_style), (3, 1));
         // The first look is gone (owner, 2026-12-22): who had it gets the live sidebar.

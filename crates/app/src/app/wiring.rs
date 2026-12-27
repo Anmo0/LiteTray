@@ -189,8 +189,18 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_notice_style_changed(|i| with_app(move |a| {
         a.settings.notice_style = (i.max(0) as u32).min(notice::STYLES.len() as u32 - 1);
         save_settings(&a.settings);
-        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), osd::SHORT_MS);
+        a.sample_notice();
     }));
+    // The glass follows the slider and the colours as they are moved.
+    w.on_glass_clear_moved(|v| with_app(move |a| {
+        a.settings.glass = litetray_core::glass::Clear::new(v.round().clamp(0.0, 100.0) as u8);
+        a.glass_picked();
+    }));
+    w.on_glass_colour_picked(|own, c| with_app(move |a| {
+        a.settings.glass_colour = (!own).then_some(c.as_argb_encoded() & 0xFF_FFFF);
+        a.glass_picked();
+    }));
+    w.on_open_transparency(|| open_uri(w!("ms-settings:personalization-colors")));
     w.on_notice_all_toggled(|on| with_app(move |a| {
         a.settings.notice_all = on;
         save_settings(&a.settings);

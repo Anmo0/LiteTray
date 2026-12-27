@@ -63,6 +63,11 @@ impl App {
         osd.show(n, self.settings.notice_style, work, dpi, ms);
     }
 
+    /// A message to see its look by.
+    pub(crate) fn sample_notice(&self) {
+        self.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), osd::SHORT_MS);
+    }
+
     /// The work area and scale of the notice monitor.
     pub(crate) fn notice_place(&self) -> (RECT, u32) {
         let target = ddc::displays().into_iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).as_deref() == Some(self.settings.notice_monitor.as_str()));

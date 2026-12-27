@@ -190,6 +190,15 @@ export global Prefs {
     in-out property <bool> notice-all;
     in property <[string]> monitor-names;
     in-out property <int> notice-monitor;
+    // The glass of the whole app: how see-through, 0 (solid) to 100, 50 as designed; its colour, or
+    // LiteTray's own; and whether Windows' transparency effects are off, which leaves it solid.
+    in property <float> glass-clear: 50;
+    in property <bool> glass-auto: true;
+    in property <color> glass-colour: #3d7bff;
+    in property <bool> glass-off;
+    callback glass-clear-moved(float);
+    callback glass-colour-picked(bool, color);
+    callback open-transparency();
     callback notice-style-changed(int);
     callback notice-all-toggled(bool);
     callback notice-monitor-changed(int);

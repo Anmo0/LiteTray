@@ -6,7 +6,7 @@
 //! Windows keeps blurring live right under the notice, and what is painted here is see-through.
 //! How much shows is set so the text reads whatever comes to lie behind it.
 
-use crate::glass::{self, mix, rgb, Material, Shape};
+use crate::glass::{self, mix, rgb, Look, Material, Rgb, Shape};
 
 /// The looks, as stored in settings.ini (owner, 2026-12-22: all of them, picked in Settings).
 /// "classic" is the app's own look (owner, 2026-12-24, in place of the flat pill it once was): a
@@ -201,6 +201,9 @@ pub struct Laid {
     pub light: bool,
     /// There is no live glass under it (transparency effects are off): nearly solid then.
     pub solid: bool,
+    /// How see-through the glass is, and the colour picked for it.
+    pub clear: glass::Clear,
+    pub glass_tint: Option<Rgb>,
 }
 
 impl Laid {
@@ -226,6 +229,8 @@ pub fn margin(scale: f32) -> i32 {
 /// The glass's own colour, dark and light, and how much of it lies over what shows through. Even
 /// white behind dark glass, or black behind light, leaves the text a contrast of 4.5 to 1.
 const VEIL: [(u32, f32); 2] = [(0x111217, 0.70), (0xF7F8FB, 0.70)];
+/// The least of it, dark and light, at the clear end of the slider in Settings.
+const THIN: [f32; 2] = [0.665, 0.60];
 
 /// How strong the light of the event's colour is around the icon.
 const LAMP: f32 = 0.24;
@@ -354,7 +359,7 @@ fn bar(style: u32, n: &Notice, scale: f32, max_w: i32, text: &mut TextFn) -> Lai
         p.push(Piece::Fill { r, radius: t as f32 / 2.0, color: WHITE, alpha: 0.2 });
         p.push(Piece::Fill { r: Rect { w: (r.w * l as i32 / 100).max(t), ..r }, radius: t as f32 / 2.0, color: if low { RED } else if own { n.tint } else { WHITE }, alpha: 1.0 });
     }
-    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else if own { 28.0 * scale } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p, hover: None, light: false, solid: false }
+    Laid { w, h, radius: if capsule { h as f32 / 2.0 } else if own { 28.0 * scale } else { 34.0 * scale }, glass: !capsule, scale, tint: n.tint, lamp: (left as f32 + icon_box as f32 / 2.0, h as f32 / 2.0, h as f32 * 1.05), pieces: p, hover: None, light: false, solid: false, clear: Default::default(), glass_tint: None }
 }
 
 fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
@@ -407,7 +412,7 @@ fn ring(n: &Notice, scale: f32, text: &mut TextFn) -> Laid {
         p.push(Piece::Button { r, kind: Kind::Close });
         p.push(Piece::Text { x: r.x + (r.w - cross.w) / 2, y: r.y + (r.h - cross.line_h) / 2, mask: cross, color: WHITE, alpha: 0.75 });
     }
-    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p, hover: None, light: false, solid: false }
+    Laid { w, h, radius: 40.0 * scale, glass: true, scale, tint: n.tint, lamp: (cx, cy, w as f32 * 0.55), pieces: p, hover: None, light: false, solid: false, clear: Default::default(), glass_tint: None }
 }
 
 /// The finished picture: premultiplied 0xAARRGGBB, the panel plus `margin` on every side.
@@ -424,9 +429,13 @@ pub fn paint(l: &Laid) -> Picture {
     let light = l.glass && l.light;
     let n = Material::notice(!light, l.scale);
     // The Settings window's glass, with a notice's shadow.
-    let mat = Material { shadow: n.shadow, shadow_size: n.shadow_size, shadow_y: n.shadow_y, ..Material::panel(!light, l.scale) };
+    let mat = Material { shadow: n.shadow, shadow_size: n.shadow_size, shadow_y: n.shadow_y, ..Material::panel(&Look { dark: !light, solid: l.solid, scale: l.scale, clear: l.clear, tint: l.glass_tint }) };
     let (body, veil) = if l.glass { VEIL[light as usize] } else { (0x1B1C20, 1.0) };
-    let (body, veil) = (rgb(body), if l.solid { veil.max(0.97) } else { veil });
+    let body = match l.glass_tint {
+        Some(c) if l.glass => glass::dyed(if light { 0.90 } else { 0.07 }, c),
+        _ => rgb(body),
+    };
+    let (body, veil) = (body, if l.solid { veil.max(0.97) } else if l.glass { veil + (1.0 - veil) * l.clear.less() + (THIN[light as usize] - veil) * l.clear.more() } else { veil });
     let (ox, oy) = (m as f32, m as f32);
     let shape = Shape::new(ox, oy, l.w as f32, l.h as f32, l.radius);
     let half = shape.hw.min(shape.hh);
@@ -536,6 +545,8 @@ pub fn paint(l: &Laid) -> Picture {
     for p in &l.pieces {
         let Piece::Text { x, y, mask, color, alpha } = p else { continue };
         let color = paint_of(*color);
+        // The quieter lines get stronger as the glass gets clearer.
+        let alpha = if l.glass && !l.solid { alpha + (1.0 - alpha) * 0.75 * l.clear.more() } else { *alpha };
         for my in 0..mask.h {
             for mx in 0..mask.w {
                 let (ox, oy) = (x + mx + m, y + my + m);
@@ -708,16 +719,36 @@ mod tests {
     }
 
     #[test]
+    fn the_glass_goes_from_solid_to_clearer() {
+        for style in 0..STYLES.len() as u32 - 1 {
+            for light in [false, true] {
+                let alpha = [0, 25, 50, 75, 100].map(|c| {
+                    let mut l = layout(style, &sample(), 1.0, 1440, &mut blocks);
+                    (l.light, l.clear) = (light, glass::Clear::new(c));
+                    let p = paint(&l);
+                    p.px[((p.h - 46) * p.w + p.w / 2) as usize] >> 24
+                });
+                assert_eq!(alpha[0], 255, "style {style}: solid");
+                assert!(alpha.windows(2).all(|a| a[0] > a[1]), "style {style}: {alpha:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_text_reads_whatever_comes_behind() {
         // The text takes its room but isn't drawn, to see what it would stand on.
         let mut unseen = |f: Face, px: i32, t: &str, m: i32, n: i32| { let b = blocks(f, px, t, m, n); Mask { a: vec![0; b.a.len()], ..b } };
         let lum = |c: glass::Rgb| glass::luma(c.map(|c| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }));
         let mut poor = Vec::new();
         for style in 0..STYLES.len() as u32 - 1 {
-            for (light, solid) in [(false, false), (true, false), (false, true), (true, true)] {
-                for tint in [BLUE, RED, AMBER, GREEN, GOLD] {
+            for (light, solid, clear) in [(false, false, 0), (false, false, 50), (false, false, 100), (true, false, 0), (true, false, 50), (true, false, 100), (false, true, 50), (true, true, 50)] {
+                // Every event on LiteTray's own glass, and one on glass of each picked colour.
+                let own = [BLUE, RED, AMBER, GREEN, GOLD].map(|t| (t, None));
+                let picked = [0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF].map(|c| (AMBER, Some(rgb(c))));
+                for (tint, picked) in own.into_iter().chain(picked).filter(|t| t.1.is_none() || style == 1) {
                     let mut l = layout(style, &Notice::new(glyph::INFO, tint, "Sonar \u{2192} Arctis Nova 7"), 1.0, 1440, &mut unseen);
-                    (l.light, l.solid) = (light, solid);
+                    (l.light, l.solid, l.clear) = (light, solid, glass::Clear::new(clear));
+                    l.glass_tint = picked;
                     let p = paint(&l);
                     let ink = lum(if light { rgb(0x0B0D12) } else { [1.0; 3] });
                     // The title and the line under it: the last two texts.
@@ -731,7 +762,7 @@ mod tests {
                         })
                     }).fold(99.0, f32::min);
                     // Filled with a colour the text is large, which needs 3 to 1.
-                    if worst < if style == 2 { 3.0 } else { 4.5 } { poor.push(format!("style {style} light {light} solid {solid} tint {tint:06x}: {worst}")); }
+                    if worst < if style == 2 { 3.0 } else { 4.5 } { poor.push(format!("style {style} light {light} solid {solid} clear {clear} tint {tint:06x} on {picked:?}: {worst}")); }
                 }
             }
         }

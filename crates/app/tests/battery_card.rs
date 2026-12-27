@@ -115,7 +115,7 @@ fn the_mouse_part() {
             assert!((50..=70).contains(&(rated - with)), "style {style}: the rates are {} px tall", rated - with);
             save(&px, rated, &format!("card_{lang}_{style}.png"));
             // On its glass, over a bright and a dark half.
-            let g = litetray_core::glass::floating(W as i32, rated as i32, &[(0.0, 0.0, W as f32, rated as f32, 14.0)], c.get_dark(), false, 1.0);
+            let g = litetray_core::glass::floating(W as i32, rated as i32, &[(0.0, 0.0, W as f32, rated as f32, 14.0)], litetray_core::glass::Look { dark: c.get_dark(), solid: false, scale: 1.0, clear: Default::default(), tint: None });
             c.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&g, W as u32, rated as u32)));
             let glass = draw(&w);
             let over: Vec<_> = glass.iter().enumerate().map(|(i, p)| {
