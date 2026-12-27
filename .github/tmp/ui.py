@@ -161,6 +161,15 @@ def sonar(exe,name,out):
         a.say("== trusted: Sonar starts anew"); web("/restart"); time.sleep(1); switch(a,1,""); time.sleep(3); a.say("ears "+web("/ears")); time.sleep(32); a.say("ears "+web("/ears")); switch(a,0,"/told"); trust(a); time.sleep(8)
         a.say("== trusted: said by nobody, once"); switch(a,1,"",45); time.sleep(4); trust(a); switch(a,0,""); switch(a,2,""); trust(a); log(a,60)
     a.fp(5,"after notices"); a.stop()
+def hand(exe,name,out):
+    """GG's window in front and Sonar moved by hand there, twelve times."""
+    for q in ["wireless/0","sock/1"]: web("/set/"+q)
+    web("/move/0"); a=App(exe,name,OWNER,out,True,before=lambda d: open(d+"/LiteTray/sonar_watch.txt","w").write("announced 4\\n")); time.sleep(14)
+    py=os.path.join(os.path.dirname(sys.executable),"steelseriesggclient.exe"); shutil.copy(sys.executable,py)
+    g=subprocess.Popen([py,"-c","import tkinter as t;r=t.Tk();r.geometry('500x300+100+100');r.attributes('-topmost',True);r.after(200,r.focus_force);r.mainloop()"]); time.sleep(3); a.click(300,250); time.sleep(4)
+    for i in [1,2,0]*4:
+        web(f"/move/{i}"); notice(a,f"by hand to {i}",15); a.until("gone",False,12); time.sleep(1.13)
+    g.kill(); trust(a); a.stop(); time.sleep(1)
 def headset(exe,name,out):
     web("/set/wireless/1"); web("/set/on/1"); web("/set/sock/1"); web("/move/0"); a=App(exe,name,OWNER,out,True); time.sleep(12)
     for how in ["/told",""]:
