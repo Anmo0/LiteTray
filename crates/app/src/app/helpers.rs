@@ -13,6 +13,7 @@ pub(crate) struct IconCache {
 
 impl IconCache {
     fn path(&self, pid: u32, name: &str) -> Option<String> {
+        if app::demo::on() && name != "System sounds" { return None; }
         self.paths
             .borrow_mut()
             .entry(pid)
