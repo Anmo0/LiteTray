@@ -7,6 +7,7 @@
 //! A whole window (Settings) gets its glass with `behind_window` instead: it then moves,
 //! resizes and minimizes with the window, corners included.
 
+use litetray_core::glass::Lens;
 use std::cell::RefCell;
 use windows::core::{implement, s, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR};
 use windows::Foundation::{IPropertyValue, PropertyValue};
@@ -41,58 +42,44 @@ fn maker() -> Result<Compositor> {
     })
 }
 
-/// How the blur is strengthened (`litetray_core::glass::Clear::lens`). None: as it is.
-pub type Lens = Option<(f32, f32)>;
-
 thread_local! {
     /// The last lens, kept because Windows builds a shader for it and the menu has to open at once.
-    static GROUND: RefCell<Option<((f32, f32), CompositionEffectFactory)>> = const { RefCell::new(None) };
+    static GROUND: RefCell<Option<(Lens, CompositionEffectFactory)>> = const { RefCell::new(None) };
 }
 
-/// Direct2D's gamma transfer, one of the effects Windows' compositor takes: every colour becomes
-/// strength x colour + offset, held between black and white.
+/// One of Direct2D's effects that Windows' compositor takes, with the values of its properties in
+/// Direct2D's order.
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct Transfer {
-    strength: f32,
-    offset: f32,
+struct Effect {
+    name: &'static str,
+    id: GUID,
+    values: Vec<IPropertyValue>,
     behind: IGraphicsEffectSource,
 }
 
-impl IGraphicsEffectSource_Impl for Transfer_Impl {}
+impl IGraphicsEffectSource_Impl for Effect_Impl {}
 
-impl IGraphicsEffect_Impl for Transfer_Impl {
+impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
-        Ok(HSTRING::from("Lens"))
+        Ok(HSTRING::from(self.name))
     }
     fn SetName(&self, _: &HSTRING) -> Result<()> {
         Ok(())
     }
 }
 
-impl IGraphicsEffectD2D1Interop_Impl for Transfer_Impl {
+impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     fn GetEffectId(&self) -> Result<GUID> {
-        // CLSID_D2D1GammaTransfer
-        Ok(GUID::from_u128(0x409444C4_C419_41A0_B0C1_8CD0C0A18E42))
+        Ok(self.id)
     }
     fn GetNamedPropertyMapping(&self, _: &PCWSTR, _: *mut u32, _: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
         Err(E_INVALIDARG.into())
     }
     fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(17)
+        Ok(self.values.len() as u32)
     }
-    /// Amplitude, exponent, offset and "leave it alone" for red, green, blue and alpha, then
-    /// whether to hold the result between 0 and 1.
     fn GetProperty(&self, i: u32) -> Result<IPropertyValue> {
-        let v = match i {
-            0 | 4 | 8 => PropertyValue::CreateSingle(self.strength),
-            1 | 5 | 9 | 12 | 13 => PropertyValue::CreateSingle(1.0),
-            2 | 6 | 10 => PropertyValue::CreateSingle(self.offset),
-            14 => PropertyValue::CreateSingle(0.0),
-            3 | 7 | 11 => PropertyValue::CreateBoolean(false),
-            15 | 16 => PropertyValue::CreateBoolean(true),
-            _ => return Err(E_INVALIDARG.into()),
-        };
-        v?.cast()
+        self.values.get(i as usize).cloned().ok_or_else(|| E_INVALIDARG.into())
     }
     fn GetSource(&self, i: u32) -> Result<IGraphicsEffectSource> {
         if i == 0 { Ok(self.behind.clone()) } else { Err(E_INVALIDARG.into()) }
@@ -102,20 +89,51 @@ impl IGraphicsEffectD2D1Interop_Impl for Transfer_Impl {
     }
 }
 
+/// The lens over what `behind` gives: a colour matrix, then a gamma transfer, which on light glass
+/// also turns the colours back from being counted from white.
+fn through(lens: Lens, behind: IGraphicsEffectSource) -> Result<IGraphicsEffect> {
+    let one = |v: f32| PropertyValue::CreateSingle(v)?.cast::<IPropertyValue>();
+    let yes = |v: bool| PropertyValue::CreateBoolean(v)?.cast::<IPropertyValue>();
+    // A row each for what comes in as red, green, blue and alpha and one for what is added; a
+    // column for each that goes out.
+    let mut m = [0.0f32; 20];
+    for (to, from) in lens.colours().into_iter().enumerate() {
+        for (k, v) in from.into_iter().enumerate() {
+            m[if k == 3 { 16 } else { k * 4 } + to] = v;
+        }
+    }
+    m[15] = 1.0;
+    let colours = Effect {
+        name: "Colours",
+        // CLSID_D2D1ColorMatrix: the matrix, the kind of alpha (1: premultiplied), hold between 0 and 1.
+        id: GUID::from_u128(0x921F03D6_641C_47DF_852D_B4BB6153AE11),
+        values: vec![PropertyValue::CreateSingleArray(&m)?.cast()?, PropertyValue::CreateUInt32(1)?.cast()?, yes(true)?],
+        behind,
+    };
+    let (strength, plus) = if lens.dark { (1.0, 0.0) } else { (-1.0, 1.0) };
+    // Amplitude, exponent, offset and "leave it alone" for each of red, green, blue and alpha.
+    let mut values = Vec::with_capacity(17);
+    for _ in 0..3 {
+        values.extend([one(strength)?, one(lens.curve)?, one(plus)?, yes(false)?]);
+    }
+    values.extend([one(1.0)?, one(1.0)?, one(0.0)?, yes(true)?, yes(true)?]);
+    // CLSID_D2D1GammaTransfer
+    Ok(Effect { name: "Curve", id: GUID::from_u128(0x409444C4_C419_41A0_B0C1_8CD0C0A18E42), values, behind: colours.into() }.into())
+}
+
 /// The live blur, through the lens.
-fn blur(c: &Compositor, lens: Lens) -> Result<CompositionBrush> {
+fn blur(c: &Compositor, lens: Option<Lens>) -> Result<CompositionBrush> {
     let plain = c.CreateHostBackdropBrush()?;
-    let Some((strength, offset)) = lens else {
+    let Some(lens) = lens else {
         GROUND.take();
         return plain.cast();
     };
     let name = HSTRING::from("behind");
     let factory = GROUND.with_borrow_mut(|g| match g {
-        Some((l, f)) if *l == (strength, offset) => Ok(f.clone()),
+        Some((l, f)) if *l == lens => Ok(f.clone()),
         _ => {
-            let effect: IGraphicsEffect = Transfer { strength, offset, behind: CompositionEffectSourceParameter::Create(&name)?.cast()? }.into();
-            let f = c.CreateEffectFactory(&effect)?;
-            *g = Some(((strength, offset), f.clone()));
+            let f = c.CreateEffectFactory(&through(lens, CompositionEffectSourceParameter::Create(&name)?.cast()?)?)?;
+            *g = Some((lens, f.clone()));
             Ok::<_, windows::core::Error>(f)
         }
     })?;
@@ -164,13 +182,13 @@ pub struct Pane {
     /// Its size, and the size and place of the whole pane when this is only the part to be seen.
     size: (i32, i32),
     whole: (f32, f32, f32, f32),
-    lens: Lens,
+    lens: Option<Lens>,
 }
 
 impl Pane {
     /// An invisible pane; `place` shows it. An error where Windows has no live glass to give, also
     /// while "Transparency effects" are off.
-    pub fn new(lens: Lens) -> Result<Pane> {
+    pub fn new(lens: Option<Lens>) -> Result<Pane> {
         if !crate::sys::transparency() {
             return Err(E_NOTIMPL.into());
         }
@@ -207,7 +225,7 @@ impl Pane {
     }
 
     /// Changes how the blur shows, at once. It stays as it was where Windows can't.
-    pub fn look_through(&mut self, lens: Lens) {
+    pub fn look_through(&mut self, lens: Option<Lens>) {
         if self.lens == lens {
             return;
         }
@@ -241,7 +259,7 @@ impl Pane {
 /// The live glass under a window whose panes stand alone (the menu, the battery card): one `Pane`
 /// each, so there is no blurred window to see around them.
 #[derive(Default)]
-pub struct Panes(Vec<Pane>, Lens);
+pub struct Panes(Vec<Pane>, Option<Lens>);
 
 impl Panes {
     /// Makes `n` of them, not shown yet. False where Windows has no live glass to give.
@@ -260,7 +278,7 @@ impl Panes {
     }
 
     /// How the blur shows in all of them, and in those still to be made.
-    pub fn look_through(&mut self, lens: Lens) {
+    pub fn look_through(&mut self, lens: Option<Lens>) {
         self.1 = lens;
         self.0.iter_mut().for_each(|p| p.look_through(lens));
     }
