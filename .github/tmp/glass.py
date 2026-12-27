@@ -45,6 +45,14 @@ def alike(a,what,w):
         if o.size!=im.size: return a.say(f"{what}: SIZE differs {o.size} {im.size}")
         d=ImageChops.difference(o,im).convert("L"); h=d.histogram(); n=im.size[0]*im.size[1]
         a.say(f"{what}: {'SAME' if d.getextrema()[1]<=3 else 'DIFFERS'}; most {d.getextrema()[1]}, more than 3 apart: {100*sum(h[4:])/n:.2f}%, box {d.point(lambda v:255 if v>3 else 0).getbbox()} of {im.size}")
+def quiet():
+    """The runner's own console comes to the front now and then: down with it, or it is part of the glass."""
+    F=C.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+    def f(h,_):
+        c=C.create_unicode_buffer(80); u.GetClassNameW(h,c,80)
+        if c.value in ("CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass") and u.IsWindowVisible(h) and not u.IsIconic(h): u.ShowWindow(h,7)
+        return True
+    u.EnumWindows(F(f),0); time.sleep(.4)
 SHOW=("menu","card","notice","settings")
 def notices(a): return [x for x in a.windows() if x[1] in ("LiteTrayNotice","LiteTrayGlass")]
 def open_settings(a):
@@ -58,14 +66,14 @@ def pictures(exe,name):
     for light in (0,1):
         theme(light)
         for clear,colour in [(50,"auto"),(0,"auto"),(100,"auto"),(50,"#3D7BFF"),(100,"#C040FF")]:
-            tag=f"{'light' if light else 'dark'}-{clear:03}{'' if colour=='auto' else colour[1:]}"; a=App(exe,name,conf(clear,colour),out,True); time.sleep(6); a.move(1900,500)
+            tag=f"{'light' if light else 'dark'}-{clear:03}{'' if colour=='auto' else colour[1:]}"; a=App(exe,name,conf(clear,colour),out,True); time.sleep(6); quiet(); a.move(1900,500)
             a.post(FLY); w=a.until("menu open",True); time.sleep(2.2); alike(a,tag+"-menu",a.windows()); a.post(FLY); a.until("shut",False); time.sleep(.6)
             a.post(STRIP,a.strips() or 0,0); a.until("card open",True); time.sleep(1.5); alike(a,tag+"-card",a.windows()); a.post(STRIP,a.strips() or 0,0); a.until("shut",False); time.sleep(.6)
             a.key(0x11,0x12,0x26); time.sleep(.9); alike(a,tag+"-notice",notices(a)); a.until("shut",False); time.sleep(.3)
             open_settings(a); alike(a,tag+"-settings",a.windows()); log(a,6) if light+clear==0 else None; a.stop()
 def live(exe,name):
-    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); h=open_settings(a); general(a); shot(f"{a.name}-live-general"); a.stop()
-def general(a): a.click(1262-120,8+655); time.sleep(1.2)
+    theme(0); a=App(exe,name,conf(50,"auto"),out,True); time.sleep(6); quiet(); h=open_settings(a); general(a); shot(f"{a.name}-live-general"); a.stop()
+def general(a): a.click(1142,926); time.sleep(1.5)
 if __name__=="__main__":
     back=prepare(); time.sleep(3); what=sys.argv[1]
     for exe,name in [("bin/main.exe","main"),("bin/new.exe","joined")]: globals()[what](exe,name)
