@@ -141,7 +141,7 @@ impl App {
         if g.solid == sys::transparency() {
             g.solid = !live_glass::behind_window(HWND(g.hwnd as _), true);
             self.ask_glass();
-            self.update_settings_window();
+            self.tell_glass();
         }
     }
 
