@@ -101,7 +101,9 @@ impl App {
         self.flyout.set_listing(false);
         let mut under = live_glass::Panes::default();
         let solid = !under.ready(1);
-        self.menu = Some(MenuGlass { under, solid, work, anchor, scale, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
+        // When hover prewarm already fetched a fresh session snapshot, skip the 70ms APPS_WAIT stall.
+        let fresh_snap = self.snap_at.is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
+        self.menu = Some(MenuGlass { under, solid, work, anchor, scale, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: fresh_snap, shown: false });
         // Ensure app icons match the target monitor's exact physical DPI before first draw.
         self.update_sliders();
         let r = self.menu_place(scale);
@@ -240,8 +242,9 @@ impl App {
             return;
         }
         m.under.look_through(look.clear.lens(dark));
-        let px = glass::floating(w, h, &now.3, look);
-        f.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
+        glass::floating_into(w, h, &now.3, look, buf.make_mut_bytes());
+        f.set_glass(slint::Image::from_rgba8_premultiplied(buf));
         f.set_glass_dark(dark);
         m.painted = Some(now);
     }

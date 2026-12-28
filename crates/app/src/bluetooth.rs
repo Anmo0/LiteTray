@@ -56,7 +56,8 @@ fn text(buf: &[u8]) -> String {
 
 /// The instance ids of every present device node of `enumerator` (None: every node on the PC).
 /// Asked of the configuration manager itself, like the HID interfaces (see `hid`).
-fn instances(enumerator: Option<&str>) -> Vec<String> {
+/// Returns `None` when the Configuration Manager call failed so callers never cache an error.
+fn instances_opt(enumerator: Option<&str>) -> Option<Vec<String>> {
     let filter = enumerator.map(HSTRING::from);
     let name = filter.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
     let flags = CM_GETIDLIST_FILTER_PRESENT | if filter.is_some() { CM_GETIDLIST_FILTER_ENUMERATOR } else { 0 };
@@ -64,16 +65,20 @@ fn instances(enumerator: Option<&str>) -> Vec<String> {
     for _ in 0..3 {
         let mut n = 0u32;
         if unsafe { CM_Get_Device_ID_List_SizeW(&mut n, name, flags) } != CR_SUCCESS {
-            break;
+            return None;
         }
         let mut buf = vec![0u16; n as usize];
         match unsafe { CM_Get_Device_ID_ListW(name, &mut buf, flags) } {
-            CR_SUCCESS => return crate::hid::strings(&buf),
+            CR_SUCCESS => return Some(crate::hid::strings(&buf)),
             CR_BUFFER_SMALL => continue,
-            _ => break,
+            _ => return None,
         }
     }
-    Vec::new()
+    None
+}
+
+fn instances(enumerator: Option<&str>) -> Vec<String> {
+    instances_opt(enumerator).unwrap_or_default()
 }
 
 /// The node with this instance id.
@@ -84,15 +89,21 @@ fn node(instance: &str) -> Option<u32> {
 
 /// The Bluetooth enumerators present now ("BTHENUM", "BTHLEDEVICE", ...), from one pass over
 /// every device node. Bluetooth nodes are those whose instance id starts with BTH.
-pub fn enumerators() -> Vec<String> {
+/// Returns `None` if the Configuration Manager call failed so callers never cache a failure.
+pub fn enumerators_checked() -> Option<Vec<String>> {
+    let all = instances_opt(None)?;
     let mut out: Vec<String> = Vec::new();
-    for instance in instances(None) {
+    for instance in all {
         let Some(e) = instance.split('\\').next().map(|e| e.to_ascii_uppercase()) else { continue };
         if e.starts_with("BTH") && !out.contains(&e) {
             out.push(e);
         }
     }
-    out
+    Some(out)
+}
+
+pub fn enumerators() -> Vec<String> {
+    enumerators_checked().unwrap_or_default()
 }
 
 fn nodes(enumerators: &[String]) -> Vec<Node> {

@@ -153,6 +153,7 @@ impl App {
             self.pomodoro = Default::default();
             self.pomodoro_timer.stop();
             self.pomodoro_minute = None;
+            self.sync_foreground_hook();
             self.hide_pomodoro_panel();
             if let Some(osd) = &self.osd {
                 osd.unask();
@@ -170,6 +171,9 @@ impl App {
         if let Some(ended) = (!in_windows()).then(|| self.pomodoro.tick(now, self.settings.pomodoro_break)).flatten() {
             self.pomodoro_notice(ended);
         }
+        // Keep the foreground hook installed while Pomodoro is running (and set `fix_suspended`
+        // before computing `seen` below).
+        self.sync_foreground_hook();
         let open = self.pomodoro_open();
         // `fix_suspended`: a full-screen app is in front.
         let seen = open || !self.fix_suspended || taskbar::taskbars().len() > 1;

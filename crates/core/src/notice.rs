@@ -25,6 +25,7 @@ pub mod glyph {
     pub const INFO: char = '\u{E946}';
     pub const WARNING: char = '\u{E7BA}';
     pub const SPEAKER: char = '\u{E767}';
+    pub const SPEAKER_OFF: char = '\u{E74F}';
     pub const MIC: char = '\u{E720}';
     pub const MIC_OFF: char = '\u{EC54}';
     pub const BRIGHTNESS: char = '\u{E706}';
@@ -452,98 +453,280 @@ pub fn paint(l: &Laid) -> Picture {
     let tint = rgb(l.tint);
     // On light glass a colour lies thin under the dark text, on dark glass deep under the white.
     let dye = if light { mix(tint, [1.0; 3], 0.18) } else { deep(tint, 0.50) };
-    // Each button with how strongly the text's colour fills it now.
-    let buttons: Vec<(Rect, f32)> = l
-        .pieces
-        .iter()
-        .filter_map(|p| if let Piece::Button { r, kind } = p { Some((*r, *kind)) } else { None })
-        .enumerate()
-        .map(|(i, (r, kind))| {
-            let over = l.hover == Some(i);
-            (r, match kind {
-                Kind::Main => if over { 1.0 } else { 0.90 },
-                Kind::Other => if over { 0.30 } else { 0.18 },
-                Kind::Close => if over { 0.20 } else { 0.0 },
-            })
-        })
-        .collect();
+    // Precompute piece colours, bounding boxes and invariants once before the pixel loop.
+    struct PreFill {
+        r: Rect,
+        radius: f32,
+        color: Rgb,
+        alpha: f32,
+        bx0: f32,
+        bx1: f32,
+        by0: f32,
+        by1: f32,
+    }
+    struct PreRing {
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        width: f32,
+        share: f32,
+        color: Rgb,
+        alpha: f32,
+        r_min_sq: f32,
+        r_max_sq: f32,
+    }
+    enum PrePiece {
+        Fill(PreFill),
+        Liquid { level: f32, alpha: f32, flip: bool },
+        Ring(PreRing),
+    }
+    struct PreButton {
+        r: Rect,
+        radius: f32,
+        alpha: f32,
+        bx0: f32,
+        bx1: f32,
+        by0: f32,
+        by1: f32,
+    }
+    let mut pre_pieces: Vec<PrePiece> = Vec::with_capacity(l.pieces.len());
+    let mut buttons: Vec<PreButton> = Vec::new();
+    let mut btn_idx = 0usize;
+    for p in &l.pieces {
+        match p {
+            Piece::Fill { r, radius, color, alpha } => {
+                pre_pieces.push(PrePiece::Fill(PreFill {
+                    r: *r,
+                    radius: *radius,
+                    color: paint_of(*color),
+                    alpha: *alpha,
+                    bx0: r.x as f32 - 1.0,
+                    bx1: (r.x + r.w) as f32 + 1.0,
+                    by0: r.y as f32 - 1.0,
+                    by1: (r.y + r.h) as f32 + 1.0,
+                }));
+            }
+            Piece::Liquid { level, alpha, flip } => {
+                pre_pieces.push(PrePiece::Liquid { level: *level, alpha: *alpha, flip: *flip });
+            }
+            Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
+                let reach = width / 2.0 + 0.5;
+                let r_min = (radius - reach).max(0.0);
+                let r_max = radius + reach;
+                pre_pieces.push(PrePiece::Ring(PreRing {
+                    cx: *cx,
+                    cy: *cy,
+                    radius: *radius,
+                    width: *width,
+                    share: *share,
+                    color: paint_of(*color),
+                    alpha: *alpha,
+                    r_min_sq: r_min * r_min,
+                    r_max_sq: r_max * r_max,
+                }));
+            }
+            Piece::Button { r, kind } => {
+                let over = l.hover == Some(btn_idx);
+                btn_idx += 1;
+                let alpha = match kind {
+                    Kind::Main => if over { 1.0 } else { 0.90 },
+                    Kind::Other => if over { 0.30 } else { 0.18 },
+                    Kind::Close => if over { 0.20 } else { 0.0 },
+                };
+                if alpha > 0.0 {
+                    buttons.push(PreButton {
+                        r: *r,
+                        radius: r.h as f32 / 2.0,
+                        alpha,
+                        bx0: r.x as f32 - 1.0,
+                        bx1: (r.x + r.w) as f32 + 1.0,
+                        by0: r.y as f32 - 1.0,
+                        by1: (r.y + r.h) as f32 + 1.0,
+                    });
+                }
+            }
+            Piece::Text { .. } => {}
+        }
+    }
+    let lamp_light = mix(tint, [1.0; 3], 0.25);
+    let lamp_dark = deep(tint, 0.85);
+    let liq_hi = mix(tint, [1.0; 3], 0.55);
+    let base0 = mix([0.0; 3], body, veil);
+    let base1 = mix([1.0; 3], body, veil);
+    let fade_lim = m as f32 * 0.6;
+    let lw_f = l.w as f32;
+    let lh_f = l.h as f32;
+    let two_pass = veil < 1.0;
+
     let mut out = vec![0u32; (w * h) as usize];
-    for y in 0..h {
+    let paint_row = |y: i32, row_out: &mut [u32]| {
+        let gy = y as f32 + 0.5;
+        let edge_y = gy.min(h as f32 - gy);
+        let py = gy - oy;
+        let in_y = (gy - shape.cy).abs() < shape.hh + 1.0;
         for x in 0..w {
-            let (gx, gy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let gx = x as f32 + 0.5;
+            if !in_y || (gx - shape.cx).abs() >= shape.hw + 1.0 {
+                let edge = gx.min(w as f32 - gx).min(edge_y);
+                let shadow = mat.shade_at(&shape, gx, gy) * glass::smooth(0.0, fade_lim, edge);
+                row_out[x as usize] = ((shadow * 255.0).round() as u32) << 24;
+                continue;
+            }
             let f = shape.field(gx, gy);
             let cover = glass::cover(f.0);
             // The shadow ends inside the margin.
-            let fade = |v: f32| glass::smooth(0.0, m as f32 * 0.6, v);
-            let edge = (x as f32 + 0.5).min(w as f32 - x as f32 - 0.5).min(y as f32 + 0.5).min(h as f32 - y as f32 - 0.5);
-            let shadow = if cover < 1.0 { mat.shade_at(&shape, gx, gy) * fade(edge) * (1.0 - cover) } else { 0.0 };
+            let shadow = if cover < 1.0 {
+                let edge = gx.min(w as f32 - gx).min(edge_y);
+                mat.shade_at_near(&shape, gx, gy, f.0) * glass::smooth(0.0, fade_lim, edge) * (1.0 - cover)
+            } else {
+                0.0
+            };
             if cover <= 0.0 {
-                out[(y * w + x) as usize] = ((shadow * 255.0).round() as u32) << 24;
+                row_out[x as usize] = ((shadow * 255.0).round() as u32) << 24;
                 continue;
             }
-            let (px, py) = (gx - ox, gy - oy);
-            // The pixel over a given colour behind the glass.
-            let over = |back: f32| {
-                let mut c = mix([back; 3], body, veil);
-                if l.glass {
-                    // The event's own light, from where its icon is, caught in the glass.
-                    let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
-                    let a = (-r * r * 1.7).exp() * LAMP;
-                    c = if light { mix(c, mix(tint, [1.0; 3], 0.25), a) } else { std::array::from_fn(|i| c[i] + deep(tint, 0.85)[i] * a * (1.0 - c[i])) };
+            let px = gx - ox;
+            let (mut c0, mut c1) = (base0, base1);
+            if l.glass {
+                // Compute lamp distance & exponential ONCE per pixel, shared by both endpoints.
+                let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
+                let a = (-r * r * 1.7).exp() * LAMP;
+                if light {
+                    c0 = mix(c0, lamp_light, a);
+                    if two_pass {
+                        c1 = mix(c1, lamp_light, a);
+                    }
+                } else {
+                    c0 = [c0[0] + lamp_dark[0] * a * (1.0 - c0[0]), c0[1] + lamp_dark[1] * a * (1.0 - c0[1]), c0[2] + lamp_dark[2] * a * (1.0 - c0[2])];
+                    if two_pass {
+                        c1 = [c1[0] + lamp_dark[0] * a * (1.0 - c1[0]), c1[1] + lamp_dark[1] * a * (1.0 - c1[1]), c1[2] + lamp_dark[2] * a * (1.0 - c1[2])];
+                    }
                 }
-                for p in &l.pieces {
-                    match p {
-                        Piece::Fill { r, radius, color, alpha } => {
-                            let (qx, qy) = (px - r.x as f32, py - r.y as f32);
-                            let a = (0.5 - distance(qx, qy, r.w as f32, r.h as f32, *radius)).clamp(0.0, 1.0);
+            }
+            for p in &pre_pieces {
+                match p {
+                    PrePiece::Fill(pf) => {
+                        if px >= pf.bx0 && px <= pf.bx1 && py >= pf.by0 && py <= pf.by1 {
+                            let a = (0.5 - distance(px - pf.r.x as f32, py - pf.r.y as f32, pf.r.w as f32, pf.r.h as f32, pf.radius)).clamp(0.0, 1.0);
                             if a > 0.0 {
-                                c = mix(c, paint_of(*color), a * alpha);
-                            }
-                        }
-                        Piece::Liquid { level, alpha, flip } => {
-                            let x = if *flip { l.w as f32 - px } else { px };
-                            // Its surface bulges where it meets the glass above and below.
-                            let v = py / l.h as f32 * 2.0 - 1.0;
-                            let end = level * l.w as f32 - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
-                            let full = *level >= 1.0;
-                            let into = if full { 1e3 } else { end - x };
-                            let lum = glass::luma(c);
-                            // With no level to show, the colour thins out away from the icon.
-                            let alpha = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, x / l.w as f32)) } else { *alpha };
-                            let toned = dye.map(|t| (t * (0.80 + 0.55 * lum) + 0.05 * lum).min(1.0));
-                            c = mix(c, toned, alpha * (into / l.scale + 0.5).clamp(0.0, 1.0));
-                            // A bright line along the surface, and its glow inside.
-                            if !full {
-                                let t = into / l.scale;
-                                c = mix(c, mix(tint, [1.0; 3], 0.55), 0.80 * (-(t - 0.9).powi(2) / 1.1).exp());
-                                if t > 0.0 {
-                                    c = mix(c, tint, 0.34 * (-t / 16.0).exp());
+                                let t = a * pf.alpha;
+                                c0 = mix(c0, pf.color, t);
+                                if two_pass {
+                                    c1 = mix(c1, pf.color, t);
                                 }
                             }
                         }
-                        Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
-                            c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
+                    }
+                    PrePiece::Liquid { level, alpha, flip } => {
+                        let lx = if *flip { lw_f - px } else { px };
+                        let v = py / lh_f * 2.0 - 1.0;
+                        let end = level * lw_f - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
+                        let full = *level >= 1.0;
+                        let into = if full { 1e3 } else { end - lx };
+                        let la = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, lx / lw_f)) } else { *alpha };
+                        let fill_t = la * (into / l.scale + 0.5).clamp(0.0, 1.0);
+                        let (hi_t, glow_t) = if !full {
+                            let t = into / l.scale;
+                            (0.80 * (-(t - 0.9).powi(2) / 1.1).exp(), if t > 0.0 { 0.34 * (-t / 16.0).exp() } else { 0.0 })
+                        } else {
+                            (0.0, 0.0)
+                        };
+                        let lum0 = glass::luma(c0);
+                        let toned0 = dye.map(|d| (d * (0.80 + 0.55 * lum0) + 0.05 * lum0).min(1.0));
+                        c0 = mix(c0, toned0, fill_t);
+                        if !full {
+                            c0 = mix(c0, liq_hi, hi_t);
+                            if glow_t > 0.0 {
+                                c0 = mix(c0, tint, glow_t);
+                            }
                         }
-                        Piece::Text { .. } | Piece::Button { .. } => {}
+                        if two_pass {
+                            let lum1 = glass::luma(c1);
+                            let toned1 = dye.map(|d| (d * (0.80 + 0.55 * lum1) + 0.05 * lum1).min(1.0));
+                            c1 = mix(c1, toned1, fill_t);
+                            if !full {
+                                c1 = mix(c1, liq_hi, hi_t);
+                                if glow_t > 0.0 {
+                                    c1 = mix(c1, tint, glow_t);
+                                }
+                            }
+                        }
+                    }
+                    PrePiece::Ring(pr) => {
+                        let (dx, dy) = (px - pr.cx, py - pr.cy);
+                        let dsq = dx * dx + dy * dy;
+                        if dsq >= pr.r_min_sq && dsq <= pr.r_max_sq {
+                            let t = pr.alpha * arc(dx, dy, pr.radius, pr.width, pr.share);
+                            if t > 0.0 {
+                                c0 = mix(c0, pr.color, t);
+                                if two_pass {
+                                    c1 = mix(c1, pr.color, t);
+                                }
+                            }
+                        }
                     }
                 }
-                for (r, alpha) in &buttons {
-                    let a = (0.5 - distance(px - r.x as f32, py - r.y as f32, r.w as f32, r.h as f32, r.h as f32 / 2.0)).clamp(0.0, 1.0);
+            }
+            for b in &buttons {
+                if px >= b.bx0 && px <= b.bx1 && py >= b.by0 && py <= b.by1 {
+                    let a = (0.5 - distance(px - b.r.x as f32, py - b.r.y as f32, b.r.w as f32, b.r.h as f32, b.radius)).clamp(0.0, 1.0);
                     if a > 0.0 {
-                        c = mix(c, ink, a * alpha);
+                        let t = a * b.alpha;
+                        c0 = mix(c0, ink, t);
+                        if two_pass {
+                            c1 = mix(c1, ink, t);
+                        }
                     }
                 }
-                c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
-                c
+            }
+            let (c, solid) = if l.glass {
+                if two_pass {
+                    let (r0, r1) = mat.light_pair(c0, c1, f, half);
+                    (r0, 1.0 - ((r1[0] - r0[0] + r1[1] - r0[1] + r1[2] - r0[2]) / 3.0).clamp(0.0, 1.0))
+                } else {
+                    (mat.light(c0, f, half), 1.0)
+                }
+            } else {
+                let rim_t = 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0);
+                let r0 = mix(c0, [1.0; 3], rim_t);
+                if two_pass {
+                    let r1 = mix(c1, [1.0; 3], rim_t);
+                    (r0, 1.0 - ((r1[0] - r0[0] + r1[1] - r0[1] + r1[2] - r0[2]) / 3.0).clamp(0.0, 1.0))
+                } else {
+                    (r0, 1.0)
+                }
             };
-            // Over black it is the pixel's own light; what white behind adds is what it lets through.
-            let c = over(0.0);
-            let solid = if veil < 1.0 { let w = over(1.0); 1.0 - ((w[0] - c[0] + w[1] - c[1] + w[2] - c[2]) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
             let n = glass::grain(x, y);
             let a = ((solid * cover + shadow) * 255.0).round().min(255.0) as u32;
             let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(a);
-            out[(y * w + x) as usize] = a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
+            row_out[x as usize] = a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
         }
+    };
+
+    let threads = if (w as usize) * (h as usize) > 40_000 {
+        std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 6))
+    } else {
+        1
+    };
+    let wu = w as usize;
+    if threads <= 1 {
+        for (y, row_out) in out.chunks_mut(wu).enumerate() {
+            paint_row(y as i32, row_out);
+        }
+    } else {
+        const STRIP: usize = 8;
+        let strips = std::sync::Mutex::new(out.chunks_mut(wu * STRIP).enumerate());
+        std::thread::scope(|t| {
+            for _ in 0..threads {
+                t.spawn(|| loop {
+                    let next = strips.lock().unwrap().next();
+                    let Some((k, rows)) = next else { break };
+                    for (i, r) in rows.chunks_mut(wu).enumerate() {
+                        paint_row((k * STRIP + i) as i32, r);
+                    }
+                });
+            }
+        });
     }
     for p in &l.pieces {
         let Piece::Text { x, y, mask, color, alpha } = p else { continue };
@@ -782,5 +965,162 @@ mod tests {
         assert_eq!(at(270.0, 0.5), 0.0);
         assert_eq!(at(270.0, 1.0), 1.0);
         assert_eq!(at(180.0, 0.0), 0.0);
+    }
+
+    /// Exact original reference painter retained solely for byte-identical differential testing.
+    fn paint_reference(l: &Laid) -> Picture {
+        let m = margin(l.scale);
+        let (w, h) = (l.w + 2 * m, l.h + 2 * m);
+        let light = l.glass && l.light;
+        let n = Material::notice(!light, l.scale);
+        let mat = Material { shadow: n.shadow, shadow_size: n.shadow_size, shadow_y: n.shadow_y, ..Material::panel(&Look { dark: !light, solid: l.solid, scale: l.scale, clear: l.clear, tint: l.glass_tint }) };
+        let (body, veil) = if l.glass { VEIL[light as usize] } else { (0x1B1C20, 1.0) };
+        let thin = THIN[light as usize];
+        let (body, veil, thin) = match l.glass_tint {
+            Some(c) if l.glass && light => (glass::dyed(0.90, c), veil, thin),
+            Some(c) if l.glass => (glass::dyed(0.125, c), veil + 0.07, thin + 0.07),
+            _ => (rgb(body), veil, thin),
+        };
+        let veil = if l.solid { veil.max(0.97) } else if l.glass { veil + (1.0 - veil) * l.clear.less() + (thin - veil) * l.clear.more() } else { veil };
+        let (ox, oy) = (m as f32, m as f32);
+        let shape = Shape::new(ox, oy, l.w as f32, l.h as f32, l.radius);
+        let half = shape.hw.min(shape.hh);
+        let ink = if light { rgb(0x0B0D12) } else { [1.0; 3] };
+        let paint_of = |c: u32| match c {
+            WHITE => ink,
+            PAPER => if light { [1.0; 3] } else { rgb(0x0B0D12) },
+            c if light && l.glass => deep(rgb(c), 0.62),
+            c => rgb(c),
+        };
+        let tint = rgb(l.tint);
+        let dye = if light { mix(tint, [1.0; 3], 0.18) } else { deep(tint, 0.50) };
+        let buttons: Vec<(Rect, f32)> = l
+            .pieces
+            .iter()
+            .filter_map(|p| if let Piece::Button { r, kind } = p { Some((*r, *kind)) } else { None })
+            .enumerate()
+            .map(|(i, (r, kind))| {
+                let over = l.hover == Some(i);
+                (r, match kind {
+                    Kind::Main => if over { 1.0 } else { 0.90 },
+                    Kind::Other => if over { 0.30 } else { 0.18 },
+                    Kind::Close => if over { 0.20 } else { 0.0 },
+                })
+            })
+            .collect();
+        let mut out = vec![0u32; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let (gx, gy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let f = shape.field(gx, gy);
+                let cover = glass::cover(f.0);
+                let fade = |v: f32| glass::smooth(0.0, m as f32 * 0.6, v);
+                let edge = (x as f32 + 0.5).min(w as f32 - x as f32 - 0.5).min(y as f32 + 0.5).min(h as f32 - y as f32 - 0.5);
+                let shadow = if cover < 1.0 { mat.shade_at(&shape, gx, gy) * fade(edge) * (1.0 - cover) } else { 0.0 };
+                if cover <= 0.0 {
+                    out[(y * w + x) as usize] = ((shadow * 255.0).round() as u32) << 24;
+                    continue;
+                }
+                let (px, py) = (gx - ox, gy - oy);
+                let over = |back: f32| {
+                    let mut c = mix([back; 3], body, veil);
+                    if l.glass {
+                        let r = (px - l.lamp.0).hypot((py - l.lamp.1) * 1.15) / l.lamp.2;
+                        let a = (-r * r * 1.7).exp() * LAMP;
+                        c = if light { mix(c, mix(tint, [1.0; 3], 0.25), a) } else { std::array::from_fn(|i| c[i] + deep(tint, 0.85)[i] * a * (1.0 - c[i])) };
+                    }
+                    for p in &l.pieces {
+                        match p {
+                            Piece::Fill { r, radius, color, alpha } => {
+                                let (qx, qy) = (px - r.x as f32, py - r.y as f32);
+                                let a = (0.5 - distance(qx, qy, r.w as f32, r.h as f32, *radius)).clamp(0.0, 1.0);
+                                if a > 0.0 {
+                                    c = mix(c, paint_of(*color), a * alpha);
+                                }
+                            }
+                            Piece::Liquid { level, alpha, flip } => {
+                                let x = if *flip { l.w as f32 - px } else { px };
+                                let v = py / l.h as f32 * 2.0 - 1.0;
+                                let end = level * l.w as f32 - 9.0 * l.scale * (1.0 - v * v).max(0.0).sqrt() + 5.0 * l.scale;
+                                let full = *level >= 1.0;
+                                let into = if full { 1e3 } else { end - x };
+                                let lum = glass::luma(c);
+                                let alpha = if full { alpha * (1.0 - 0.62 * glass::smooth(0.15, 1.05, x / l.w as f32)) } else { *alpha };
+                                let toned = dye.map(|t| (t * (0.80 + 0.55 * lum) + 0.05 * lum).min(1.0));
+                                c = mix(c, toned, alpha * (into / l.scale + 0.5).clamp(0.0, 1.0));
+                                if !full {
+                                    let t = into / l.scale;
+                                    c = mix(c, mix(tint, [1.0; 3], 0.55), 0.80 * (-(t - 0.9).powi(2) / 1.1).exp());
+                                    if t > 0.0 {
+                                        c = mix(c, tint, 0.34 * (-t / 16.0).exp());
+                                    }
+                                }
+                            }
+                            Piece::Ring { cx, cy, radius, width, share, color, alpha } => {
+                                c = mix(c, paint_of(*color), alpha * arc(px - cx, py - cy, *radius, *width, *share));
+                            }
+                            Piece::Text { .. } | Piece::Button { .. } => {}
+                        }
+                    }
+                    for (r, alpha) in &buttons {
+                        let a = (0.5 - distance(px - r.x as f32, py - r.y as f32, r.w as f32, r.h as f32, r.h as f32 / 2.0)).clamp(0.0, 1.0);
+                        if a > 0.0 {
+                            c = mix(c, ink, a * alpha);
+                        }
+                    }
+                    c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
+                    c
+                };
+                let c = over(0.0);
+                let solid = if veil < 1.0 { let w = over(1.0); 1.0 - ((w[0] - c[0] + w[1] - c[1] + w[2] - c[2]) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
+                let n = glass::grain(x, y);
+                let a = ((solid * cover + shadow) * 255.0).round().min(255.0) as u32;
+                let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(a);
+                out[(y * w + x) as usize] = a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2]);
+            }
+        }
+        for p in &l.pieces {
+            let Piece::Text { x, y, mask, color, alpha } = p else { continue };
+            let color = paint_of(*color);
+            let alpha = if l.glass && !l.solid { alpha + (1.0 - alpha) * 0.75 * l.clear.more() } else { *alpha };
+            for my in 0..mask.h {
+                for mx in 0..mask.w {
+                    let (ox, oy) = (x + mx + m, y + my + m);
+                    let a = mask.a[(my * mask.w + mx) as usize] as f32 / 255.0 * alpha;
+                    if a > 0.0 && ox >= m && oy >= m && ox < m + l.w && oy < m + l.h {
+                        let i = (oy * w + ox) as usize;
+                        let under = out[i];
+                        let ch = |k: usize| {
+                            let sh = 16 - 8 * k;
+                            let u = (under >> sh & 255) as f32;
+                            ((u + (color[k] * 255.0 - u) * a).round() as u32) << sh
+                        };
+                        let u = (under >> 24) as f32;
+                        out[i] = ((u + (255.0 - u) * a).round() as u32) << 24 | ch(0) | ch(1) | ch(2);
+                    }
+                }
+            }
+        }
+        Picture { w, h, px: out }
+    }
+
+    #[test]
+    fn optimized_notice_is_byte_identical_to_reference() {
+        for style in 0..STYLES.len() as u32 {
+            for (notice, hover) in [(sample(), None), (asks(), Some(1)), (Notice::new(glyph::INFO, BLUE, "Sonar \u{2192} Arctis Nova 7"), None)] {
+                for &(light, solid, clear, tint, scale) in &[
+                    (false, false, 50, None, 1.0),
+                    (true, false, 100, Some(rgb(0x3D7BFF)), 1.5),
+                    (false, true, 0, Some(rgb(0xFF5C8A)), 1.0),
+                ] {
+                    let mut l = layout(style, &notice, scale, (1440.0 * scale) as i32, &mut blocks);
+                    (l.light, l.solid, l.clear, l.glass_tint, l.hover) = (light, solid, glass::Clear::new(clear), tint, hover);
+                    let got = paint(&l);
+                    let want = paint_reference(&l);
+                    assert_eq!((got.w, got.h), (want.w, want.h));
+                    assert_eq!(got.px, want.px, "notice mismatch style={style} light={light} solid={solid} clear={clear} scale={scale}");
+                }
+            }
+        }
     }
 }

@@ -30,6 +30,10 @@ pub enum Cmd {
     Set(String),
     /// Sonar's own master volume, 0.0-1.0 (the Windows volume of its devices does nothing).
     SetMaster(f32),
+    /// Mute or unmute Sonar's classic master.
+    SetMasterMute(bool),
+    /// Read Sonar's current classic master mute state, flip it, and report the new state.
+    ToggleMasterMute,
     /// The headset switch: this headset (its name) turned on (true) or off. Moves Sonar's output
     /// to the headset, and back to where it was (`headset_switch::sonar_target`).
     Headset(bool, String),
@@ -76,6 +80,12 @@ pub struct State {
     pub current: Option<String>,
     /// Sonar's master volume, 0.0-1.0.
     pub master: Option<f32>,
+    /// Sonar's classic master mute state.
+    #[serde(default)]
+    pub master_muted: Option<bool>,
+    /// Set only in reply to `Cmd::ToggleMasterMute`, so the app shows the mute notice.
+    #[serde(default)]
+    pub mute_toggled: Option<bool>,
     /// The output the headset switch just moved Sonar to (its name), for the notice.
     pub moved: Option<String>,
     /// Notices from keeping Sonar's devices (what was put back, new devices).
@@ -134,6 +144,8 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                 // Coalesce: only the newest switch matters; a refresh rides along.
                 let mut set = None;
                 let mut master = None;
+                let mut master_mute = None;
+                let mut toggle_mute = false;
                 let mut headset = None;
                 let mut save = None;
                 let mut quit = false;
@@ -169,6 +181,14 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                             headset = None;
                         }
                         Cmd::SetMaster(v) => master = Some(v),
+                        Cmd::SetMasterMute(m) => {
+                            master_mute = Some(m);
+                            toggle_mute = false;
+                        }
+                        Cmd::ToggleMasterMute => {
+                            toggle_mute = !toggle_mute;
+                            master_mute = None;
+                        }
                         Cmd::Headset(on, device) => {
                             headset = Some((on, device));
                             set = None;
@@ -186,6 +206,7 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                 }
                 let mut state = None;
                 let mut moved = None;
+                let mut mute_toggled = None;
                 for attempt in 0..2 {
                     if addr.is_none() || attempt == 1 {
                         addr = discover();
@@ -214,6 +235,18 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                     if let Some(v) = master {
                         let _ = request(&host, port, "PUT", &sonar::master_volume_path(v));
                     }
+                    if toggle_mute {
+                        let cur = request(&host, port, "GET", "/volumeSettings/classic")
+                            .filter(|(c, _)| *c == 200)
+                            .and_then(|(_, b)| sonar::parse_master_muted(&b))
+                            .unwrap_or(false);
+                        let next = !cur;
+                        if matches!(request(&host, port, "PUT", &sonar::master_mute_path(next)), Some((200, _))) {
+                            mute_toggled = Some(next);
+                        }
+                    } else if let Some(m) = master_mute {
+                        let _ = request(&host, port, "PUT", &sonar::master_mute_path(m));
+                    }
                     if let Some(mut s) = read_state(&host, port) {
                         if let Some(old) = &save {
                             s.saved = request(&host, port, "GET", "/fallbackSettings/lists")
@@ -222,6 +255,7 @@ pub fn spawn(on: impl Fn(Option<State>) + Send + 'static) -> Sender<Cmd> {
                                 // Empty: the app says Sonar's devices couldn't be read.
                                 .or(Some(Saved::default()));
                         }
+                        s.mute_toggled = mute_toggled;
                         state = Some(s);
                         break;
                     }
@@ -679,8 +713,10 @@ fn read_state(host: &str, port: u16) -> Option<State> {
         return None;
     }
     let r = sonar::parse_redirections(&redirections);
-    let master = request(host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).and_then(|(_, b)| sonar::parse_master_volume(&b));
-    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, moved: None, notices: Vec::new(), saved: None })
+    let vol_json = request(host, port, "GET", "/volumeSettings/classic").filter(|(c, _)| *c == 200).map(|(_, b)| b);
+    let master = vol_json.as_deref().and_then(sonar::parse_master_volume);
+    let master_muted = vol_json.as_deref().and_then(sonar::parse_master_muted);
+    Some(State { outputs: sonar::parse_outputs(&devices), current: sonar::current_output(&r).map(str::to_string), master, master_muted, mute_toggled: None, moved: None, notices: Vec::new(), saved: None })
 }
 
 /// Sonar's (host, port), via GG.

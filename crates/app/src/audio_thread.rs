@@ -15,11 +15,15 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::{CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 pub enum Cmd {
-    /// Read devices, defaults, volumes and sessions.
+    /// Read devices, defaults, volumes and sessions (for the UI windows).
     Refresh,
+    /// Read devices, defaults and master only — skips session enumeration (for the resident).
+    RefreshOutputs,
     /// Switch to a setup (or, at startup, re-apply it only if the state differs).
     Apply { setup: SoundSetup, notify: bool },
     SetMaster(f32),
+    SetMasterMute(bool),
+    ToggleMasterMute { notify: bool },
     SetApp(u32, f32),
     SetAppMute(u32, bool),
     /// Unmute an output (by id) that sound is being sent to.
@@ -28,6 +32,8 @@ pub enum Cmd {
     NewSession(u32),
     /// From Windows: an audio device came, went or was turned on or off.
     DevicesChanged,
+    /// From Windows: default render output changed externally.
+    DefaultDeviceChanged,
     /// Tell when Sonar's own sound starts, stops or moves (`Event::SonarStirred`).
     WatchSonar(bool),
     /// From one of Sonar's own streams.
@@ -43,6 +49,7 @@ pub struct Snapshot {
     pub default_output: String,
     pub comms_output: String,
     pub master: f32,
+    pub master_muted: bool,
     pub sessions: Vec<AppSession>,
 }
 
@@ -50,6 +57,8 @@ pub enum Event {
     Snapshot(Snapshot),
     /// A setup was applied. `released` is whether a Pin Release is now active.
     Applied { name: String, released: bool, notify: bool, error: Option<String> },
+    /// Default render output mute was toggled.
+    MasterMuted { muted: bool, volume: f32, notify: bool },
     /// Sonar's own sound started, stopped or went to another device, or the devices changed.
     SonarStirred,
     /// AudioPolicyConfig isn't usable on this Windows build (ADR 0002).
@@ -100,11 +109,34 @@ impl IMMNotificationClient_Impl for Devices_Impl {
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
         Ok(())
     }
-    fn OnDefaultDeviceChanged(&self, _: EDataFlow, _: ERole, _: &PCWSTR) -> Result<()> {
+    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, _: ERole, _: &PCWSTR) -> Result<()> {
+        if flow == eRender {
+            let _ = self.0.send(Cmd::DefaultDeviceChanged);
+        }
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
         Ok(())
+    }
+}
+
+/// Lightweight endpoint-change callback for `--windows` (`only_look = true`): invalidates cached
+/// master/session handles without instantiating `PinRelease` or session-created hooks.
+struct EndpointWatch(Option<(IMMDeviceEnumerator, IMMNotificationClient)>);
+
+impl EndpointWatch {
+    fn new(audio: &Audio, tx: Sender<Cmd>) -> Self {
+        let client: IMMNotificationClient = Devices(tx).into();
+        let reg = unsafe { audio.enumerator().RegisterEndpointNotificationCallback(&client) }.is_ok().then(|| (audio.enumerator().clone(), client));
+        Self(reg)
+    }
+}
+
+impl Drop for EndpointWatch {
+    fn drop(&mut self) {
+        if let Some((all, client)) = self.0.take() {
+            let _ = unsafe { all.UnregisterEndpointNotificationCallback(&client) };
+        }
     }
 }
 
@@ -257,128 +289,246 @@ pub fn spawn(released: bool, only_look: bool, emit: impl Fn(Event) + Send + 'sta
     let tx2 = tx.clone();
     std::thread::Builder::new()
         .name("audio".into())
-        .spawn(move || run(rx, (!only_look).then_some(tx2), released, emit))
+        .spawn(move || run(rx, tx2, released, only_look, emit))
         .expect("audio thread");
     tx
 }
 
-fn run(rx: Receiver<Cmd>, tx: Option<Sender<Cmd>>, mut released: bool, emit: impl Fn(Event)) {
+fn read_snapshot(audio: &mut Audio, with_sessions: bool) -> Snapshot {
+    let (master, master_muted) = audio.master().unwrap_or((0.0, false));
+    Snapshot {
+        outputs: audio.outputs().unwrap_or_default(),
+        default_output: audio.default_output(eConsole).unwrap_or_default(),
+        comms_output: audio.default_output(eCommunications).unwrap_or_default(),
+        master,
+        master_muted,
+        sessions: if with_sessions { audio.sessions().unwrap_or_default() } else { Vec::new() },
+    }
+}
+
+/// Coalesces consecutive queued `SetMaster` / `SetApp(pid, _)` slider drags (latest value per
+/// target wins) while strictly preserving ordering across mute/apply/refresh/device/quit barriers.
+fn coalesce_batch(first: Cmd, rx: &Receiver<Cmd>) -> Vec<Cmd> {
+    let mut batch = Vec::new();
+    let mut pending_master: Option<f32> = None;
+    let mut pending_apps: Vec<(u32, f32)> = Vec::new();
+    let flush = |out: &mut Vec<Cmd>, master: &mut Option<f32>, apps: &mut Vec<(u32, f32)>| {
+        if let Some(v) = master.take() {
+            out.push(Cmd::SetMaster(v));
+        }
+        for (pid, v) in apps.drain(..) {
+            out.push(Cmd::SetApp(pid, v));
+        }
+    };
+    let mut saw_default_change = false;
+    let mut saw_devices_change = false;
+    for cmd in std::iter::once(first).chain(rx.try_iter()) {
+        match cmd {
+            Cmd::SetMaster(v) => pending_master = Some(v),
+            Cmd::SetApp(pid, v) => {
+                if let Some(slot) = pending_apps.iter_mut().find(|(p, _)| *p == pid) {
+                    slot.1 = v;
+                } else {
+                    pending_apps.push((pid, v));
+                }
+            }
+            Cmd::DefaultDeviceChanged => {
+                saw_default_change = true;
+            }
+            Cmd::DevicesChanged => {
+                saw_devices_change = true;
+            }
+            other => {
+                flush(&mut batch, &mut pending_master, &mut pending_apps);
+                if saw_devices_change {
+                    saw_devices_change = false;
+                    batch.push(Cmd::DevicesChanged);
+                }
+                if saw_default_change {
+                    saw_default_change = false;
+                    batch.push(Cmd::DefaultDeviceChanged);
+                }
+                batch.push(other);
+            }
+        }
+    }
+    flush(&mut batch, &mut pending_master, &mut pending_apps);
+    if saw_devices_change {
+        batch.push(Cmd::DevicesChanged);
+    }
+    if saw_default_change {
+        batch.push(Cmd::DefaultDeviceChanged);
+    }
+    batch
+}
+
+fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, mut released: bool, only_look: bool, emit: impl Fn(Event)) {
     if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
         return;
     }
-    let Ok(audio) = Audio::new() else { return };
-    let mut pins = match tx.as_ref().map(|_| PinRelease::new()) {
-        Some(Ok(p)) => Some(p),
-        Some(Err(e)) => {
-            emit(Event::PinsUnsupported(e.message()));
-            None
+    let Ok(mut audio) = Audio::new() else { return };
+    let mut pins = if only_look {
+        None
+    } else {
+        match PinRelease::new() {
+            Ok(p) => Some(p),
+            Err(e) => {
+                emit(Event::PinsUnsupported(e.message()));
+                None
+            }
         }
-        None => None,
     };
 
-    let mut watching = tx.map(|tx| Watching::new(&audio, tx));
+    // Only the resident process creates `Watching` (Pin Release + Sonar stream notifications).
+    // `--windows` (`only_look`) registers only a lightweight `IMMNotificationClient` so cached
+    // endpoints/sessions invalidate immediately on external default-device or device-state changes.
+    let mut watching = (!only_look).then(|| Watching::new(&audio, tx.clone()));
+    let _endpoint_watch = only_look.then(|| EndpointWatch::new(&audio, tx));
 
-    while let Ok(cmd) = rx.recv() {
-        match cmd {
-            Cmd::Refresh => {
-                let snap = Snapshot {
-                    outputs: audio.outputs().unwrap_or_default(),
-                    default_output: audio.default_output(eConsole).unwrap_or_default(),
-                    comms_output: audio.default_output(eCommunications).unwrap_or_default(),
-                    master: audio.master().map(|m| m.0).unwrap_or(0.0),
-                    sessions: audio.sessions().unwrap_or_default(),
-                };
-                emit(Event::Snapshot(snap));
-            }
-            Cmd::Apply { setup, notify } => {
-                let state = AudioState {
-                    default_output: audio.default_output(eConsole).unwrap_or_default(),
-                    comms_output: audio.default_output(eCommunications).unwrap_or_default(),
-                };
-                let outputs = audio.outputs().unwrap_or_default();
-                let mut error = None;
-                for action in plan_switch(&setup, &state, released) {
-                    let r: std::result::Result<(), String> = match &action {
-                        Action::ReleasePins => match pins.as_mut() {
-                            Some(p) => p.release_all().map(|_| ()).map_err(|e| fill("Couldn't save App Pins: {}", &[&e])),
-                            None => Err(tr("App Pins can't be changed on this Windows build.").into()),
-                        },
-                        Action::SetDefault { role, device_id } => {
-                            if !outputs.iter().any(|d| &d.id == device_id) {
-                                Err(fill("Output not found: {}", &[if *role == DefaultRole::Output { &setup.default_output.name } else { &setup.comms_output.name }]))
-                            } else {
-                                let roles: &[ERole] = match role {
-                                    DefaultRole::Output => &[eConsole, eMultimedia],
-                                    DefaultRole::Communications => &[eCommunications],
-                                };
-                                let r = audio.set_default_output(device_id, roles).map_err(|e| e.message());
-                                // Switching to a device means wanting to hear it.
-                                let _ = audio.unmute(device_id);
-                                r
-                            }
-                        }
-                        Action::RestorePins => match pins.as_mut() {
-                            Some(p) => p.restore_all().map(|_| ()).map_err(|e| fill("Couldn't restore App Pins: {}", &[&e])),
-                            None => Ok(()),
-                        },
+    while let Ok(first) = rx.recv() {
+        for cmd in coalesce_batch(first, &rx) {
+            match cmd {
+                Cmd::Refresh => {
+                    audio.invalidate_cache();
+                    emit(Event::Snapshot(read_snapshot(&mut audio, true)));
+                }
+                Cmd::RefreshOutputs => {
+                    audio.invalidate_cache();
+                    emit(Event::Snapshot(read_snapshot(&mut audio, false)));
+                }
+                Cmd::Apply { setup, notify } => {
+                    let state = AudioState {
+                        default_output: audio.default_output(eConsole).unwrap_or_default(),
+                        comms_output: audio.default_output(eCommunications).unwrap_or_default(),
                     };
-                    match (r, &action) {
-                        (Ok(()), Action::ReleasePins) => released = true,
-                        (Ok(()), Action::RestorePins) => released = false,
-                        (Ok(()), _) => {}
-                        // A failed save must stop the switch: never release unsaved pins.
-                        (Err(e), Action::ReleasePins) => {
-                            error = Some(e);
-                            break;
+                    let outputs = audio.outputs().unwrap_or_default();
+                    let mut error = None;
+                    for action in plan_switch(&setup, &state, released) {
+                        let r: std::result::Result<(), String> = match &action {
+                            Action::ReleasePins => match pins.as_mut() {
+                                Some(p) => p.release_all().map(|_| ()).map_err(|e| fill("Couldn't save App Pins: {}", &[&e])),
+                                None => Err(tr("App Pins can't be changed on this Windows build.").into()),
+                            },
+                            Action::SetDefault { role, device_id } => {
+                                if !outputs.iter().any(|d| &d.id == device_id) {
+                                    Err(fill("Output not found: {}", &[if *role == DefaultRole::Output { &setup.default_output.name } else { &setup.comms_output.name }]))
+                                } else {
+                                    let roles: &[ERole] = match role {
+                                        DefaultRole::Output => &[eConsole, eMultimedia],
+                                        DefaultRole::Communications => &[eCommunications],
+                                    };
+                                    let r = audio.set_default_output(device_id, roles).map_err(|e| e.message());
+                                    // Switching to a device means wanting to hear it.
+                                    let _ = audio.unmute(device_id);
+                                    r
+                                }
+                            }
+                            Action::RestorePins => match pins.as_mut() {
+                                Some(p) => p.restore_all().map(|_| ()).map_err(|e| fill("Couldn't restore App Pins: {}", &[&e])),
+                                None => Ok(()),
+                            },
+                        };
+                        match (r, &action) {
+                            (Ok(()), Action::ReleasePins) => released = true,
+                            (Ok(()), Action::RestorePins) => released = false,
+                            (Ok(()), _) => {}
+                            // A failed save must stop the switch: never release unsaved pins.
+                            (Err(e), Action::ReleasePins) => {
+                                error = Some(e);
+                                break;
+                            }
+                            (Err(e), _) => error = error.or(Some(e)),
                         }
-                        (Err(e), _) => error = error.or(Some(e)),
+                    }
+                    audio.invalidate_cache();
+                    emit(Event::Applied { name: setup.name.clone(), released, notify, error });
+                }
+                Cmd::SetMaster(v) => {
+                    let _ = audio.set_master(v);
+                }
+                Cmd::SetMasterMute(muted) => {
+                    let _ = audio.set_master_mute(muted);
+                }
+                Cmd::ToggleMasterMute { notify } => {
+                    if let Ok((volume, muted)) = audio.toggle_master_mute() {
+                        emit(Event::MasterMuted { muted, volume, notify });
                     }
                 }
-                emit(Event::Applied { name: setup.name.clone(), released, notify, error });
-            }
-            Cmd::SetMaster(v) => {
-                let _ = audio.set_master(v);
-            }
-            Cmd::Unmute(id) => {
-                let _ = audio.unmute(&id);
-            }
-            Cmd::SetApp(pid, v) => {
-                let _ = audio.set_app_volume(pid, v);
-            }
-            Cmd::SetAppMute(pid, muted) => {
-                let _ = audio.set_app_mute(pid, muted);
-            }
-            Cmd::NewSession(pid) => {
-                if let Some(p) = pins.as_mut() {
-                    let _ = if released { p.release_pid(pid) } else { p.restore_pid(pid) };
+                Cmd::Unmute(id) => {
+                    let _ = audio.unmute(&id);
                 }
-                if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
-                    w.find_streams(&audio);
-                    emit(Event::SonarStirred);
+                Cmd::SetApp(pid, v) => {
+                    let _ = audio.set_app_volume(pid, v);
                 }
-            }
-            Cmd::NewRecording(pid) => {
-                if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
-                    w.find_streams(&audio);
-                    emit(Event::SonarStirred);
+                Cmd::SetAppMute(pid, muted) => {
+                    let _ = audio.set_app_mute(pid, muted);
                 }
-            }
-            Cmd::DevicesChanged => {
-                if let Some(w) = watching.as_mut() {
-                    w.outputs(&audio);
-                    if w.sonar {
+                Cmd::NewSession(pid) => {
+                    audio.invalidate_sessions();
+                    if let Some(p) = pins.as_mut() {
+                        let _ = if released { p.release_pid(pid) } else { p.restore_pid(pid) };
+                    }
+                    if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
+                        w.find_streams(&audio);
                         emit(Event::SonarStirred);
                     }
                 }
-            }
-            Cmd::WatchSonar(on) => {
-                if let Some(w) = watching.as_mut().filter(|w| w.sonar != on) {
-                    w.sonar = on;
-                    w.find_streams(&audio);
+                Cmd::NewRecording(pid) => {
+                    if let Some(w) = watching.as_mut().filter(|w| w.sonar && is_sonar(pid)) {
+                        w.find_streams(&audio);
+                        emit(Event::SonarStirred);
+                    }
                 }
+                Cmd::DevicesChanged => {
+                    audio.invalidate_cache();
+                    if let Some(w) = watching.as_mut() {
+                        w.outputs(&audio);
+                        if w.sonar {
+                            emit(Event::SonarStirred);
+                        }
+                    }
+                }
+                Cmd::DefaultDeviceChanged => {
+                    audio.invalidate_cache();
+                    emit(Event::Snapshot(read_snapshot(&mut audio, only_look)));
+                }
+                Cmd::WatchSonar(on) => {
+                    if let Some(w) = watching.as_mut().filter(|w| w.sonar != on) {
+                        w.sonar = on;
+                        w.find_streams(&audio);
+                    }
+                }
+                Cmd::SonarStream => emit(Event::SonarStirred),
+                Cmd::Quit => return,
             }
-            Cmd::SonarStream => emit(Event::SonarStirred),
-            Cmd::Quit => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_drags_coalesce_while_preserving_barriers() {
+        let (tx, rx) = channel();
+        tx.send(Cmd::SetMaster(0.2)).unwrap();
+        tx.send(Cmd::SetMaster(0.5)).unwrap();
+        tx.send(Cmd::SetApp(10, 0.3)).unwrap();
+        tx.send(Cmd::SetApp(20, 0.8)).unwrap();
+        tx.send(Cmd::SetApp(10, 0.6)).unwrap();
+        tx.send(Cmd::SetAppMute(10, true)).unwrap();
+        tx.send(Cmd::SetApp(10, 0.7)).unwrap();
+        tx.send(Cmd::DefaultDeviceChanged).unwrap();
+        tx.send(Cmd::DefaultDeviceChanged).unwrap();
+        let first = rx.recv().unwrap();
+        let out = coalesce_batch(first, &rx);
+        assert_eq!(out.len(), 6);
+        assert!(matches!(out[0], Cmd::SetMaster(v) if (v - 0.5).abs() < 1e-6));
+        assert!(matches!(out[1], Cmd::SetApp(10, v) if (v - 0.6).abs() < 1e-6));
+        assert!(matches!(out[2], Cmd::SetApp(20, v) if (v - 0.8).abs() < 1e-6));
+        assert!(matches!(out[3], Cmd::SetAppMute(10, true)));
+        assert!(matches!(out[4], Cmd::SetApp(10, v) if (v - 0.7).abs() < 1e-6));
+        assert!(matches!(out[5], Cmd::DefaultDeviceChanged));
     }
 }

@@ -65,7 +65,7 @@ impl App {
         }
         self.batteries = v;
         self.refresh_battery_icons();
-        self.update_flyout();
+        self.update_flyout_no_live();
         self.update_settings_window();
     }
 
@@ -173,7 +173,10 @@ impl App {
         // Sonar doesn't list, or Sonar not answering, still gets the setups.
         if self.settings.sonar {
             let sonar_has_it = self.sonar_has_headset();
-            let _ = self.sonar_tx.send(sonar::Cmd::Headset(sw == Switch::On, self.settings.headset_name.clone()));
+            self.ensure_sonar();
+            if let Some(tx) = &self.sonar_tx {
+                let _ = tx.send(sonar::Cmd::Headset(sw == Switch::On, self.settings.headset_name.clone()));
+            }
             if sonar_has_it {
                 return;
             }
@@ -207,7 +210,10 @@ impl App {
         self.headset_watch.reset();
         // Learn Sonar's outputs now, so the first switch knows whether Sonar has the headset.
         if self.settings.sonar && self.settings.headset_switch {
-            let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+            self.ensure_sonar();
+            if let Some(tx) = &self.sonar_tx {
+                let _ = tx.send(sonar::Cmd::Refresh);
+            }
         }
         let key = (self.settings.headset_switch && !self.settings.headset_key.is_empty()).then(|| self.settings.headset_key.clone());
         let _ = self.battery_tx.send(batteries::Cmd::Watch(key));
@@ -383,8 +389,9 @@ impl App {
         let pane = (0.0, 0.0, w as f32, h as f32, CARD_RADIUS * scale);
         let look = self.look(c.get_dark(), self.card_solid, scale);
         self.card_glass.look_through(look.clear.lens(look.dark));
-        let px = litetray_core::glass::floating(w, h, &[pane], look);
-        c.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
+        litetray_core::glass::floating_into(w, h, &[pane], look, buf.make_mut_bytes());
+        c.set_glass(slint::Image::from_rgba8_premultiplied(buf));
     }
 
     /// Above the battery strip, snapped to its outer screen edge (left on English Windows, right

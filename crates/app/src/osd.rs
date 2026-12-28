@@ -71,11 +71,13 @@ pub fn dress(clear: Clear, tint: Option<Rgb>) {
     PAINTED.with(|p| {
         if let Some(p) = p.borrow_mut().as_mut().filter(|p| p.laid.glass) {
             (p.laid.clear, p.laid.glass_tint) = (clear, tint);
-            p.pic = notice::paint(&p.laid);
-            if let Some(g) = &mut p.glass {
-                g.look_through(clear.lens(!p.laid.light));
+            let mut pic = notice::paint(&p.laid);
+            if p.upload(&mut pic).is_ok() {
+                if let Some(g) = &mut p.glass {
+                    g.look_through(clear.lens(!p.laid.light));
+                }
+                let _ = p.frame();
             }
-            let _ = p.frame();
         }
     });
 }
@@ -138,8 +140,11 @@ struct Painted {
     /// The live glass under it. None for a solid look, or when Windows has none to give.
     glass: Option<Pane>,
     laid: notice::Laid,
-    /// `laid`, painted.
-    pic: notice::Picture,
+    /// Persistent layered DIB section (reused across all animation frames without reallocating).
+    dib: Option<Dib>,
+    dib_size: (i32, i32),
+    /// Cached Windows client-area-animation setting, refreshed on `WM_SETTINGCHANGE`.
+    animate: bool,
     /// Where the finished notice's picture goes.
     at: POINT,
     scale: f32,
@@ -157,15 +162,38 @@ const COME_MS: f32 = 260.0;
 const GO_MS: f32 = 150.0;
 
 impl Painted {
+    /// Uploads `pic` into the persistent DIB (reallocating only when dimensions change), then frees
+    /// the temporary CPU pixel vector.
+    fn upload(&mut self, pic: &mut notice::Picture) -> windows::core::Result<()> {
+        if self.dib.is_none() || self.dib_size != (pic.w, pic.h) {
+            self.dib = None;
+            let mut dib = Dib::new(pic.w, pic.h)?;
+            dib.px().fill(0);
+            self.dib = Some(dib);
+            self.dib_size = (pic.w, pic.h);
+        }
+        if let Some(dib) = &mut self.dib {
+            dib.px().copy_from_slice(&pic.px);
+            unsafe {
+                let _ = GdiFlush();
+            }
+        }
+        pic.px.clear();
+        pic.px.shrink_to_fit();
+        Ok(())
+    }
+
     /// Puts the notice where it is at this moment. True while it is still moving.
     fn frame(&mut self) -> windows::core::Result<bool> {
         let part = |t: Instant, ms: f32| (t.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0);
-        let (come, go) = if moves() { (part(self.shown, COME_MS), self.leaving.map_or(0.0, |t| part(t, GO_MS))) } else { (1.0, 0.0) };
+        let (come, go) = if self.animate { (part(self.shown, COME_MS), self.leaving.map_or(0.0, |t| part(t, GO_MS))) } else { (1.0, 0.0) };
         // Quick at first, then settling.
         let come = 1.0 - (1.0 - come).powi(3);
         let y = self.at.y + ((1.0 - come) * 18.0 * self.scale) as i32 + (go * go * 10.0 * self.scale) as i32;
         let there = (come * (1.0 - go) * 1.6).min(1.0);
-        put(self.hwnd, &self.pic, self.at.x, y, (there * 255.0) as u8)?;
+        if let Some(dib) = &self.dib {
+            put_dib(self.hwnd, dib, self.dib_size.0, self.dib_size.1, self.at.x, y, (there * 255.0) as u8)?;
+        }
         if let Some(g) = &mut self.glass {
             let m = notice::margin(self.scale);
             g.place(self.hwnd, self.at.x + m, y + m, (self.laid.w, self.laid.h), self.laid.radius, there)?;
@@ -195,7 +223,8 @@ unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 ASKED.with(|a| a.borrow_mut().take());
             }
             let _ = KillTimer(Some(hwnd), TIMER_HIDE);
-            if moves() {
+            let animate = PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.animate));
+            if animate {
                 PAINTED.with(|p| p.borrow_mut().iter_mut().for_each(|p| p.leaving = Some(Instant::now())));
                 SetTimer(Some(hwnd), TIMER_MOVE, 10, None);
             } else {
@@ -203,6 +232,15 @@ unsafe extern "system" fn painted_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 show_asked();
             }
             LRESULT(0)
+        }
+        WM_SETTINGCHANGE => {
+            let m = moves();
+            PAINTED.with(|p| {
+                if let Some(p) = p.borrow_mut().as_mut() {
+                    p.animate = m;
+                }
+            });
+            DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_TIMER if wp.0 == TIMER_MOVE => {
             let gone = PAINTED.with(|p| p.borrow().as_ref().and_then(|p| p.leaving).is_some_and(|t| t.elapsed().as_secs_f32() * 1000.0 >= GO_MS));
@@ -258,8 +296,10 @@ fn set_hover(to: Option<usize>) {
     PAINTED.with(|p| {
         if let Some(p) = p.borrow_mut().as_mut().filter(|p| p.asks && p.laid.hover != to) {
             p.laid.hover = to;
-            p.pic = notice::paint(&p.laid);
-            let _ = p.frame();
+            let mut pic = notice::paint(&p.laid);
+            if p.upload(&mut pic).is_ok() {
+                let _ = p.frame();
+            }
         }
     });
 }
@@ -292,7 +332,8 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
     let hwnd = match PAINTED.with(|p| p.borrow().as_ref().map(|p| p.hwnd)) {
         Some(h) => {
             // In place, whether it stood still or was already on its way out.
-            PAINTED.with(|p| {
+            let animate = moves();
+            let uploaded = PAINTED.with(|p| {
                 let mut p = p.borrow_mut();
                 let p = p.as_mut().unwrap();
                 if p.leaving.take().is_some() {
@@ -302,8 +343,14 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                 if let Some(g) = &mut p.glass {
                     g.look_through(lens);
                 }
-                (p.pic, p.laid, p.at, p.scale) = (notice::paint(&laid), laid, at, scale);
+                let mut pic = notice::paint(&laid);
+                (p.laid, p.at, p.scale, p.animate) = (laid, at, scale, animate);
+                p.upload(&mut pic)
             });
+            if let Err(e) = uploaded {
+                close_painted();
+                return Err(e);
+            }
             h
         }
         None => {
@@ -321,8 +368,15 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                     at.x, at.y, 10, 10, None, None, Some(hinst), None,
                 )?
             };
-            let pic = notice::paint(&laid);
-            PAINTED.with(|p| *p.borrow_mut() = Some(Painted { hwnd, asks, glass, laid, pic, at, scale, shown: Instant::now(), leaving: None }));
+            let mut pic = notice::paint(&laid);
+            let mut painted = Painted { hwnd, asks, glass, laid, dib: None, dib_size: (0, 0), animate: moves(), at, scale, shown: Instant::now(), leaving: None };
+            if let Err(e) = painted.upload(&mut pic) {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                return Err(e);
+            }
+            PAINTED.with(|p| *p.borrow_mut() = Some(painted));
             hwnd
         }
     };
@@ -396,12 +450,10 @@ impl Drop for Dib {
     }
 }
 
-/// Puts a finished picture in a layered window, edges and shadow included, `alpha` of it.
-fn put(hwnd: HWND, pic: &notice::Picture, x: i32, y: i32, alpha: u8) -> windows::core::Result<()> {
-    let mut dib = Dib::new(pic.w, pic.h)?;
-    dib.px().copy_from_slice(&pic.px);
+/// Puts an already-uploaded DIB in a layered window, edges and shadow included, `alpha` of it.
+fn put_dib(hwnd: HWND, dib: &Dib, w: i32, h: i32, x: i32, y: i32, alpha: u8) -> windows::core::Result<()> {
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 };
-    let (to, size, from) = (POINT { x, y }, SIZE { cx: pic.w, cy: pic.h }, POINT::default());
+    let (to, size, from) = (POINT { x, y }, SIZE { cx: w, cy: h }, POINT::default());
     unsafe { UpdateLayeredWindow(hwnd, None, Some(&to), Some(&size), Some(dib.hdc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA) }
 }
 

@@ -99,10 +99,27 @@ pub fn is_bluetooth(path: &str) -> bool {
     p.contains("{00001124-") || p.contains("{00001812-") || p.contains("bthle")
 }
 
-/// Every present HID interface. Opens each one, so the battery thread keeps the result and
-/// lists again only when devices change.
+/// Every present HID interface. Reuses descriptors for unchanged interface paths so repeated
+/// refreshes only open newly arrived interfaces (never caching failed describes).
 pub fn list() -> Vec<Info> {
-    paths().iter().filter_map(|p| describe(p)).collect()
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Info>>> = OnceLock::new();
+    let current = paths();
+    let live: HashSet<&str> = current.iter().map(String::as_str).collect();
+    let cache = CACHE.get_or_init(Default::default);
+    let mut cached = cache.lock().unwrap();
+    cached.retain(|p, _| live.contains(p.as_str()));
+    let mut out = Vec::with_capacity(current.len());
+    for p in current {
+        if let Some(info) = cached.get(&p) {
+            out.push(info.clone());
+        } else if let Some(info) = describe(&p) {
+            cached.insert(p, info.clone());
+            out.push(info);
+        }
+    }
+    out
 }
 
 /// Asked of the configuration manager itself: setupapi.dll, the usual way, brings Windows'

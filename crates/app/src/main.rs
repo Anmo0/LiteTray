@@ -34,6 +34,7 @@ const HK_CYCLE: i32 = 1;
 const HK_BRIGHT_UP: i32 = 2;
 const HK_BRIGHT_DOWN: i32 = 3;
 const HK_MIC: i32 = 4;
+const HK_MUTE: i32 = 5;
 /// Layout fix: smart, to Arabic, to English, undo.
 const HK_FIX: [i32; 4] = [10, 11, 12, 13];
 const WM_SHOW_FLYOUT: u32 = WM_APP + 2;
@@ -51,6 +52,7 @@ const MENU_MIC: usize = 6;
 const MENU_POMODORO: usize = 7;
 const MENU_POMODORO_STOP: usize = 8;
 const MENU_POMODORO_PANEL: usize = 9;
+const MENU_MUTE: usize = 10;
 const KEEP_AWAKE_DOT: u32 = 0x3DDC84;
 /// Segoe Fluent Icons MicOff, drawn red on the tray icon while the microphone is muted.
 const MIC_OFF: char = '\u{EC54}';
@@ -64,6 +66,8 @@ struct Mon {
     /// Level 0..=100 the owner sees; -1 until read.
     level: i32,
     hw_max: u32,
+    /// Queued hotkey delta if pressed before the first DDC read returned.
+    pending_delta: i32,
 }
 
 /// A city found by the online search, with its names in both languages.
@@ -81,14 +85,22 @@ struct FoundCity {
 
 struct App {
     settings: Settings,
+    app_born: Instant,
     hwnd: HWND,
     tray: TrayIcon,
+    /// Cached `(size, keep_awake, mic_muted)` for the current tray HICON.
+    tray_icon_key: Option<(i32, bool, bool)>,
     osd: Option<Osd>,
     audio: Sender<audio_thread::Cmd>,
     snap: Snapshot,
+    snap_at: Option<Instant>,
+    last_prewarm: Option<Instant>,
     released: bool,
     current: Option<usize>,
     monitors: Vec<Mon>,
+    monitors_gen: u64,
+    monitors_loading: bool,
+    pending_bright_delta: i32,
     keep_awake: bool,
     flyout: Made<Flyout>,
     flyout_hwnd: Option<HWND>,
@@ -124,12 +136,15 @@ struct App {
     mouse_change: u32,
     /// The readouts on the taskbar (None beside the windows).
     strip: Option<taskbar::Strip>,
-    sonar_tx: Sender<sonar::Cmd>,
+    /// Lazy-spawned only while Sonar integration is enabled.
+    sonar_tx: Option<Sender<sonar::Cmd>>,
     obs_tx: OnDemand<obs::Cmd>,
     /// Sonar's outputs and the current one; None while Sonar isn't reachable.
     sonar: Option<sonar::State>,
     /// A "Save Sonar's arrangement" waits for the Sonar thread's reply.
     sonar_save_pending: bool,
+    /// A global mute hotkey toggle was dispatched to Sonar; fall back to Windows if Sonar is unreachable.
+    sonar_mute_toggle_pending: bool,
     /// Sonar's devices are being kept, and GG was the window in front when last looked.
     sonar_kept: bool,
     gg_in_front: bool,
@@ -151,7 +166,13 @@ struct App {
     /// Last good battery reading per device and when it came. A failed read (Synapse or GG
     /// busy) keeps it for a while, so a device doesn't blink off the strip and shift it.
     battery_last: Vec<(Instant, batteries::Status)>,
-    keeper_tx: Sender<keeper::Cmd>,
+    /// Lazy-spawned only while TranslucentTB or Wallpaper Engine keeper is enabled.
+    keeper_tx: Option<Sender<keeper::Cmd>>,
+    /// Active foreground event hook (installed only while layout_fix, sonar_kept, or Pomodoro runs).
+    fg_hook: Option<windows::Win32::UI::Accessibility::HWINEVENTHOOK>,
+    /// Cached installation checks and Start-with-Windows state for Settings/tray menu.
+    installed_cache: RefCell<Option<[bool; 6]>>,
+    startup_cache: Cell<Option<bool>>,
     /// App icons for the volume rows.
     icons: IconCache,
     updater_tx: OnDemand<updater::Cmd>,
@@ -189,6 +210,8 @@ struct App {
     headset_watch: litetray_core::headset_switch::Watch,
     /// Why the mic hotkey isn't working (taken by another app); empty when it is.
     mic_status: String,
+    /// Why the system mute hotkey isn't working (taken by another app); empty when it is.
+    sound_mute_status: String,
     /// The Batteries page's line under "Let your AI add a device" after a copy.
     ai_prompt_status: String,
     /// The Pomodoro timer, its readout last sent to the strip, and its next wake.
@@ -338,22 +361,30 @@ fn spoken<T>(c: Result<T, slint::PlatformError>) -> T {
 impl App {
     fn new(settings: Settings, hwnd: HWND) -> App {
         let beside = in_windows();
-        let long_ago = Instant::now() - Duration::from_secs(1);
-        let (keep_ttb, keep_wp) = (settings.keep_translucenttb, settings.keep_wallpaper);
+        let app_born = Instant::now();
+        let long_ago = app_born - Duration::from_secs(1);
+        let (keep_ttb, keep_wp, sonar_on) = (settings.keep_translucenttb, settings.keep_wallpaper, settings.sonar);
         // Beside the windows nothing is watched: these have no one at the other end.
         fn nobody<T>() -> Sender<T> {
             std::sync::mpsc::channel().0
         }
         App {
             released: settings.pins_released,
+            app_born,
             tray: TrayIcon::new(hwnd, 1),
+            tray_icon_key: None,
             osd: if beside { None } else { Osd::new().ok() },
             audio: audio_thread::spawn(settings.pins_released, beside, |ev| post(move |a| a.on_audio(ev))),
             settings,
             hwnd,
             snap: Snapshot::default(),
+            snap_at: None,
+            last_prewarm: None,
             current: None,
             monitors: Vec::new(),
+            monitors_gen: 0,
+            monitors_loading: false,
+            pending_bright_delta: 0,
             keep_awake: false,
             flyout: Made::new(|| {
                 next_is_popup();
@@ -399,9 +430,12 @@ impl App {
             mouse_read: None,
             mouse_change: 0,
             strip: (!beside).then(|| taskbar::spawn(hwnd, WM_STRIP_CLICK)),
-            sonar_tx: if beside { nobody() } else { sonar::spawn(|s| post(move |a| a.on_sonar(s))) },
+            sonar_tx: (!beside && sonar_on).then(|| sonar::spawn(|s| post(move |a| a.on_sonar(s)))),
             obs_tx: obs::worker(|o| post(move |a| a.on_obs(o))),
-            keeper_tx: if beside { nobody() } else { keeper::spawn(keep_ttb, keep_wp, |e| post(move |a| a.on_keeper(e))) },
+            keeper_tx: (!beside && (keep_ttb || keep_wp)).then(|| keeper::spawn(keep_ttb, keep_wp, app_born, |e| post(move |a| a.on_keeper(e)))),
+            fg_hook: None,
+            installed_cache: RefCell::new(None),
+            startup_cache: Cell::new(None),
             ttb_stuck: false,
             apollo_on: false,
             apollo_busy: false,
@@ -427,6 +461,7 @@ impl App {
             update_now: std::env::args().any(|a| a == "--update-now"),
             sonar: None,
             sonar_save_pending: false,
+            sonar_mute_toggle_pending: false,
             sonar_kept: false,
             gg_in_front: false,
             master_dragged_until: Instant::now(),
@@ -448,6 +483,7 @@ impl App {
             mic_muted: false,
             headset_watch: Default::default(),
             mic_status: String::new(),
+            sound_mute_status: String::new(),
             ai_prompt_status: String::new(),
             pomodoro: Default::default(),
             pomodoro_item: None,
@@ -539,14 +575,12 @@ fn main() {
         paths::log("start: monitors");
         a.load_monitors();
         paths::log("start: audio refresh");
-        let _ = a.audio.send(audio_thread::Cmd::Refresh);
+        let _ = a.audio.send(audio_thread::Cmd::RefreshOutputs);
         // Re-apply the last setup only if the current state differs (plan is empty otherwise).
         if let Some(i) = a.settings.last_setup.as_ref().and_then(|n| a.settings.setups.iter().position(|s| &s.name == n)) {
             a.apply(i, false);
         }
-        unsafe {
-            let _ = windows::Win32::UI::Accessibility::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
-        }
+        a.sync_foreground_hook();
         if !a.settings.first_run_done {
             a.settings.first_run_done = true;
             save_settings(&a.settings);

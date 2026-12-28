@@ -135,7 +135,31 @@ export component SliderLine inherits HorizontalLayout {
     callback mute-clicked();
     height: 32px;
     spacing: 10px;
-    if root.icon != "": Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
+    if root.icon != "" && !root.muteable: Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
+    if root.icon != "" && root.muteable: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 18px;
+            height: 24px;
+            Press {
+                x: -3px;
+                y: 0px;
+                width: 24px;
+                height: 24px;
+                ring: 6px;
+                border-radius: 6px;
+                label: root.muted ? @tr("Unmute sound") : @tr("Mute sound");
+                background: self.has-hover ? Tone.hover : (root.muted ? Tone.red.with-alpha(Tone.dark ? 0.16 : 0.12) : transparent);
+                clicked => { root.mute-clicked(); }
+                Glyph {
+                    text: root.muted ? "\u{E74F}" : root.icon;
+                    font-size: 16px;
+                    width: 18px;
+                    color: root.muted ? Tone.red : Tone.dim;
+                }
+            }
+        }
+    }
     if root.icon == "" && root.name-width > 0px: VerticalLayout {
         layout-order: Dir.at(1);
         alignment: center;
@@ -175,7 +199,21 @@ export component SliderLine inherits HorizontalLayout {
     }
     if root.name != "": Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: root.name; width: root.name-width; font-size: 13px; color: root.ink; vertical-alignment: center; overflow: elide; }
     Follow { layout-order: Dir.at(3); value: root.value; label: root.name == "" ? @tr("Volume") : root.name; muted: root.muted; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
-    Text { layout-order: Dir.at(4); text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: Dir.end; vertical-alignment: center; color: root.muted ? Tone.faint : Tone.dim; }
+    if !(root.icon != "" && root.muteable): Text { layout-order: Dir.at(4); text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: Dir.end; vertical-alignment: center; color: root.muted ? Tone.faint : Tone.dim; }
+    if root.icon != "" && root.muteable: VerticalLayout {
+        layout-order: Dir.at(4);
+        alignment: center;
+        Press {
+            width: 44px;
+            height: 26px;
+            ring: 6px;
+            border-radius: 6px;
+            label: root.muted ? @tr("Unmute sound") : @tr("Mute sound");
+            background: self.has-hover ? Tone.hover : (root.muted ? Tone.red.with-alpha(Tone.dark ? 0.14 : 0.10) : transparent);
+            clicked => { root.mute-clicked(); }
+            Text { width: 100%; height: 100%; text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; color: root.muted ? Tone.faint : Tone.dim; }
+        }
+    }
 }
 
 // A shortcut as the keys you press.

@@ -5,7 +5,7 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 fn main() -> windows::core::Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
-    let a = Audio::new()?;
+    let mut a = Audio::new()?;
     for d in a.outputs()? {
         println!("output: {} = {}", d.name, d.id);
     }

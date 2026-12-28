@@ -53,7 +53,12 @@ pub enum Event {
     WallpaperSaved,
 }
 
-pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
+/// Monotonic generation so a superseded keeper (e.g. one that was blocked inside a snapshot child
+/// when the user toggled the integration off and back on) exits immediately instead of racing.
+static KEEPER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn spawn(ttb: bool, wallpaper: bool, born: Instant, on: impl Fn(Event) + Send + 'static) -> Sender<Cmd> {
+    let gen = KEEPER_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let (tx, rx) = channel::<Cmd>();
     // For exit waits. The app always sends `Cmd::Quit` on the way out, so this copy doesn't keep
     // the thread alive.
@@ -65,7 +70,6 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
             let (mut ttb, mut wallpaper) = (ttb, wallpaper);
-            let born = Instant::now();
             let mut guard = RestartGuard::default();
             let mut ttb_up_since: Option<Instant> = None;
             let mut wp = WallpaperState::load();
@@ -78,6 +82,9 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
             let mut looking: Option<Instant> = None;
             let mut wait = TICK;
             loop {
+                if KEEPER_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                    break;
+                }
                 match rx.recv_timeout(wait) {
                     Ok(Cmd::Set { ttb: t, wallpaper: w }) => {
                         ttb = t;
@@ -86,6 +93,9 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                     Ok(Cmd::ExplorerRestarted) => guard.reset(),
                     Ok(Cmd::Exited) | Err(RecvTimeoutError::Timeout) => {}
                     Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
+                }
+                if KEEPER_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                    break;
                 }
                 ttb_proc = ttb_proc.filter(|p| ttb && p.alive());
                 we_proc = we_proc.filter(|p| wallpaper && p.alive());
@@ -151,8 +161,11 @@ pub fn spawn(ttb: bool, wallpaper: bool, on: impl Fn(Event) + Send + 'static) ->
                 let we_missing = wallpaper && we_proc.is_none();
                 looking = looking.filter(|_| we_missing).or(we_missing.then(Instant::now));
                 let missing_long = ttb_settled && !starting && !ttb_unwatched && looking.is_some_and(|t| t.elapsed() > LOOK_LONG);
-                // Nothing is left to look at: TranslucentTB's end and a new wallpaper are told.
-                let told = (!ttb || ttb_proc.is_some()) && (!wallpaper || we_folder.watched());
+                // Nothing is left to look at: every monitored process has an exit wait, and
+                // Wallpaper Engine's folder is watched too.
+                let ttb_notified = ttb_proc.as_ref().is_some_and(Watched::notified);
+                let we_notified = we_proc.as_ref().is_some_and(Watched::notified);
+                let told = (!ttb || ttb_notified) && (!wallpaper || (we_notified && we_folder.watched()));
                 wait = if settled && told { QUIET_TICK } else if settled || missing_long { SLOW_TICK } else { TICK };
             }
         })
@@ -217,6 +230,10 @@ impl Watched {
 
     fn alive(&self) -> bool {
         !signalled(self.handle)
+    }
+
+    fn notified(&self) -> bool {
+        self.exit.is_some()
     }
 }
 
@@ -399,22 +416,47 @@ impl Finder {
     /// The wanted programs that run now: lower-case exe name and process id.
     fn look(&mut self) -> Vec<(String, u32)> {
         let now = pids();
-        let new: Vec<u32> = now.iter().copied().filter(|p| self.known.binary_search(p).is_err()).collect();
-        // A process that won't say its name is looked up in the full list.
-        let names: Option<Vec<(String, u32)>> = new.iter().map(|&p| Some((crate::audio::exe_path(p)?.rsplit('\\').next()?.to_lowercase(), p))).collect();
-        match names.filter(|_| !now.is_empty() && self.full.is_some_and(|t| t.elapsed() < FULL_LOOK)) {
-            Some(names) => {
-                self.found.retain(|(_, p)| now.binary_search(p).is_ok());
-                self.found.extend(names);
-                self.known = now;
+        if !now.is_empty() && self.full.is_some_and(|t| t.elapsed() < FULL_LOOK) {
+            let mut incremental = Vec::new();
+            let mut dead = Vec::new();
+            let mut need_full = false;
+            for &p in &now {
+                if self.known.binary_search(&p).is_ok() {
+                    continue;
+                }
+                match crate::audio::exe_path_checked(p) {
+                    crate::audio::ExeLookup::Path(path) => {
+                        if let Some(name) = path.rsplit('\\').next() {
+                            incremental.push((name.to_lowercase(), p));
+                        } else {
+                            need_full = true;
+                            break;
+                        }
+                    }
+                    // Process exited between EnumProcesses and OpenProcess: do not fall back to
+                    // Toolhelp, and do not record the dead PID in `known` so a quick reuse is seen.
+                    crate::audio::ExeLookup::NotFound => dead.push(p),
+                    crate::audio::ExeLookup::Unknown => {
+                        need_full = true;
+                        break;
+                    }
+                }
             }
-            None => {
-                self.found = processes();
-                self.known = self.found.iter().map(|(_, p)| *p).collect();
-                self.known.sort_unstable();
-                self.full = Some(Instant::now());
+            if !need_full {
+                self.found.retain(|(_, p)| now.binary_search(p).is_ok());
+                self.found.extend(incremental);
+                self.known = now;
+                if !dead.is_empty() {
+                    self.known.retain(|p| !dead.contains(p));
+                }
+                self.found.retain(|(n, _)| WANTED.contains(&n.as_str()));
+                return self.found.clone();
             }
         }
+        self.found = processes();
+        self.known = self.found.iter().map(|(_, p)| *p).collect();
+        self.known.sort_unstable();
+        self.full = Some(Instant::now());
         self.found.retain(|(n, _)| WANTED.contains(&n.as_str()));
         self.found.clone()
     }

@@ -135,6 +135,13 @@ pub fn parse_master_volume(json: &str) -> Option<f32> {
     field(&json[j..], "volume")?.parse().ok()
 }
 
+/// Sonar's classic master mute state from `GET /volumeSettings/classic`.
+pub fn parse_master_muted(json: &str) -> Option<bool> {
+    let i = json.find("\"masters\":")?;
+    let j = json[i..].find("\"classic\":")? + i;
+    field(&json[j..], "muted").map(|v| v == "true")
+}
+
 // ---- Keeping Sonar's Device Manager as the owner saved it ----
 //
 // Sonar keeps a priority list per channel, with an excluded part, and edits them by itself: a
@@ -457,6 +464,11 @@ pub fn master_volume_path(v: f32) -> String {
     format!("/volumeSettings/classic/Master/Volume/{:.3}", v.clamp(0.0, 1.0))
 }
 
+/// `PUT` path that mutes or unmutes Sonar's classic master.
+pub fn master_mute_path(muted: bool) -> String {
+    format!("/volumeSettings/classic/Master/Mute/{muted}")
+}
+
 /// Whether a message of Sonar's own (`/sock`: `{"event":"SONAR_EVENT_...","data":...}`) can mean
 /// that an output or mic moved, or that a device can or can't be used now. The kinds that come with
 /// volumes, apps starting to play and presets don't; one that isn't known counts.
@@ -541,7 +553,11 @@ mod tests {
     fn master_volume_reads_the_classic_master() {
         let j = r#"{"masters":{"stream":{},"classic":{"volume":0.35,"muted":false}},"devices":{"game":{"stream":{},"classic":{"volume":1.0,"muted":false}}}}"#;
         assert_eq!(parse_master_volume(j), Some(0.35));
+        assert_eq!(parse_master_muted(j), Some(false));
+        let jm = r#"{"masters":{"stream":{},"classic":{"volume":0.5,"muted":true}}}"#;
+        assert_eq!(parse_master_muted(jm), Some(true));
         assert_eq!(parse_master_volume("{}"), None);
+        assert_eq!(parse_master_muted("{}"), None);
     }
 
     #[test]
@@ -549,6 +565,8 @@ mod tests {
         assert_eq!(master_volume_path(0.5), "/volumeSettings/classic/Master/Volume/0.500");
         assert_eq!(master_volume_path(1.7), "/volumeSettings/classic/Master/Volume/1.000");
         assert_eq!(master_volume_path(-1.0), "/volumeSettings/classic/Master/Volume/0.000");
+        assert_eq!(master_mute_path(true), "/volumeSettings/classic/Master/Mute/true");
+        assert_eq!(master_mute_path(false), "/volumeSettings/classic/Master/Mute/false");
     }
 
     fn e(role: &str, label: &str, id: &str, active: bool, excluded: bool) -> Entry {

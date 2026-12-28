@@ -1206,3 +1206,24 @@ msgstr "كتم {}"
 msgid "Unmute {}"
 msgstr "إلغاء كتم {}"
 
+msgid "System sound"
+msgstr "صوت النظام"
+
+msgid "Mutes or unmutes Windows sound from anywhere, even in a game."
+msgstr "يكتم صوت ويندوز بالكامل أو يعيده من أي مكان، حتى داخل الألعاب."
+
+msgid "For example Ctrl+Alt+V or F14."
+msgstr "مثل Ctrl+Alt+V أو F14."
+
+msgid "Mute sound"
+msgstr "كتم الصوت"
+
+msgid "Unmute sound"
+msgstr "إلغاء كتم الصوت"
+
+msgid "Sound muted"
+msgstr "تم كتم الصوت"
+
+msgid "Sound on"
+msgstr "الصوت يعمل"
+
