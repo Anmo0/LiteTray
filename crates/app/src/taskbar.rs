@@ -600,6 +600,21 @@ pub fn taskbars() -> Vec<HWND> {
     unsafe { taskbars_() }
 }
 
+/// Screen rectangle of the primary taskbar's notification area (`TrayNotifyWnd`) if it sits on
+/// `mon` — used to verify which side the tray is on in Arabic/RTL Windows.
+pub fn notify_rect(mon: HMONITOR) -> Option<litetray_core::placement::Rect> {
+    unsafe {
+        let tray = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
+        if MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST) != mon {
+            return None;
+        }
+        let notify = FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok()?;
+        let mut r = RECT::default();
+        GetWindowRect(notify, &mut r).ok()?;
+        (r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
+    }
+}
+
 unsafe fn taskbars_() -> Vec<HWND> {
     let mut out = Vec::new();
     if let Ok(p) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) {
@@ -632,7 +647,15 @@ unsafe fn ensure(st: &mut State) -> bool {
         if st.strips.iter().any(|o| o.parent == p) {
             continue;
         }
-        if let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w!("LiteTrayStrip"), w!("LiteTray batteries"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, Some(p), None, Some(st.hinst), None) {
+        if let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOINHERITLAYOUT, w!("LiteTrayStrip"), w!("LiteTray batteries"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, Some(p), None, Some(st.hinst), None) {
+            // On Arabic Windows `Shell_TrayWnd` has WS_EX_LAYOUTRTL and Windows still passes it
+            // to child windows despite WS_EX_NOINHERITLAYOUT. Clearing it on the strip keeps its
+            // mouse coordinates left-to-right to match the DIB painted by UpdateLayeredWindow,
+            // while SetWindowPos still positions the strip in its parent's coordinate space.
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            if ex & WS_EX_LAYOUTRTL.0 as isize != 0 {
+                SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !(WS_EX_LAYOUTRTL.0 as isize));
+            }
             st.strips.push(One { parent: p, hwnd: h, hover: None, pressed: None, ranges: Vec::new(), drawn: (0, 0) });
             created = true;
         }
@@ -640,18 +663,63 @@ unsafe fn ensure(st: &mut State) -> bool {
     created
 }
 
-/// Far left of the taskbar, left of Start (owner, 2026-11-30), where Windows puts its weather
-/// widget. Client coordinates of the taskbar window.
-unsafe fn origin(parent: HWND) -> i32 {
+/// True when `parent` mirrors child coordinates from its right edge (Arabic Windows taskbar).
+unsafe fn parent_is_rtl(parent: HWND) -> bool {
+    GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_LAYOUTRTL.0 as isize != 0
+}
+
+/// True when the taskbar puts the system tray (clock, hidden icons) on the left edge, so our
+/// strip belongs on the far right instead of the far left.
+unsafe fn taskbar_is_rtl(parent: HWND) -> bool {
+    if parent_is_rtl(parent) {
+        return true;
+    }
+    if let Ok(primary) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) {
+        if parent_is_rtl(primary) {
+            return true;
+        }
+        if let Ok(notify) = FindWindowExW(Some(primary), None, w!("TrayNotifyWnd"), PCWSTR::null()) {
+            let (mut pr, mut nr) = (RECT::default(), RECT::default());
+            if GetWindowRect(primary, &mut pr).is_ok() && GetWindowRect(notify, &mut nr).is_ok() && nr.right > nr.left {
+                return (nr.left + nr.right) < (pr.left + pr.right);
+            }
+        }
+    }
+    false
+}
+
+/// Distance from the taskbar's outer edge (8 px at 100% scaling).
+unsafe fn margin(parent: HWND) -> i32 {
     8 * GetDpiForWindow(parent).max(96) as i32 / 96
+}
+
+/// Client x inside `parent` for a strip of `width` pixels: far left on LTR Windows, far right on
+/// Arabic/RTL Windows (opposite the clock and hidden icons).
+unsafe fn strip_x(parent: HWND, width: i32) -> i32 {
+    let m = margin(parent);
+    if parent_is_rtl(parent) {
+        // Parent mirrors child coordinates: x = m places the strip `m` pixels from the right edge.
+        m
+    } else if taskbar_is_rtl(parent) {
+        let mut pr = RECT::default();
+        if GetWindowRect(parent, &mut pr).is_ok() {
+            ((pr.right - pr.left) - width - m).max(m)
+        } else {
+            m
+        }
+    } else {
+        m
+    }
 }
 
 unsafe fn place(one: &One) {
     let (mut r, mut pr) = (RECT::default(), RECT::default());
     let _ = GetWindowRect(one.hwnd, &mut r);
     let _ = GetWindowRect(one.parent, &mut pr);
-    let x = origin(one.parent);
-    if r.left - pr.left != x || r.top != pr.top {
+    let m = margin(one.parent);
+    let aligned = if taskbar_is_rtl(one.parent) { pr.right - r.right == m } else { r.left - pr.left == m };
+    if !aligned || r.top != pr.top {
+        let x = strip_x(one.parent, (r.right - r.left).max(1));
         let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), x, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
@@ -835,9 +903,11 @@ unsafe fn render(st: &mut State, idx: usize) {
     // Explorer's thread takes part in this, so only when something of it isn't so already.
     let mut r = RECT::default();
     let _ = GetWindowRect(one.hwnd, &mut r);
-    let x = origin(one.parent);
-    let there = (r.left, r.top, r.right, r.bottom) == (pr.left + x, pr.top, pr.left + x + width, pr.top + h);
+    let m = margin(one.parent);
+    let expected_left = if taskbar_is_rtl(one.parent) { pr.right - m - width } else { pr.left + m };
+    let there = (r.left, r.top, r.right, r.bottom) == (expected_left, pr.top, expected_left + width, pr.top + h);
     if !there || !IsWindowVisible(one.hwnd).as_bool() || GetWindow(one.hwnd, GW_HWNDPREV).is_ok_and(|w| !w.is_invalid()) {
+        let x = strip_x(one.parent, width);
         let _ = SetWindowPos(one.hwnd, Some(HWND_TOP), x, 0, width, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     st.strips[idx].ranges = ranges;
@@ -930,8 +1000,10 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 let x = (lp.0 & 0xFFFF) as i16 as i32;
                 if let Some(i) = st.strips.iter().position(|o| o.hwnd == hwnd) {
                     let pressed = st.strips[i].pressed.take();
-                    if let Some(g) = pressed.filter(|g| st.strips[i].group_at(x) == Some(*g)) {
-                        let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize));
+                    if let Some((g, l, r)) = pressed.and_then(|g| st.strips[i].ranges.iter().find(|r| r.0 == g).copied()) {
+                        if st.strips[i].group_at(x) == Some(g) {
+                            let _ = PostMessageW(Some(st.notify), st.click_msg, WPARAM(hwnd.0 as usize), LPARAM(g as isize | ((l + r) as isize / 2) << 16));
+                        }
                     }
                     render(st, i);
                 }

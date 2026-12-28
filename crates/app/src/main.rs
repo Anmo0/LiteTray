@@ -175,7 +175,7 @@ struct App {
     prayer_card: Made<PrayerCard>,
     prayer_hwnd: Option<HWND>,
     prayer_hidden_at: Instant,
-    prayer_anchor: Option<RECT>,
+    prayer_anchor: Option<POINT>,
     /// The prayer readout last sent to the taskbar strip (it is redrawn only when it changes).
     prayer_item: Option<taskbar::Item>,
     /// Today's prayer times and Hijri date, worked out once per date and place.

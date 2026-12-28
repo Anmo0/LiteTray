@@ -1,4 +1,6 @@
-//! App icons for the volume rows: the icon Explorer shows for an exe, as straight-alpha RGBA.
+//! App icons for the volume rows: the icon Explorer shows for an exe, as premultiplied RGBA
+//! downsampled smoothly to the exact physical pixel size needed on screen (Slint's software
+//! renderer uses nearest-neighbor scaling when an image's size differs from its display size).
 //! Uses the Shell's image factory, so packaged (Store) apps get their real icons too.
 //! Call on a COM STA thread (the UI thread).
 
@@ -7,15 +9,24 @@ use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
 
-/// (width, height, RGBA bytes) of `path`'s icon at `size` pixels.
+/// (width, height, premultiplied RGBA bytes) of `path`'s icon at `size` physical pixels.
 pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
+    let target = size.max(1) as u32;
+    // Ask Windows for a higher-resolution source icon so our area filter has rich detail to
+    // downsample from, avoiding jagged edges at 100%-200% scaling.
+    let ask = target.saturating_mul(4).clamp(64, 128) as i32;
     unsafe {
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
-        let bmp = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+        let bmp = factory.GetImage(SIZE { cx: ask, cy: ask }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
         let out = read_bitmap(bmp);
         let _ = DeleteObject(bmp.into());
         let _ = factory.cast::<windows::core::IUnknown>();
-        out
+        let (w, h, px) = out?;
+        if w == target && h == target {
+            Some((w, h, px))
+        } else {
+            Some((target, target, resize_premul(&px, w, h, target, target)))
+        }
     }
 }
 
@@ -51,7 +62,7 @@ pub fn exe_description(path: &str) -> Option<String> {
     }
 }
 
-/// 32-bit top-down pixels of a DIB section, un-premultiplied into RGBA.
+/// 32-bit top-down pixels of a DIB section, converted into premultiplied RGBA.
 unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     let mut info = BITMAP::default();
     if GetObjectW(bmp.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut _ as *mut _)) == 0 {
@@ -81,16 +92,108 @@ unsafe fn read_bitmap(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
         return None;
     }
     // Some icons come without any alpha (old 24-bit ones): treat them as opaque.
-    let has_alpha = px.chunks_exact(4).any(|p| p[3] != 0);
-    for p in px.chunks_exact_mut(4) {
+    let has_alpha = px.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
+    // IShellItemImageFactory(SIIGBF_ICONONLY) returns straight-alpha BGRA for classic Win32 icons
+    // (channels exceed alpha on anti-aliased edges), whereas Store/UWP assets can be premultiplied.
+    let straight = !has_alpha || px.as_chunks::<4>().0.iter().any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
+    for p in px.as_chunks_mut::<4>().0 {
         let (b, g, r, a) = (p[0], p[1], p[2], if has_alpha { p[3] } else { 255 });
-        let un = |c: u8| if a == 0 || a == 255 { c } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
-        p[0] = un(r);
-        p[1] = un(g);
-        p[2] = un(b);
-        p[3] = a;
+        if straight {
+            let pm = |c: u8| ((c as u32 * a as u32 + 127) / 255) as u8;
+            p[0] = pm(r);
+            p[1] = pm(g);
+            p[2] = pm(b);
+            p[3] = a;
+        } else {
+            p[0] = r.min(a);
+            p[1] = g.min(a);
+            p[2] = b.min(a);
+            p[3] = a;
+        }
     }
     Some((w, h, px))
+}
+
+/// Smoothly resizes premultiplied RGBA pixels: exact fractional box/area averaging when
+/// downscaling (no pixel skipping or alpha fringes), bilinear when upscaling.
+fn resize_premul(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
+    let mut out = vec![0u8; (dw * dh * 4) as usize];
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
+        return out;
+    }
+    if sw < dw || sh < dh {
+        // Bilinear upscale for tiny legacy icons.
+        for dy in 0..dh {
+            let fy = ((dy as f32 + 0.5) * sh as f32 / dh as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
+            let y0 = fy.floor() as u32;
+            let y1 = (y0 + 1).min(sh - 1);
+            let ty = fy - y0 as f32;
+            for dx in 0..dw {
+                let fx = ((dx as f32 + 0.5) * sw as f32 / dw as f32 - 0.5).clamp(0.0, (sw - 1) as f32);
+                let x0 = fx.floor() as u32;
+                let x1 = (x0 + 1).min(sw - 1);
+                let tx = fx - x0 as f32;
+                let at = |x: u32, y: u32| &src[((y * sw + x) * 4) as usize..((y * sw + x) * 4 + 4) as usize];
+                let (p00, p10, p01, p11) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+                let blend = |c: usize| {
+                    let top = p00[c] as f32 * (1.0 - tx) + p10[c] as f32 * tx;
+                    let bot = p01[c] as f32 * (1.0 - tx) + p11[c] as f32 * tx;
+                    (top * (1.0 - ty) + bot * ty).round().clamp(0.0, 255.0) as u8
+                };
+                let a = blend(3);
+                let dst = ((dy * dw + dx) * 4) as usize;
+                out[dst] = blend(0).min(a);
+                out[dst + 1] = blend(1).min(a);
+                out[dst + 2] = blend(2).min(a);
+                out[dst + 3] = a;
+            }
+        }
+        return out;
+    }
+    let scale_x = sw as f32 / dw as f32;
+    let scale_y = sh as f32 / dh as f32;
+    for dy in 0..dh {
+        let y0 = dy as f32 * scale_y;
+        let y1 = (dy + 1) as f32 * scale_y;
+        let sy_start = y0.floor() as u32;
+        let sy_end = (y1.ceil() as u32).min(sh);
+        for dx in 0..dw {
+            let x0 = dx as f32 * scale_x;
+            let x1 = (dx + 1) as f32 * scale_x;
+            let sx_start = x0.floor() as u32;
+            let sx_end = (x1.ceil() as u32).min(sw);
+            let (mut sr, mut sg, mut sb, mut sa, mut tw) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            for sy in sy_start..sy_end {
+                let wy = ((sy + 1) as f32).min(y1) - (sy as f32).max(y0);
+                if wy <= 0.0 {
+                    continue;
+                }
+                let row = (sy * sw) as usize;
+                for sx in sx_start..sx_end {
+                    let wx = ((sx + 1) as f32).min(x1) - (sx as f32).max(x0);
+                    if wx <= 0.0 {
+                        continue;
+                    }
+                    let w = wx * wy;
+                    let i = (row + sx as usize) * 4;
+                    sr += src[i] as f32 * w;
+                    sg += src[i + 1] as f32 * w;
+                    sb += src[i + 2] as f32 * w;
+                    sa += src[i + 3] as f32 * w;
+                    tw += w;
+                }
+            }
+            if tw > 0.0 {
+                let a = (sa / tw).round().clamp(0.0, 255.0) as u8;
+                let dst = ((dy * dw + dx) * 4) as usize;
+                out[dst] = (sr / tw).round().clamp(0.0, a as f32) as u8;
+                out[dst + 1] = (sg / tw).round().clamp(0.0, a as f32) as u8;
+                out[dst + 2] = (sb / tw).round().clamp(0.0, a as f32) as u8;
+                out[dst + 3] = a;
+            }
+        }
+    }
+    out
 }
 
 /// Windows' accent colour as 0xRRGGBB (its own blue when it can't be read).
@@ -109,5 +212,43 @@ mod tests {
         let root = std::env::var("SystemRoot").unwrap();
         assert_eq!(super::exe_description(&format!(r"{root}\explorer.exe")).as_deref(), Some("Windows Explorer"));
         assert_eq!(super::exe_description(r"C:\not\there.exe"), None);
+    }
+
+    #[test]
+    fn area_downsample_preserves_solid_and_averages_edges() {
+        let mut src = vec![0u8; 4 * 4 * 4];
+        for y in 0..4 {
+            for x in 0..2 {
+                let i = (y * 4 + x) * 4;
+                src[i..i + 4].copy_from_slice(&[200, 100, 50, 255]);
+            }
+        }
+        let half = super::resize_premul(&src, 4, 4, 2, 2);
+        assert_eq!(&half[0..4], &[200, 100, 50, 255]);
+        assert_eq!(&half[4..8], &[0, 0, 0, 0]);
+        let third = super::resize_premul(&src, 4, 4, 3, 3);
+        let mid = &third[4..8];
+        assert!(mid[3] > 100 && mid[3] < 160, "expected ~50% alpha, got {:?}", mid);
+        for p in third.as_chunks::<4>().0 {
+            assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3], "premultiplied invariant broken: {p:?}");
+        }
+    }
+
+    #[test]
+    fn exe_icon_returns_exact_requested_size_and_valid_premul() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let root = std::env::var("SystemRoot").unwrap();
+        let path = format!(r"{root}\explorer.exe");
+        for target in [18, 23, 27] {
+            let (w, h, px) = super::exe_icon(&path, target).expect("explorer icon");
+            assert_eq!((w, h), (target as u32, target as u32));
+            assert_eq!(px.len(), (w * h * 4) as usize);
+            assert!(px.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+            for p in px.as_chunks::<4>().0 {
+                assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3], "invalid premul pixel {p:?}");
+            }
+        }
     }
 }

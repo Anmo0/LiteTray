@@ -213,13 +213,13 @@ impl App {
         }
     }
 
-    pub(crate) fn toggle_prayer(&mut self, strip: HWND) {
-        if self.hand_over(Open::Prayer(strip.0 as isize)) {
+    pub(crate) fn toggle_prayer(&mut self, strip: HWND, x: i32) {
+        if self.hand_over(Open::Prayer(strip.0 as isize, x)) {
             return;
         }
         let mut r = RECT::default();
         if unsafe { GetWindowRect(strip, &mut r) }.is_ok() {
-            self.prayer_anchor = Some(r);
+            self.prayer_anchor = Some(POINT { x: r.left + x, y: (r.top + r.bottom) / 2 });
         }
         if self.prayer_card.is_open() {
             let _ = self.prayer_card.hide();
@@ -241,16 +241,18 @@ impl App {
         after(Duration::from_millis(60), || with_app(|a| a.place_prayer()));
     }
 
-    /// Above the taskbar strip, its right edge at the strip's right end (where the prayer
-    /// readout is), inside the monitor's work area.
+    /// Above the prayer readout on the taskbar strip (whether on the left or right side of the
+    /// taskbar), inside the monitor's work area.
     pub(crate) fn place_prayer(&mut self) {
         let size = self.prayer_card.window().size();
-        let anchor = self.prayer_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
-        let work = popup_work(&anchor);
-        let gap = 12;
-        let (w, h) = (size.width as i32, size.height as i32);
-        let x = (anchor.right - w).max(anchor.left).clamp(work.left + gap, (work.right - w - gap).max(work.left));
-        let y = (work.bottom - h - gap).max(work.top);
+        let at = self.prayer_anchor.unwrap_or_else(|| {
+            let r = self.resolve_tray_anchor(None);
+            POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
+        });
+        let mon = unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) };
+        let (screen, work, _) = monitor_info(mon);
+        let four = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        let (x, y) = litetray_core::placement::beside_taskbar((size.width as i32, size.height as i32), (at.x, at.y), four(screen), four(work), taskbar_rect(mon), 12);
         self.prayer_card.window().set_position(slint::PhysicalPosition::new(x, y));
         if let Some(hwnd) = self.prayer_hwnd {
             unsafe {

@@ -165,10 +165,26 @@ impl App {
     }
 
     pub(crate) fn app_moved(&mut self, pid: i32, v: f32) {
+        let mut unmute = false;
         if let Some(s) = self.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) {
             s.volume = v;
+            if s.muted && v > 0.0 {
+                s.muted = false;
+                unmute = true;
+            }
         }
         let _ = self.audio.send(audio_thread::Cmd::SetApp(pid as u32, v));
+        if unmute {
+            let _ = self.audio.send(audio_thread::Cmd::SetAppMute(pid as u32, false));
+        }
+        self.update_sliders();
+    }
+
+    pub(crate) fn app_mute_toggled(&mut self, pid: i32) {
+        let Some(s) = self.snap.sessions.iter_mut().find(|s| s.pid == pid as u32) else { return };
+        s.muted = !s.muted;
+        let muted = s.muted;
+        let _ = self.audio.send(audio_thread::Cmd::SetAppMute(pid as u32, muted));
         self.update_sliders();
     }
 

@@ -125,8 +125,10 @@ component AppLine inherits SliderLine {
     picture: app.icon;
     name: app.name;
     name-width: 112px;
-    ink: app.playing ? Tone.ink : Tone.dim;
+    ink: app.muted ? Tone.faint : (app.playing ? Tone.ink : Tone.dim);
     value: app.volume * 100;
+    muted: app.muted;
+    muteable: true;
 }
 
 // One thing to turn on or off; the whole tile works, not only its switch.
@@ -184,6 +186,7 @@ export component Flyout inherits Window {
     callback sonar-output-clicked(int);
     callback master-moved(float);
     callback app-moved(int, float);
+    callback app-mute-toggled(int);
     callback monitor-moved(int, int);
     callback link-toggled(bool);
     callback keep-awake-toggled(bool);
@@ -281,7 +284,7 @@ export component Flyout inherits Window {
                 visible: i < root.shown;
                 x: Fit.pad; y: root.sound-top + 15px + min(i, root.shown) * Fit.line;
                 width: parent.width - 2 * Fit.pad; height: self.visible ? Fit.line : 0px;
-                if i < root.shown: AppLine { width: 100%; y: 1px; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } }
+                if i < root.shown: AppLine { width: 100%; y: 1px; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } mute-clicked => { root.app-mute-toggled(a.pid); } }
             }
             if !root.all-shown: Press {
                 x: 8px; y: parent.height - 38px; width: parent.width - 16px; height: 32px;
@@ -352,7 +355,7 @@ export component Flyout inherits Window {
             // The lines spread out over the room there is.
             property <length> pitch: clamp(self.height / max(1, root.apps.length), Fit.line, 42px);
             content-height: root.apps.length * self.pitch;
-            for a[i] in root.apps: AppLine { x: Fit.pad; y: i * parent.pitch + (parent.pitch - 32px) / 2; width: root.inner - 2 * Fit.pad; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } }
+            for a[i] in root.apps: AppLine { x: Fit.pad; y: i * parent.pitch + (parent.pitch - 32px) / 2; width: root.inner - 2 * Fit.pad; app: a; moved(v) => { root.app-moved(a.pid, v / 100); } mute-clicked => { root.app-mute-toggled(a.pid); } }
         }
     }
 }

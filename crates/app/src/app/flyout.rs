@@ -8,13 +8,21 @@ impl App {
         if self.master_is_sonar() { self.sonar.as_ref().and_then(|s| s.master).unwrap_or(self.snap.master) } else { self.snap.master }
     }
 
-    pub(crate) fn app_rows(&self) -> Vec<AppRow> {
-        self.snap.sessions.iter().map(|s| AppRow { pid: s.pid as i32, name: self.icons.label(s.pid, &s.name).into(), volume: s.volume, icon: self.icons.get(s.pid, &s.name), playing: s.playing }).collect()
+    pub(crate) fn app_rows(&self, scale: f32) -> Vec<AppRow> {
+        self.snap
+            .sessions
+            .iter()
+            .map(|s| AppRow { pid: s.pid as i32, name: self.icons.label(s.pid, &s.name).into(), volume: s.volume, muted: s.muted, icon: self.icons.get(s.pid, &s.name, scale), playing: s.playing })
+            .collect()
+    }
+
+    fn menu_scale(&self) -> f32 {
+        self.menu.as_ref().map(|m| m.scale).unwrap_or_else(|| self.flyout.made().map_or(1.0, |f| f.window().scale_factor().max(1.0)))
     }
 
     /// The same in the menu's order.
     fn menu_rows(&self) -> Vec<AppRow> {
-        let mut rows: Vec<_> = self.snap.sessions.iter().map(|s| self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX)).zip(self.app_rows()).collect();
+        let mut rows: Vec<_> = self.snap.sessions.iter().map(|s| self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX)).zip(self.app_rows(self.menu_scale())).collect();
         rows.sort_by_key(|r| r.0);
         rows.into_iter().map(|r| r.1).collect()
     }
@@ -85,8 +93,8 @@ impl App {
         sync(f.get_batteries(), self.present_batteries().into_iter().map(|b| self.board_battery(b)).collect(), |m| f.set_batteries(m));
     }
 
-    pub(crate) fn toggle_flyout(&mut self) {
-        if self.hand_over(Open::Menu) {
+    pub(crate) fn toggle_flyout(&mut self, click: Option<POINT>) {
+        if self.hand_over(Open::Menu(click.map(|p| (p.x, p.y)))) {
             return;
         }
         if self.flyout.is_open() {
@@ -100,7 +108,7 @@ impl App {
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Menu));
         self.fill_menu(&self.flyout);
-        self.show_menu();
+        self.show_menu(click);
     }
 
     /// A pane's name was pressed: its page in Settings, in front.

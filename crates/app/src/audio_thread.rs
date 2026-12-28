@@ -21,6 +21,7 @@ pub enum Cmd {
     Apply { setup: SoundSetup, notify: bool },
     SetMaster(f32),
     SetApp(u32, f32),
+    SetAppMute(u32, bool),
     /// Unmute an output (by id) that sound is being sent to.
     Unmute(String),
     /// From the session notification: a process opened an audio session.
@@ -343,6 +344,9 @@ fn run(rx: Receiver<Cmd>, tx: Option<Sender<Cmd>>, mut released: bool, emit: imp
             }
             Cmd::SetApp(pid, v) => {
                 let _ = audio.set_app_volume(pid, v);
+            }
+            Cmd::SetAppMute(pid, muted) => {
+                let _ = audio.set_app_mute(pid, muted);
             }
             Cmd::NewSession(pid) => {
                 if let Some(p) = pins.as_mut() {

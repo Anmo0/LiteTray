@@ -1200,3 +1200,9 @@ msgstr "رفض OBS تسجيل الدخول"
 msgid "OBS isn't running"
 msgstr "‏OBS لا يعمل"
 
+msgid "Mute {}"
+msgstr "كتم {}"
+
+msgid "Unmute {}"
+msgstr "إلغاء كتم {}"
+

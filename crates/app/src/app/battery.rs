@@ -387,17 +387,22 @@ impl App {
         c.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
     }
 
-    /// Above the battery strip, left edges aligned (the strip sits at the taskbar's far left),
-    /// inside the work area of that taskbar's monitor. (When it grows later, `popup_subclass` keeps
-    /// it above the taskbar.)
+    /// Above the battery strip, snapped to its outer screen edge (left on English Windows, right
+    /// on Arabic Windows), inside the work area of that taskbar's monitor. (When it grows later,
+    /// `popup_subclass` keeps it above the taskbar.)
     pub(crate) fn place_card(&mut self) {
-        let anchor = self.card_anchor.or_else(|| self.tray.rect()).unwrap_or_default();
+        let anchor = self.card_anchor.unwrap_or_else(|| self.resolve_tray_anchor(None));
         // The size it will have on that monitor, which may have another scale than the last one.
         let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
         let (w, h) = self.card_size(dpi.max(96) as f32 / 96.0);
         let work = popup_work(&anchor);
         let gap = 12;
-        let x = anchor.left.clamp(work.left + gap, (work.right - w - gap).max(work.left));
+        let x = litetray_core::placement::flyout_x(
+            (anchor.left, anchor.top, anchor.right, anchor.bottom),
+            w,
+            (work.left, work.top, work.right, work.bottom),
+            gap,
+        );
         let y = (work.bottom - h - gap).max(work.top);
         self.card.window().set_position(slint::PhysicalPosition::new(x, y));
         if let Some(hwnd) = self.card_hwnd {

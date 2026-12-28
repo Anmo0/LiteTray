@@ -38,7 +38,7 @@ fn now(p: &Prefs) {
     p.set_output_detail(fill("Next setup: {}", &[&"Ctrl+Alt+S"]).into());
     p.set_volume(80.0);
     p.set_board_setups(model([("Headset", true), ("Speakers", false)].iter().map(|(n, a)| BoardSetup { name: (*n).into(), output: "".into(), active: *a }).collect()));
-    let app = |n: &str, v: f32| AppRow { pid: 1, name: n.into(), volume: v, icon: Default::default(), playing: true };
+    let app = |n: &str, v: f32| AppRow { pid: 1, name: n.into(), volume: v, muted: false, icon: Default::default(), playing: true };
     p.set_apps(model(vec![app("Browser", 0.7), app(&fill("{} call", &[&"Discord"]), 1.0), app(tr("System sounds"), 0.4)]));
     p.set_monitors(model(vec![MonitorRow { name: "Main monitor".into(), level: 60 }, MonitorRow { name: "Side monitor".into(), level: 45 }]));
     p.set_brightness(60);

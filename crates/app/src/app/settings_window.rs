@@ -344,7 +344,7 @@ impl App {
         let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible()) else { return };
         let out = w.global::<Prefs>();
         out.set_volume(self.master() * 100.0);
-        sync(out.get_apps(), self.app_rows(), |m| out.set_apps(m));
+        sync(out.get_apps(), self.app_rows(w.window().scale_factor()), |m| out.set_apps(m));
         sync(out.get_monitors(), self.monitor_rows(), |m| out.set_monitors(m));
         let level = self.monitors.iter().map(|m| m.level).find(|l| *l >= 0).unwrap_or(-1);
         out.set_brightness(level);

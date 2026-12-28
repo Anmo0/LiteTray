@@ -3,8 +3,8 @@
 // One rule for colour: ink for content, the accent for what can be pressed or is chosen, and
 // green or red only for a state (charging, low, focus). One size for each kind of text.
 import { Dir } from "dir.slint";
-import { SliderFromRight } from "from_right.slint";
-import { Slider, Switch, Button, SpinBox, Palette } from "std-widgets.slint";
+import { TrackSlider } from "from_right.slint";
+import { Switch, Button, SpinBox, Palette } from "std-widgets.slint";
 import { Glass } from "glass.slint";
 import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
 
@@ -106,22 +106,17 @@ export component Level inherits Rectangle {
 export component Follow inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <bool> muted;
     // The line starts and ends with the text around it; its handle may stand out a little.
     in property <length> out-by: 9px;
     callback moved(float);
     min-height: 20px;
-    if !Dir.rtl: Slider {
-        x: -root.out-by; width: parent.width + 2 * root.out-by;
-        minimum: 0; maximum: 100; value: root.value;
-        accessible-label: root.label;
-        property <float> from: root.value;
-        changed from => { self.value = self.from; }
-        changed(v) => { root.moved(v); }
-    }
-    if Dir.rtl: SliderFromRight {
+    TrackSlider {
         x: -root.out-by; width: parent.width + 2 * root.out-by;
         from: root.value;
         label: root.label;
+        rtl: Dir.rtl;
+        muted: root.muted;
         moved(v) => { root.moved(v); }
     }
 }
@@ -134,14 +129,53 @@ export component SliderLine inherits HorizontalLayout {
     in property <float> value;
     in property <length> name-width: 104px;
     in property <brush> ink: Tone.ink;
+    in property <bool> muted;
+    in property <bool> muteable;
     callback moved(float);
+    callback mute-clicked();
     height: 32px;
     spacing: 10px;
     if root.icon != "": Glyph { text: root.icon; font-size: 16px; width: 18px; color: Tone.dim; }
-    if root.icon == "" && root.name-width > 0px: VerticalLayout { layout-order: Dir.at(1); alignment: center; Image { source: root.picture; width: 18px; height: 18px; image-rendering: smooth; } }
+    if root.icon == "" && root.name-width > 0px: VerticalLayout {
+        layout-order: Dir.at(1);
+        alignment: center;
+        // Keep the 18px column aligned with the monitor glyphs while giving a 24px click target.
+        Rectangle {
+            width: 18px;
+            height: 24px;
+            Press {
+                x: -3px;
+                y: 0px;
+                width: 24px;
+                height: 24px;
+                ring: 6px;
+                border-radius: 6px;
+                enabled: root.muteable;
+                label: root.muted ? @tr("Unmute {}", root.name) : @tr("Mute {}", root.name);
+                background: self.has-hover ? Tone.hover : transparent;
+                clicked => { root.mute-clicked(); }
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: root.picture;
+                    opacity: root.muted ? 0.35 : 1.0;
+                }
+                if root.muted: Path {
+                    width: 18px;
+                    height: 18px;
+                    viewbox-width: 18;
+                    viewbox-height: 18;
+                    stroke: Tone.red;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                    commands: "M 3 15 L 15 3";
+                }
+            }
+        }
+    }
     if root.name != "": Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: root.name; width: root.name-width; font-size: 13px; color: root.ink; vertical-alignment: center; overflow: elide; }
-    Follow { layout-order: Dir.at(3); value: root.value; label: root.name == "" ? @tr("Volume") : root.name; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
-    Text { layout-order: Dir.at(4); text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: Dir.end; vertical-alignment: center; color: Tone.dim; }
+    Follow { layout-order: Dir.at(3); value: root.value; label: root.name == "" ? @tr("Volume") : root.name; muted: root.muted; horizontal-stretch: 1; moved(v) => { root.moved(v); } }
+    Text { layout-order: Dir.at(4); text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; font-size: 13px; width: 38px; horizontal-alignment: Dir.end; vertical-alignment: center; color: root.muted ? Tone.faint : Tone.dim; }
 }
 
 // A shortcut as the keys you press.

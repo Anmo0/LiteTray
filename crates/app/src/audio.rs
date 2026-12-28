@@ -348,6 +348,22 @@ impl Audio {
         }
         Ok(())
     }
+
+    /// Mutes or unmutes every session of the app that `pid` belongs to, on every output.
+    pub fn set_app_mute(&self, pid: u32, muted: bool) -> Result<()> {
+        let all = self.all_sessions()?;
+        let raw: Vec<RawSession> = all.iter().map(|(_, r)| r.clone()).collect();
+        let pids = mixer::pids_for(&raw, pid);
+        let name = raw.iter().find(|r| r.pid == pid).map(|r| r.name.clone());
+        for (c, r) in &all {
+            if pids.contains(&r.pid) && name.as_deref().is_none_or(|n| r.name.eq_ignore_ascii_case(n)) && !mixer::is_internal(&r.name) {
+                unsafe {
+                    let _ = c.cast::<ISimpleAudioVolume>()?.SetMute(muted, std::ptr::null());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

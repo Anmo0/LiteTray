@@ -1,15 +1,18 @@
-// The slider and the drop-down list for a window that reads from the right. The ones Slint brings
-// always run from the left; these look like them, turned around.
+// The slider (both directions) and the right-to-left drop-down list.
 import { ScrollView, ComboBox, Palette } from "std-widgets.slint";
 import { Dir } from "dir.slint";
 
-// 0 to 100, growing towards the left.
-export component SliderFromRight inherits Rectangle {
+// 0 to 100, growing rightwards (LTR) or leftwards (RTL). Clean accent dot with a soft drop
+// shadow onto the background instead of an outer dark ring.
+export component TrackSlider inherits Rectangle {
     in property <float> from;
     in property <string> label;
+    in property <bool> rtl: Dir.rtl;
+    in property <bool> muted;
     callback moved(float);
     property <float> value: root.from;
     changed from => { root.value = root.from; }
+    property <float> ratio: clamp(root.value, 0, 100) / 100;
     property <length> span: root.width - 20px;
     function set(v: float) {
         let to = clamp(v, 0, 100);
@@ -28,37 +31,49 @@ export component SliderFromRight inherits Rectangle {
     forward-focus: keys;
 
     Rectangle { x: 10px; width: root.span; height: 4px; border-radius: 2px; background: Palette.border; }
-    Rectangle { x: thumb.x + 10px; width: root.width - 10px - self.x; height: 4px; border-radius: 2px; background: Palette.accent-background; }
+    Rectangle {
+        x: root.rtl ? thumb.x + 10px : 10px;
+        width: root.rtl ? root.width - 10px - self.x : thumb.x;
+        height: 4px;
+        border-radius: 2px;
+        background: root.muted ? Palette.foreground.with-alpha(0.32) : Palette.accent-background;
+    }
     thumb := Rectangle {
-        x: root.span * (1 - clamp(root.value, 0, 100) / 100);
+        x: root.span * (root.rtl ? (1 - root.ratio) : root.ratio);
         width: 20px;
         height: 20px;
-        border-radius: 10px;
-        border-width: 1px;
-        border-color: Palette.border;
-        background: Palette.color-scheme == ColorScheme.dark ? #454545 : #ffffff;
+        background: transparent;
         Rectangle {
-            width: ta.pressed || keys.has-focus ? 10px : (ta.has-hover ? 14px : 12px);
+            width: ta.pressed || keys.has-focus ? 11px : (ta.has-hover ? 15px : 13px);
             height: self.width;
             border-radius: self.width / 2;
-            background: Palette.accent-background;
+            background: root.muted ? Palette.foreground.with-alpha(0.45) : Palette.accent-background;
+            border-width: keys.has-focus ? 1.5px : 0px;
+            border-color: Palette.foreground;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-color: Palette.color-scheme == ColorScheme.dark ? #000000b8 : #00000040;
             animate width { duration: 150ms; }
         }
     }
     keys := FocusScope {
         x: 0; y: 0; width: 0px; height: 0px;
         key-pressed(e) => {
-            if e.text == Key.LeftArrow || e.text == Key.UpArrow { root.set(root.value + 1); return accept; }
-            if e.text == Key.RightArrow || e.text == Key.DownArrow { root.set(root.value - 1); return accept; }
+            if e.text == Key.UpArrow || (root.rtl ? e.text == Key.LeftArrow : e.text == Key.RightArrow) { root.set(root.value + 1); return accept; }
+            if e.text == Key.DownArrow || (root.rtl ? e.text == Key.RightArrow : e.text == Key.LeftArrow) { root.set(root.value - 1); return accept; }
             if e.text == Key.Home { root.set(0); return accept; }
             if e.text == Key.End { root.set(100); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        mouse-cursor: pointer;
         // How far from the thumb's middle it was taken hold of.
         property <length> held;
-        function follow() { root.set((root.width - 10px - (self.mouse-x - self.held)) / root.span * 100); }
+        function follow() {
+            let cx = self.mouse-x - self.held;
+            root.set((root.rtl ? (root.width - 10px - cx) : (cx - 10px)) / root.span * 100);
+        }
         pointer-event(e) => {
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                 keys.focus();

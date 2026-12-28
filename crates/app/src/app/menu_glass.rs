@@ -27,8 +27,10 @@ pub(crate) struct MenuGlass {
     /// Windows gives no live glass now, so the menu is solid.
     solid: bool,
     work: RECT,
-    /// The tray icon it belongs to: its right edge.
-    right: i32,
+    /// The tray icon (or real click point) it belongs to.
+    anchor: RECT,
+    /// Target monitor scale factor, used for exact-pixel app icons and glass.
+    pub(crate) scale: f32,
     /// What the glass in it was painted for: size, look, panes.
     painted: Option<(i32, i32, Look, Vec<Spot>)>,
     since: Instant,
@@ -64,22 +66,44 @@ impl MenuGlass {
 }
 
 impl App {
-    /// Bottom-right above the tray icon, inside the work area of its monitor.
-    pub(crate) fn show_menu(&mut self) {
-        let anchor = self.tray.rect().unwrap_or_else(|| {
-            let mut p = POINT::default();
-            unsafe {
+    /// Resolves a trustworthy screen anchor for the tray icon, protecting against Windows 11's
+    /// Arabic/RTL Hidden Icons overflow bug where `Shell_NotifyIconGetRect` reports the opposite side.
+    pub(crate) fn resolve_tray_anchor(&self, click: Option<POINT>) -> RECT {
+        let tray = self.tray.rect();
+        let mon = unsafe {
+            if let Some(p) = click {
+                MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)
+            } else if let Some(r) = tray.filter(|r| r.right > r.left && r.bottom > r.top) {
+                MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST)
+            } else {
+                let mut p = POINT::default();
                 let _ = GetCursorPos(&mut p);
+                MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)
             }
-            RECT { left: p.x, top: p.y, right: p.x, bottom: p.y }
-        });
+        };
+        let (screen, _, _) = monitor_info(mon);
+        let four = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        let (l, t, r, b) = litetray_core::placement::tray_anchor(
+            tray.map(four),
+            click.map(|p| (p.x, p.y)),
+            four(screen),
+            taskbar::notify_rect(mon),
+        );
+        RECT { left: l, top: t, right: r, bottom: b }
+    }
+
+    /// Above the tray edge (right side on English Windows, left side on Arabic Windows).
+    pub(crate) fn show_menu(&mut self, click: Option<POINT>) {
+        let anchor = self.resolve_tray_anchor(click);
         let work = popup_work(&anchor);
         let dpi = monitor_info(unsafe { MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST) }).2;
         let scale = dpi.max(96) as f32 / 96.0;
         self.flyout.set_listing(false);
         let mut under = live_glass::Panes::default();
         let solid = !under.ready(1);
-        self.menu = Some(MenuGlass { under, solid, work, right: anchor.right, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
+        self.menu = Some(MenuGlass { under, solid, work, anchor, scale, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: false, shown: false });
+        // Ensure app icons match the target monitor's exact physical DPI before first draw.
+        self.update_sliders();
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         if let Some(m) = &mut self.menu {
@@ -165,7 +189,12 @@ impl App {
         let Some(m) = &self.menu else { return RECT::default() };
         self.flyout.set_room((m.work.bottom - m.work.top - 2 * GAP) as f32 / scale);
         let (w, h) = ((400.0 * scale).round() as i32, (self.flyout.get_tall() * scale).round() as i32);
-        let x = (m.right - w).clamp(m.work.left + GAP, (m.work.right - w - GAP).max(m.work.left + GAP));
+        let x = litetray_core::placement::flyout_x(
+            (m.anchor.left, m.anchor.top, m.anchor.right, m.anchor.bottom),
+            w,
+            (m.work.left, m.work.top, m.work.right, m.work.bottom),
+            GAP,
+        );
         let y = (m.work.bottom - h - GAP).max(m.work.top);
         RECT { left: x, top: y, right: x + w, bottom: y + h }
     }
@@ -176,6 +205,14 @@ impl App {
             return;
         }
         let scale = self.flyout.window().scale_factor();
+        let rescaled = self.menu.as_mut().is_some_and(|m| {
+            let changed = (m.scale - scale).abs() > 0.001;
+            m.scale = scale;
+            changed
+        });
+        if rescaled {
+            self.update_sliders();
+        }
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         self.flyout.window().set_position(slint::PhysicalPosition::new(r.left, r.top));

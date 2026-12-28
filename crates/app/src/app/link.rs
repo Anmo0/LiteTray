@@ -70,9 +70,11 @@ pub(crate) enum Kind {
 /// What to open (or close, when it is open), beside which taskbar strip.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) enum Open {
-    Menu,
+    /// Mouse click coordinates when opened by clicking the tray / hidden icon.
+    Menu(Option<(i32, i32)>),
     Card(isize),
-    Prayer(isize),
+    /// The strip and the prayer readout's middle in it.
+    Prayer(isize, i32),
     /// The strip and the counter's middle in it.
     Pomodoro(Option<(isize, i32)>),
     Settings,
@@ -226,9 +228,9 @@ impl App {
             w.window().with_winit_window(|_| ()).is_some()
         }
         match what {
-            Open::Menu => there(&self.flyout),
+            Open::Menu(_) => there(&self.flyout),
             Open::Card(_) => there(&self.card),
-            Open::Prayer(_) => there(&self.prayer_card),
+            Open::Prayer(_, _) => there(&self.prayer_card),
             Open::Pomodoro(_) | Open::Settings => true,
         }
     }
@@ -247,9 +249,9 @@ impl App {
         self.rest();
         let strip = |h: isize| HWND(h as _);
         match what {
-            Open::Menu => self.toggle_flyout(),
+            Open::Menu(click) => self.toggle_flyout(click.map(|(x, y)| POINT { x, y })),
             Open::Card(h) => self.toggle_card(strip(h)),
-            Open::Prayer(h) => self.toggle_prayer(strip(h)),
+            Open::Prayer(h, x) => self.toggle_prayer(strip(h), x),
             Open::Pomodoro(at) => self.toggle_pomodoro_panel(at.map(|(h, x)| (strip(h), x))),
             Open::Settings => self.open_settings(),
         }

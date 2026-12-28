@@ -250,7 +250,12 @@ impl App {
         let mut r = RECT::default();
         self.pomodoro_anchor = match strip {
             Some((h, x)) if unsafe { GetWindowRect(h, &mut r) }.is_ok() => POINT { x: r.left + x, y: (r.top + r.bottom) / 2 },
-            _ => self.tray.rect().map(|r| POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }).unwrap_or_default(),
+            _ => {
+                let mut p = POINT::default();
+                let click = unsafe { GetCursorPos(&mut p) }.is_ok().then_some(p);
+                let r = self.resolve_tray_anchor(click);
+                POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
+            }
         };
         if self.pomodoro_panel.is_none() {
             next_is_popup();

@@ -102,11 +102,11 @@ fn main() {
         (tr("System sounds"), 0.6, format!(r"{root}\System32\SndVol.exe")),
     ];
     let icon = |p: &str| {
-        litetray::appicon::exe_icon(p, 32)
-            .map(|(w, h, px)| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
+        litetray::appicon::exe_icon(p, 18)
+            .map(|(w, h, px)| slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
             .unwrap_or_default()
     };
-    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v, p))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v, icon: icon(p), playing: i < 3 }).collect()));
+    f.set_apps(model(apps.iter().enumerate().map(|(i, (n, v, p))| AppRow { pid: i as i32 + 1, name: (*n).into(), volume: *v, muted: false, icon: icon(p), playing: i < 3 }).collect()));
     f.set_monitors(model(vec![MonitorRow { name: "Main monitor".into(), level: 60 }, MonitorRow { name: "Side monitor".into(), level: 45 }]));
     f.set_link(false);
     f.set_keep_awake(true);

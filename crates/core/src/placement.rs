@@ -62,9 +62,80 @@ pub fn keep_in(was: Rect, to: (i32, i32, i32, i32), moved: bool, work: Rect, gap
     (x.min(work.2 - gap - w).max(work.0), y.min(work.3 - gap - h).max(work.1))
 }
 
+/// Resolves a trustworthy anchor rect for a popup opened from the system tray (or Hidden Icons
+/// overflow). On Arabic/RTL Windows 11, `Shell_NotifyIconGetRect` can return an unmirrored rect
+/// on the opposite side of the screen (or an empty rect) for icons inside the XAML overflow.
+/// When a mouse click position is available and `tray` disagrees with it, the real click position
+/// wins; when opened without a mouse click, `notify` (`TrayNotifyWnd`) catches opposite-side rects.
+pub fn tray_anchor(tray: Option<Rect>, click: Option<(i32, i32)>, monitor: Rect, notify: Option<Rect>) -> Rect {
+    let valid = |r: Rect| r.2 > r.0 && r.3 > r.1 && r.2 >= monitor.0 - 64 && r.0 <= monitor.2 + 64 && r.3 >= monitor.1 - 64 && r.1 <= monitor.3 + 64;
+    let tray = tray.filter(|&r| valid(r));
+    if let Some((cx, cy)) = click {
+        if let Some(r) = tray {
+            // An icon or overflow chevron near the user's real click is trustworthy; an opposite-side
+            // RTL overflow bug puts `r` hundreds/thousands of pixels away from `cx`.
+            if cx >= r.0 - 160 && cx <= r.2 + 160 {
+                return r;
+            }
+        }
+        return (cx, cy, cx, cy);
+    }
+    if let Some(r) = tray {
+        if let Some(n) = notify.filter(|&n| n.2 > n.0 && n.3 > n.1) {
+            let mid = (monitor.0 + monitor.2) / 2;
+            let tray_left = (r.0 + r.2) / 2 < mid;
+            let notify_left = (n.0 + n.2) / 2 < mid;
+            if tray_left != notify_left {
+                return n;
+            }
+        }
+        return r;
+    }
+    notify.filter(|&n| n.2 > n.0 && n.3 > n.1).unwrap_or((monitor.2, monitor.3, monitor.2, monitor.3))
+}
+
+/// Horizontal position of a popup anchored to a screen edge (the tray flyout or the battery card):
+/// snaps cleanly to the right edge of `work` when the anchor sits in the right half (English tray,
+/// Arabic strip) and to the left edge of `work` when the anchor sits in the left half (Arabic tray,
+/// English strip), matching Windows 11's own Quick Settings flyout.
+pub fn flyout_x(anchor: Rect, width: i32, work: Rect, gap: i32) -> i32 {
+    let left_half = (anchor.0 + anchor.2) / 2 < (work.0 + work.2) / 2;
+    if left_half {
+        work.0 + gap
+    } else {
+        (work.2 - width - gap).max(work.0 + gap)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arabic_hidden_icon_bug_falls_back_to_click_side() {
+        let work = (0, 0, 2560, 1392);
+        // Arabic Windows 11: user clicked LiteTray inside Hidden Icons on the LEFT (x=180),
+        // while Shell_NotifyIconGetRect returned an unmirrored rect on the RIGHT (2300..2332).
+        let anchor = tray_anchor(Some((2300, 1392, 2332, 1440)), Some((180, 1340)), MON, Some((0, 1392, 320, 1440)));
+        assert_eq!(anchor, (180, 1340, 180, 1340));
+        assert_eq!(flyout_x(anchor, 400, work, 12), 12);
+        // Arabic pinned icon reported accurately near the click: snaps flush to the left screen edge.
+        let anchor = tray_anchor(Some((164, 1392, 196, 1440)), Some((180, 1416)), MON, Some((0, 1392, 320, 1440)));
+        assert_eq!(anchor, (164, 1392, 196, 1440));
+        assert_eq!(flyout_x(anchor, 400, work, 12), 12);
+        // Arabic keyboard/programmatic open with wrong-side tray rect: corrected via TrayNotifyWnd.
+        let anchor = tray_anchor(Some((2300, 1392, 2332, 1440)), None, MON, Some((0, 1392, 320, 1440)));
+        assert_eq!(anchor, (0, 1392, 320, 1440));
+        assert_eq!(flyout_x(anchor, 400, work, 12), 12);
+        // English pinned icon on the right (even several icons left of the clock): snaps flush to the right screen edge.
+        let anchor = tray_anchor(Some((2240, 1392, 2272, 1440)), Some((2256, 1416)), MON, Some((2210, 1392, 2560, 1440)));
+        assert_eq!(anchor, (2240, 1392, 2272, 1440));
+        assert_eq!(flyout_x(anchor, 400, work, 12), 2560 - 400 - 12);
+        // Battery card on Arabic right-side strip aligns flush to the right edge.
+        assert_eq!(flyout_x((2190, 1392, 2552, 1440), 340, work, 12), 2560 - 340 - 12);
+        // Battery card on English left-side strip aligns flush to the left edge.
+        assert_eq!(flyout_x((8, 1392, 375, 1440), 340, work, 12), 12);
+    }
 
     #[test]
     fn a_popup_opens_beside_the_taskbar_on_any_edge() {

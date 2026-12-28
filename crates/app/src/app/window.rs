@@ -139,22 +139,27 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                         SetTimer(Some(hwnd), TIMER_HOVER, HOVER_MS, None);
                     }
                 }
-                // NOTIFYICON_VERSION_4: NIN_SELECT (WM_USER) and NIN_KEYSELECT (WM_USER+1).
-                0x400 | 0x401 => with_app(|a| a.toggle_flyout()),
+                // NOTIFYICON_VERSION_4: NIN_SELECT (mouse click) and NIN_KEYSELECT (keyboard).
+                0x400 => {
+                    let mut p = POINT::default();
+                    let click = GetCursorPos(&mut p).is_ok().then_some(p);
+                    with_app(move |a| a.toggle_flyout(click));
+                }
+                0x401 => with_app(|a| a.toggle_flyout(None)),
                 WM_CONTEXTMENU => with_app(|a| a.context_menu()),
                 _ => {}
             }
             LRESULT(0)
         }
         WM_SHOW_FLYOUT => {
-            with_app(|a| a.toggle_flyout());
+            with_app(|a| a.toggle_flyout(None));
             LRESULT(0)
         }
         // The mouse came onto a group of the strip.
         WM_STRIP_CLICK if lp.0 & taskbar::HOVER != 0 => {
             let strip = wp.0 as isize;
             match lp.0 as u8 {
-                taskbar::GROUP_PRAYER => with_app(move |a| a.expect(Open::Prayer(strip))),
+                taskbar::GROUP_PRAYER => with_app(move |a| a.expect(Open::Prayer(strip, 0))),
                 taskbar::GROUP_POMODORO => {}
                 _ => with_app(move |a| a.expect(Open::Card(strip))),
             }
@@ -163,10 +168,11 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_STRIP_CLICK => {
             let strip = HWND(wp.0 as _);
             let right = lp.0 & taskbar::RIGHT_CLICK != 0;
+            let x = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
             if lp.0 as u8 == taskbar::GROUP_PRAYER {
-                with_app(move |a| a.toggle_prayer(strip));
+                with_app(move |a| a.toggle_prayer(strip, x));
             } else if lp.0 as u8 == taskbar::GROUP_POMODORO {
-                let (held, x) = (lp.0 & taskbar::LONG_PRESS != 0, (lp.0 >> 16) as i32);
+                let held = lp.0 & taskbar::LONG_PRESS != 0;
                 with_app(move |a| if held { a.toggle_pomodoro_panel(Some((strip, x))) } else { a.pomodoro_do(if right { Do::Stop } else { Do::Click }) });
             } else {
                 with_app(move |a| a.toggle_card(strip));
@@ -246,7 +252,7 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                     let _ = GetCursorPos(&mut p);
                     with_app(move |a| {
                         if a.tray.rect().is_some_and(|r| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom) {
-                            a.expect(Open::Menu);
+                            a.expect(Open::Menu(None));
                         }
                     });
                 }

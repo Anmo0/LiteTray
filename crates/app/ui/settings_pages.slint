@@ -281,7 +281,7 @@ export component SoundPage inherits VerticalLayout {
                 width: Room.column - 18px;
                 alignment: center;
                 for a[i] in Prefs.apps: VerticalLayout {
-                    if i < 6: SliderLine { picture: a.icon; name: a.name; name-width: 130px; value: a.volume * 100; moved(v) => { Prefs.app-moved(a.pid, v / 100); } }
+                    if i < 6: SliderLine { picture: a.icon; name: a.name; name-width: 130px; value: a.volume * 100; muted: a.muted; muteable: true; ink: a.muted ? Tone.faint : Tone.ink; moved(v) => { Prefs.app-moved(a.pid, v / 100); } mute-clicked => { Prefs.app-mute-toggled(a.pid); } }
                 }
             }
         }

@@ -109,7 +109,9 @@ component SoundTile inherits Rectangle {
                 visible: (i + 1) * list.pitch <= list.height + 4px;
                 y: i * list.pitch + (list.pitch - 32px) / 2; width: 100%;
                 picture: a.icon; name: a.name; value: a.volume * 100;
+                muted: a.muted; muteable: true; ink: a.muted ? Tone.faint : Tone.ink;
                 moved(v) => { Prefs.app-moved(a.pid, v / 100); }
+                mute-clicked => { Prefs.app-mute-toggled(a.pid); }
             }
             if Prefs.apps.length == 0: Small { y: 8px; x: 0; width: 100%; text: @tr("Apps show here while they play sound."); }
         }

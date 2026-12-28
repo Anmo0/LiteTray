@@ -9,6 +9,7 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     // it is dragged (it used to stay put until the flyout reopened).
     f.on_master_moved(|v| with_app(move |a| a.master_moved(v)));
     f.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
+    f.on_app_mute_toggled(|pid| with_app(move |a| a.app_mute_toggled(pid)));
     f.on_monitor_moved(|i, level| with_app(move |a| {
         a.set_level(i as usize, level);
         a.update_sliders();
@@ -208,6 +209,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_setup_picked(|i| with_app(move |a| a.apply(i as usize, false)));
     w.on_volume_moved(|v| with_app(move |a| a.master_moved(v / 100.0)));
     w.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
+    w.on_app_mute_toggled(|pid| with_app(move |a| a.app_mute_toggled(pid)));
     // -1: the monitor the board shows, the first that answers (all of them when linked).
     w.on_monitor_moved(|i, v| with_app(move |a| {
         let i = usize::try_from(i).ok().or_else(|| a.monitors.iter().position(|m| m.level >= 0));

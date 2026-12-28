@@ -2,12 +2,12 @@
 
 use crate::*;
 
-/// App icons for the volume rows, read once per exe (pid -> exe path -> image). The UI thread
-/// is a COM STA, which the Shell's image factory needs.
+/// App icons for the volume rows, read once per exe and DPI (pid -> exe path -> (path, px) -> image).
+/// The UI thread is a COM STA, which the Shell's image factory needs.
 #[derive(Default)]
 pub(crate) struct IconCache {
     paths: RefCell<std::collections::HashMap<u32, Option<String>>>,
-    images: RefCell<std::collections::HashMap<String, slint::Image>>,
+    images: RefCell<std::collections::HashMap<(String, u32), slint::Image>>,
     names: RefCell<std::collections::HashMap<String, String>>,
 }
 
@@ -32,14 +32,16 @@ impl IconCache {
         litetray_core::mixer::label(name, &described.unwrap_or_default())
     }
 
-    pub(crate) fn get(&self, pid: u32, name: &str) -> slint::Image {
+    /// Exact physical pixel icon for the 18px logical slot at `scale`.
+    pub(crate) fn get(&self, pid: u32, name: &str, scale: f32) -> slint::Image {
         let Some(path) = self.path(pid, name) else { return slint::Image::default() };
+        let px = (18.0 * scale.max(1.0)).round() as u32;
         self.images
             .borrow_mut()
-            .entry(path.clone())
+            .entry((path.clone(), px))
             .or_insert_with(|| {
-                litetray::appicon::exe_icon(&path, 32)
-                    .map(|(w, h, px)| slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&px, w, h)))
+                litetray::appicon::exe_icon(&path, px as i32)
+                    .map(|(w, h, buf)| slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&buf, w, h)))
                     .unwrap_or_default()
             })
             .clone()

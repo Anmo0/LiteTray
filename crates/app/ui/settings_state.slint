@@ -9,7 +9,7 @@ export struct BoardBattery { device: string, name: string, level: int, charging:
 export struct BatteryPick { name: string, in-tray: bool, gauge: BoardBattery, status: string }
 export struct BoardSetup { name: string, output: string, active: bool }
 // `playing`: sound comes from it right now.
-export struct AppRow { pid: int, name: string, volume: float, icon: image, playing: bool }
+export struct AppRow { pid: int, name: string, volume: float, muted: bool, icon: image, playing: bool }
 export struct MonitorRow { name: string, level: int }
 // One time of the day's prayers, sunrise included (`minor`).
 export struct PrayerTime { name: string, time: string, next: bool, past: bool, minor: bool }
@@ -45,6 +45,7 @@ export global Prefs {
     in property <[BoardSetup]> board-setups;
     callback volume-moved(float);
     callback app-moved(int, float);
+    callback app-mute-toggled(int);
     callback setup-picked(int);
     in property <[string]> devices;
     in-out property <[SetupEdit]> setups;
