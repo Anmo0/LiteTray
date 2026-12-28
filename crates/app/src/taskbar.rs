@@ -137,6 +137,59 @@ pub fn spawn(notify: HWND, click_msg: u32) -> Strip {
     Strip { tx, thread: id_rx.recv().unwrap_or(0) }
 }
 
+/// Persistent 32-bit DIB section owned by a taskbar strip (recreated only when its size changes).
+struct StripDib {
+    dc: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    w: i32,
+    h: i32,
+}
+
+impl StripDib {
+    unsafe fn new(w: i32, h: i32) -> Option<Self> {
+        let dc = CreateCompatibleDC(None);
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        match CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(bmp) => {
+                let old = SelectObject(dc, bmp.into());
+                Some(Self { dc, bmp, old, bits: bits as *mut u32, w, h })
+            }
+            Err(_) => {
+                let _ = DeleteDC(dc);
+                None
+            }
+        }
+    }
+
+    unsafe fn px(&mut self) -> &mut [u32] {
+        std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize)
+    }
+}
+
+impl Drop for StripDib {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
 struct One {
     parent: HWND,
     hwnd: HWND,
@@ -148,6 +201,8 @@ struct One {
     ranges: Vec<(u8, i32, i32)>,
     /// The taskbar's scale and height it was drawn for.
     drawn: (u32, i32),
+    /// Reusable DIB section for UpdateLayeredWindow.
+    dib: Option<StripDib>,
 }
 
 /// The scale and height of a taskbar.
@@ -656,7 +711,7 @@ unsafe fn ensure(st: &mut State) -> bool {
             if ex & WS_EX_LAYOUTRTL.0 as isize != 0 {
                 SetWindowLongPtrW(h, GWL_EXSTYLE, ex & !(WS_EX_LAYOUTRTL.0 as isize));
             }
-            st.strips.push(One { parent: p, hwnd: h, hover: None, pressed: None, ranges: Vec::new(), drawn: (0, 0) });
+            st.strips.push(One { parent: p, hwnd: h, hover: None, pressed: None, ranges: Vec::new(), drawn: (0, 0), dib: None });
             created = true;
         }
     }
@@ -782,7 +837,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     // Countdowns stand further apart than the batteries of one group.
     let pad_of = |g: u8| if g == GROUP_BATTERIES { s(6) } else { s(9) };
 
-    let dc = CreateCompatibleDC(None);
     let width_of = |d: &Option<std::rc::Rc<Drawn>>| d.as_ref().map_or(0, |d| d.w);
     // Groups are drawn as separate buttons: each gets its own padding and hover highlight.
     let mut width = 0;
@@ -813,20 +867,13 @@ unsafe fn render(st: &mut State, idx: usize) {
         width += pad_of(last.0);
         last.2 = width;
     }
+    if width <= 0 {
+        return;
+    }
     // Held down it is brighter, like a taskbar button.
     let glow = if one.pressed.is_some() && one.pressed == one.hover { 38.0 } else { 21.0 };
     let hover = one.hover.and_then(|g| ranges.iter().find(|r| r.0 == g)).map(|r| (r.1, r.2));
 
-    // White glyphs/text on black; luminance becomes alpha, coloured per part.
-    let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: width, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
-    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-    let Ok(dib) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-        let _ = DeleteDC(dc);
-        return;
-    };
-    let old_bmp = SelectObject(dc, dib.into());
-    let px = std::slice::from_raw_parts_mut(bits as *mut u32, (width * h) as usize);
-    px.fill(0);
     let mut tints: Vec<(i32, i32, u32)> = Vec::new();
     let ink = |c: u32| if light { on_light(c) } else { c };
     let text_col = ink(0xFFFFFF);
@@ -851,6 +898,24 @@ unsafe fn render(st: &mut State, idx: usize) {
         }
         tints.push((tx, tx + tw, text_col));
     }
+    // Precompute column tint table (first-match-wins, default text_col in gaps).
+    let mut col_tint = vec![text_col; width as usize];
+    for &(l, r, col) in tints.iter().rev() {
+        let lo = l.clamp(0, width) as usize;
+        let hi = r.clamp(0, width) as usize;
+        col_tint[lo..hi].fill(col);
+    }
+
+    // Reuse persistent DIB for this strip unless its dimensions changed.
+    let need_dib = st.strips[idx].dib.as_ref().is_none_or(|d| d.w != width || d.h != h);
+    if need_dib {
+        st.strips[idx].dib = None;
+        let Some(d) = StripDib::new(width, h) else { return };
+        st.strips[idx].dib = Some(d);
+    }
+    let Some(dib) = st.strips[idx].dib.as_mut() else { return };
+    let px = dib.px();
+    px.fill(0);
     for (left, top, d) in pictures {
         for (i, c) in d.px.iter().enumerate().filter(|(_, c)| **c > 0) {
             let (x, y) = (left + i as i32 % d.w, top + i as i32 / d.w);
@@ -874,8 +939,9 @@ unsafe fn render(st: &mut State, idx: usize) {
         (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0)
     };
     for y in 0..h {
+        let row = (y * width) as usize;
         for x in 0..width {
-            let i = (y * width + x) as usize;
+            let i = row + x as usize;
             let p = px[i];
             // Nearly all of it: nothing drawn here (alpha 1, see below).
             if p == 0 && hover.is_none() {
@@ -883,7 +949,7 @@ unsafe fn render(st: &mut State, idx: usize) {
                 continue;
             }
             let a = ((p >> 16) & 0xFF).max((p >> 8) & 0xFF).max(p & 0xFF);
-            let c = tints.iter().find(|(l, r, _)| x >= *l && x < *r).map(|t| t.2).unwrap_or(text_col);
+            let c = col_tint[x as usize];
             let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
             let (mut oa, mut or, mut og, mut ob) = (a, r * a / 255, g * a / 255, b * a / 255);
             if hover.is_some() {
@@ -899,8 +965,11 @@ unsafe fn render(st: &mut State, idx: usize) {
             px[i] = (oa << 24) | (or.min(oa) << 16) | (og.min(oa) << 8) | ob.min(oa);
         }
     }
+    let _ = GdiFlush();
+    let dc = dib.dc;
 
     // Explorer's thread takes part in this, so only when something of it isn't so already.
+    let one = &st.strips[idx];
     let mut r = RECT::default();
     let _ = GetWindowRect(one.hwnd, &mut r);
     let m = margin(one.parent);
@@ -916,9 +985,6 @@ unsafe fn render(st: &mut State, idx: usize) {
     let src = POINT::default();
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let _ = UpdateLayeredWindow(one.hwnd, None, None, Some(&size), Some(dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
-    SelectObject(dc, old_bmp);
-    let _ = DeleteObject(dib.into());
-    let _ = DeleteDC(dc);
 }
 
 /// `x` is the mouse's client x, or None when it left the strip.

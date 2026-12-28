@@ -18,24 +18,46 @@ impl App {
         }
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
         let size = icon::tray_size(dpi);
-        // The logo from the exe's resources (2 = with the Keep Awake dot); drawn glyph as fallback.
-        let ic = unsafe {
-            let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
-            let id = if self.keep_awake { 2usize } else { 1 };
-            // As drawn for this size, at any of Windows' usual scales; the other call would load more
-            // than it draws.
-            if icon::LOGO_SIZES.contains(&size) {
-                LoadImageW(Some(hinst), PCWSTR(id as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0))
-            } else {
-                windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
-            }
-        }
-        .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)));
-        // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.
-        let ic = if self.mic_muted { icon::make(size, icon::Glyph::Symbol(MIC_OFF), MIC_OFF_RED, self.keep_awake.then_some(KEEP_AWAKE_DOT)).or(ic) } else { ic };
         let setup = self.current.and_then(|i| self.settings.setups.get(i)).map(|s| s.name.as_str()).unwrap_or("—");
         let tip = format!("LiteTray · {setup}{}{}", if self.mic_muted { tr(" · Mic muted") } else { "" }, if self.keep_awake { tr(" · Keep Awake on") } else { "" });
+        let key = (size, self.keep_awake, self.mic_muted);
+        let added = self.tray.is_added();
+        if added && self.tray_icon_key == Some(key) && self.tray.tip() == tip {
+            return;
+        }
+        let ic = if added && self.tray_icon_key == Some(key) {
+            None
+        } else {
+            let make_logo = || {
+                // The logo from the exe's resources (2 = with the Keep Awake dot); drawn glyph as fallback.
+                unsafe {
+                    let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+                    let id = if self.keep_awake { 2usize } else { 1 };
+                    // As drawn for this size, at any of Windows' usual scales; the other call would load more
+                    // than it draws.
+                    if icon::LOGO_SIZES.contains(&size) {
+                        LoadImageW(Some(hinst), PCWSTR(id as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0))
+                    } else {
+                        windows::Win32::UI::Controls::LoadIconWithScaleDown(Some(hinst), PCWSTR(id as *const u16), size, size).ok()
+                    }
+                }
+                .or_else(|| icon::make(size, icon::Glyph::Symbol('\u{E767}'), 0xFFFFFF, self.keep_awake.then_some(KEEP_AWAKE_DOT)))
+            };
+            // A muted microphone shows as a red crossed-out mic, so it's never forgotten on.
+            // Build it first and create the standard logo lazily so no owned HICON is ever leaked.
+            if self.mic_muted {
+                icon::make(size, icon::Glyph::Symbol(MIC_OFF), MIC_OFF_RED, self.keep_awake.then_some(KEEP_AWAKE_DOT)).or_else(make_logo)
+            } else {
+                make_logo()
+            }
+        };
+        let made_icon = ic.is_some();
         self.tray.set(ic, &tip);
+        if self.tray.is_added() && (made_icon || self.tray_icon_key == Some(key)) {
+            self.tray_icon_key = Some(key);
+        } else if !self.tray.is_added() {
+            self.tray_icon_key = None;
+        }
     }
 
     /// The notice goes on the notice monitor (the ZOWIE), found by EDID; primary otherwise.
@@ -92,7 +114,7 @@ impl App {
             return self.tell(Act::Hotkeys);
         }
         unsafe {
-            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN, HK_MIC] {
+            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN, HK_MIC, HK_MUTE] {
                 let _ = UnregisterHotKey(Some(self.hwnd), id);
             }
         }
@@ -111,6 +133,12 @@ impl App {
         if self.settings.mic_mute {
             if let Err(e) = reg(HK_MIC, &self.settings.mic_hotkey.clone()) {
                 self.mic_status = e;
+            }
+        }
+        self.sound_mute_status.clear();
+        if self.settings.sound_mute {
+            if let Err(e) = reg(HK_MUTE, &self.settings.sound_mute_hotkey.clone()) {
+                self.sound_mute_status = e;
             }
         }
         self.register_fix_hotkeys();
@@ -190,11 +218,47 @@ impl App {
         }
     }
 
+    pub(crate) fn sync_foreground_hook(&mut self) {
+        if in_windows() {
+            return;
+        }
+        let need = self.settings.layout_fix || self.sonar_kept || self.pomodoro.is_running();
+        if need && self.fg_hook.is_none() {
+            let h = unsafe {
+                windows::Win32::UI::Accessibility::SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(on_foreground),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT,
+                )
+            };
+            if !h.is_invalid() {
+                self.fg_hook = Some(h);
+            }
+            self.on_foreground_change();
+        } else if !need {
+            if let Some(h) = self.fg_hook.take() {
+                unsafe {
+                    let _ = windows::Win32::UI::Accessibility::UnhookWinEvent(h);
+                }
+            }
+            self.fix_suspended = false;
+            self.gg_in_front = false;
+        }
+    }
+
     pub(crate) fn on_foreground_change(&mut self) {
         // Sonar's Device Manager was opened, or left.
         if self.sonar_kept && sonar::gg_in_front() != self.gg_in_front {
             self.gg_in_front = !self.gg_in_front;
             self.sonar_stirs();
+        }
+        if !self.settings.layout_fix && !self.pomodoro.is_running() {
+            self.fix_suspended = false;
+            return;
         }
         let full = layout_fix::foreground_is_fullscreen();
         if full != self.fix_suspended {
@@ -205,7 +269,7 @@ impl App {
             if self.pomodoro.is_running() {
                 self.tick_pomodoro();
             }
-        } else if !self.fix_status.is_empty() && !full {
+        } else if self.settings.layout_fix && !self.fix_status.is_empty() && !full {
             // A shortcut was taken (radd running): claim it once the other app lets go.
             self.register_fix_hotkeys();
         }
@@ -289,11 +353,49 @@ impl App {
         });
     }
 
+    pub(crate) fn ensure_keeper(&mut self) {
+        if in_windows() {
+            return;
+        }
+        let want = self.settings.keep_translucenttb || self.settings.keep_wallpaper;
+        if want {
+            if let Some(tx) = &self.keeper_tx {
+                let _ = tx.send(keeper::Cmd::Set { ttb: self.settings.keep_translucenttb, wallpaper: self.settings.keep_wallpaper });
+            } else {
+                self.keeper_tx = Some(keeper::spawn(self.settings.keep_translucenttb, self.settings.keep_wallpaper, self.app_born, |e| post(move |a| a.on_keeper(e))));
+            }
+        } else if let Some(tx) = self.keeper_tx.take() {
+            let _ = tx.send(keeper::Cmd::Quit);
+        }
+    }
+
+    pub(crate) fn ensure_sonar(&mut self) {
+        if in_windows() {
+            return;
+        }
+        if self.settings.sonar {
+            if self.sonar_tx.is_none() {
+                self.sonar_tx = Some(sonar::spawn(|s| post(move |a| a.on_sonar(s))));
+            }
+        } else if let Some(tx) = self.sonar_tx.take() {
+            let _ = tx.send(sonar::Cmd::Quit);
+        }
+    }
+
     pub(crate) fn exit(&mut self) {
+        if let Some(h) = self.fg_hook.take() {
+            unsafe {
+                let _ = windows::Win32::UI::Accessibility::UnhookWinEvent(h);
+            }
+        }
         let _ = self.audio.send(audio_thread::Cmd::Quit);
         let _ = self.battery_tx.send(batteries::Cmd::Quit);
-        let _ = self.sonar_tx.send(sonar::Cmd::Quit);
-        let _ = self.keeper_tx.send(keeper::Cmd::Quit);
+        if let Some(tx) = self.sonar_tx.take() {
+            let _ = tx.send(sonar::Cmd::Quit);
+        }
+        if let Some(tx) = self.keeper_tx.take() {
+            let _ = tx.send(keeper::Cmd::Quit);
+        }
         sys::keep_awake(false);
         self.tray.remove();
         pump::quit();
@@ -439,11 +541,17 @@ impl App {
 
     pub(crate) fn context_menu(&mut self) {
         let wide = |t: &str| windows::core::HSTRING::from(t);
+        let startup = self.read_starts_with_windows(true);
         unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
             let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, &wide(tr("Settings")));
-            let flags = if sys::starts_with_windows() { MF_STRING | MF_CHECKED } else { MF_STRING };
+            let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
             let _ = AppendMenuW(m, flags, MENU_STARTUP, &wide(tr("Start with Windows")));
+            if self.settings.sound_mute {
+                let flags = if self.master_muted() { MF_STRING | MF_CHECKED } else { MF_STRING };
+                let label = windows::core::HSTRING::from(format!("{}\t{}", tr("Mute sound"), self.settings.sound_mute_hotkey));
+                let _ = AppendMenuW(m, flags, MENU_MUTE, &label);
+            }
             if self.settings.mic_mute {
                 let flags = if self.mic_muted { MF_STRING | MF_CHECKED } else { MF_STRING };
                 let label = windows::core::HSTRING::from(format!("{}\t{}", tr("Mute microphone"), self.settings.mic_hotkey));
@@ -474,11 +582,16 @@ impl App {
             match cmd.0 as usize {
                 MENU_SETTINGS => self.open_settings(),
                 MENU_STARTUP => {
-                    let _ = sys::set_start_with_windows(!sys::starts_with_windows());
+                    let target = !startup;
+                    if sys::set_start_with_windows(target).is_ok() {
+                        self.startup_cache.set(Some(target));
+                        self.update_settings_window();
+                    }
                 }
                 MENU_EXIT => self.exit(),
                 MENU_UPDATE => self.install_update(),
                 MENU_MIC => self.toggle_mic(),
+                MENU_MUTE => self.toggle_master_mute(true),
                 MENU_POMODORO => self.pomodoro_do(Do::Click),
                 MENU_POMODORO_STOP => self.pomodoro_do(Do::Stop),
                 MENU_POMODORO_PANEL => self.toggle_pomodoro_panel(None),

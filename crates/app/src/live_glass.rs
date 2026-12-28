@@ -179,10 +179,13 @@ pub struct Pane {
     _target: DesktopWindowTarget,
     glass: SpriteVisual,
     shape: CompositionRoundedRectangleGeometry,
-    /// Its size, and the size and place of the whole pane when this is only the part to be seen.
+    /// Its size, the whole pane when clipped, and its corner radius.
     size: (i32, i32),
     whole: (f32, f32, f32, f32),
+    radius: f32,
     lens: Option<Lens>,
+    /// The lens whose last `SetBrush` failed, so a slider drag doesn't flood the log.
+    failed_lens: Option<Option<Lens>>,
 }
 
 impl Pane {
@@ -212,7 +215,7 @@ impl Pane {
             })();
             match made {
                 Ok((target, glass, shape)) => {
-                    let mut p = Pane { hwnd, _target: target, glass, shape, size: (0, 0), whole: (0.0, 0.0, 0.0, 0.0), lens: None };
+                    let mut p = Pane { hwnd, _target: target, glass, shape, size: (0, 0), whole: (0.0, 0.0, 0.0, 0.0), radius: -1.0, lens: None, failed_lens: None };
                     p.look_through(lens);
                     Ok(p)
                 }
@@ -229,9 +232,17 @@ impl Pane {
         if self.lens == lens {
             return;
         }
-        self.lens = lens;
-        if let Err(e) = maker().and_then(|c| self.glass.SetBrush(&blur(&c, lens)?)) {
-            crate::paths::log(&format!("glass: no lens: {e}"));
+        match maker().and_then(|c| self.glass.SetBrush(&blur(&c, lens)?)) {
+            Ok(()) => {
+                self.lens = lens;
+                self.failed_lens = None;
+            }
+            Err(e) => {
+                if self.failed_lens != Some(lens) {
+                    self.failed_lens = Some(lens);
+                    crate::paths::log(&format!("glass: no lens: {e}"));
+                }
+            }
         }
     }
 
@@ -244,12 +255,12 @@ impl Pane {
     /// height from that part's corner), so only its real corners are round.
     #[allow(clippy::too_many_arguments)]
     fn place_part(&mut self, above: HWND, x: i32, y: i32, size: (i32, i32), whole: (f32, f32, f32, f32), radius: f32, there: f32) -> Result<()> {
-        if self.size != size || self.whole != whole {
+        if self.size != size || self.whole != whole || (self.radius - radius).abs() > 0.001 {
             self.glass.SetSize(Vector2 { X: size.0 as f32, Y: size.1 as f32 })?;
             self.shape.SetOffset(Vector2 { X: whole.0, Y: whole.1 })?;
             self.shape.SetSize(Vector2 { X: whole.2, Y: whole.3 })?;
             self.shape.SetCornerRadius(Vector2 { X: radius, Y: radius })?;
-            (self.size, self.whole) = (size, whole);
+            (self.size, self.whole, self.radius) = (size, whole, radius);
         }
         self.glass.SetOpacity(there)?;
         unsafe { SetWindowPos(self.hwnd, Some(above), x, y, size.0, size.1, SWP_NOACTIVATE | SWP_SHOWWINDOW) }

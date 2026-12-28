@@ -33,16 +33,33 @@ impl App {
         paths::log("on_audio");
         match ev {
             Event::Snapshot(s) => {
+                let settings_changed = self.snap.outputs != s.outputs
+                    || self.snap.default_output != s.default_output
+                    || self.snap.comms_output != s.comms_output;
                 self.snap = s;
-                self.order_apps();
+                if in_windows() {
+                    self.snap_at = Some(Instant::now());
+                    self.order_apps();
+                    let scale = self.cursor_or_menu_scale();
+                    // Prewarm visible top-5 rows first (in display order) off the UI thread.
+                    let mut ordered: Vec<&litetray::audio::AppSession> = self.snap.sessions.iter().collect();
+                    ordered.sort_by_key(|s| self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX));
+                    for (i, s) in ordered.iter().take(5).enumerate() {
+                        let _ = self.icons.get(s, scale, i < 5);
+                    }
+                }
                 if let Some(i) = matching_setup(&self.settings.setups, &self.state()) {
                     self.current = Some(i);
                 }
                 if !in_windows() {
                     self.ensure_default_setups();
                 }
-                self.update_flyout();
-                self.update_settings_window();
+                if settings_changed {
+                    self.update_flyout_no_live();
+                    self.update_settings_window();
+                } else {
+                    self.update_flyout();
+                }
                 self.refresh_tray();
             }
             Event::Applied { name, released, notify, error } => {
@@ -62,7 +79,15 @@ impl App {
                 if error.is_none() {
                     self.sync_obs(&name);
                 }
-                let _ = self.audio.send(audio_thread::Cmd::Refresh);
+                let _ = self.audio.send(audio_thread::Cmd::RefreshOutputs);
+            }
+            Event::MasterMuted { muted, volume, notify } => {
+                self.snap.master = volume;
+                self.snap.master_muted = muted;
+                if notify {
+                    self.show_mute_notice(muted, volume);
+                }
+                self.update_flyout();
             }
             Event::SonarStirred => self.sonar_stirs(),
             Event::PinsUnsupported(msg) => {
@@ -145,13 +170,31 @@ impl App {
     pub(crate) fn master_moved(&mut self, v: f32) {
         if self.master_is_sonar() {
             // Sonar ignores its devices' Windows volume: set Sonar's own master instead.
+            let mut unmute = false;
             if let Some(s) = self.sonar.as_mut() {
                 s.master = Some(v);
+                if s.master_muted == Some(true) && v > 0.0 {
+                    s.master_muted = Some(false);
+                    unmute = true;
+                }
             }
             self.tell(Act::SonarMaster(v));
+            if unmute {
+                self.tell(Act::SonarMasterMute(false));
+            }
         } else {
+            let unmute = self.snap.master_muted && v > 0.0;
             self.snap.master = v;
+            if unmute {
+                self.snap.master_muted = false;
+            }
             let _ = self.audio.send(audio_thread::Cmd::SetMaster(v));
+            if unmute {
+                let _ = self.audio.send(audio_thread::Cmd::SetMasterMute(false));
+                if in_windows() {
+                    self.tell_only(Act::MasterMuted(false));
+                }
+            }
         }
         self.update_sliders();
     }
@@ -161,7 +204,72 @@ impl App {
             s.master = Some(v);
         }
         self.master_dragged_until = Instant::now() + Duration::from_millis(800);
-        let _ = self.sonar_tx.send(sonar::Cmd::SetMaster(v));
+        if let Some(tx) = &self.sonar_tx {
+            let _ = tx.send(sonar::Cmd::SetMaster(v));
+        }
+    }
+
+    pub(crate) fn sonar_master_mute(&mut self, muted: bool) {
+        if let Some(s) = self.sonar.as_mut() {
+            s.master_muted = Some(muted);
+        }
+        self.master_dragged_until = Instant::now() + Duration::from_millis(800);
+        if let Some(tx) = &self.sonar_tx {
+            let _ = tx.send(sonar::Cmd::SetMasterMute(muted));
+        }
+    }
+
+    /// Click-to-mute on the master volume icon or percentage readout in the menu or Settings.
+    pub(crate) fn master_mute_toggled(&mut self) {
+        let target = !self.master_muted();
+        if self.master_is_sonar() {
+            if let Some(s) = self.sonar.as_mut() {
+                s.master_muted = Some(target);
+            }
+            if in_windows() {
+                self.tell(Act::SonarMasterMute(target));
+            } else {
+                self.sonar_master_mute(target);
+            }
+        } else {
+            self.snap.master_muted = target;
+            let _ = self.audio.send(audio_thread::Cmd::SetMasterMute(target));
+            if in_windows() {
+                self.tell_only(Act::MasterMuted(target));
+            }
+        }
+        self.update_sliders();
+    }
+
+    /// Global hotkey (or tray menu) toggle for system master mute: reads the live state on the
+    /// owning worker thread (Sonar or Windows Core Audio) so it stays accurate even if muted
+    /// outside LiteTray, and displays an on-screen notice when `notify` is true.
+    pub(crate) fn toggle_master_mute(&mut self, notify: bool) {
+        if self.sonar_controls_master() {
+            self.ensure_sonar();
+            if let Some(tx) = &self.sonar_tx {
+                self.sonar_mute_toggle_pending = notify;
+                let _ = tx.send(sonar::Cmd::ToggleMasterMute);
+                return;
+            }
+        }
+        let _ = self.audio.send(audio_thread::Cmd::ToggleMasterMute { notify });
+    }
+
+    pub(crate) fn show_mute_notice(&self, muted: bool, volume: f32) {
+        let n = if muted {
+            Notice::new(glyph::SPEAKER_OFF, notice::RED, tr("Sound muted"))
+        } else {
+            let pct = (volume * 100.0).round().clamp(0.0, 100.0) as u8;
+            Notice::new(glyph::SPEAKER, notice::GREEN, tr("Sound on")).value(&format!("{pct}%"), Some(pct))
+        };
+        self.show_notice(&n, osd::SHORT_MS);
+    }
+
+    /// Whether the default output is a SteelSeries Sonar virtual device and the Sonar integration is on.
+    pub(crate) fn sonar_controls_master(&self) -> bool {
+        let default_name = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("");
+        self.settings.sonar && default_name.contains("SteelSeries Sonar")
     }
 
     pub(crate) fn app_moved(&mut self, pid: i32, v: f32) {
@@ -223,8 +331,15 @@ impl App {
     /// The default output is one of Sonar's virtual devices and Sonar answers: the master
     /// slider then drives Sonar's own master volume.
     pub(crate) fn master_is_sonar(&self) -> bool {
-        let default_name = self.snap.outputs.iter().find(|d| d.id == self.snap.default_output).map(|d| d.name.as_str()).unwrap_or("");
-        self.settings.sonar && default_name.contains("SteelSeries Sonar") && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
+        self.sonar_controls_master() && self.sonar.as_ref().is_some_and(|s| s.master.is_some())
+    }
+
+    pub(crate) fn master_muted(&self) -> bool {
+        if self.master_is_sonar() {
+            self.sonar.as_ref().and_then(|s| s.master_muted).unwrap_or(false)
+        } else {
+            self.snap.master_muted
+        }
     }
 
     /// OBS follows the Sound Setup: its scene, and each named audio input on the right device
@@ -259,17 +374,23 @@ impl App {
         if in_windows() {
             return self.tell(Act::SonarKeep);
         }
+        self.ensure_sonar();
         let s = &self.settings;
         let keep = (s.sonar && s.sonar_keep && !s.sonar_saved.is_empty()).then(|| s.sonar_saved.clone());
         let _ = self.audio.send(audio_thread::Cmd::WatchSonar(keep.is_some()));
         self.sonar_kept = keep.is_some();
-        let _ = self.sonar_tx.send(sonar::Cmd::Keep(keep));
+        self.sync_foreground_hook();
+        if let Some(tx) = &self.sonar_tx {
+            let _ = tx.send(sonar::Cmd::Keep(keep));
+        }
     }
 
     /// Something Sonar may move on: it is looked at at once.
     pub(crate) fn sonar_stirs(&self) {
         if self.sonar_kept {
-            let _ = self.sonar_tx.send(sonar::Cmd::Stir);
+            if let Some(tx) = &self.sonar_tx {
+                let _ = tx.send(sonar::Cmd::Stir);
+            }
         }
     }
 
@@ -278,8 +399,11 @@ impl App {
         if in_windows() {
             return self.tell(Act::SonarSave);
         }
+        self.ensure_sonar();
         self.sonar_save_pending = true;
-        let _ = self.sonar_tx.send(sonar::Cmd::Save(self.settings.sonar_saved.clone()));
+        if let Some(tx) = &self.sonar_tx {
+            let _ = tx.send(sonar::Cmd::Save(self.settings.sonar_saved.clone()));
+        }
     }
 
     pub(crate) fn on_sonar(&mut self, s: Option<sonar::State>) {
@@ -306,6 +430,18 @@ impl App {
             _ => {}
         }
         let mut s = if self.settings.sonar { s } else { None };
+        // Reply to a global mute hotkey dispatched to Sonar.
+        if let Some(muted) = s.as_mut().and_then(|st| st.mute_toggled.take()) {
+            let notify = std::mem::take(&mut self.sonar_mute_toggle_pending);
+            if notify {
+                let vol = s.as_ref().and_then(|st| st.master).unwrap_or(self.snap.master);
+                self.show_mute_notice(muted, vol);
+            }
+        } else if self.sonar_mute_toggle_pending && s.is_none() {
+            // Sonar wasn't reachable: fall back to muting Windows' default endpoint.
+            self.sonar_mute_toggle_pending = false;
+            let _ = self.audio.send(audio_thread::Cmd::ToggleMasterMute { notify: true });
+        }
         // The headset switch moved Sonar's output.
         if let Some(name) = s.as_mut().and_then(|s| s.moved.take()) {
             self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&name)), Some(tr("Sonar output")));
@@ -314,6 +450,7 @@ impl App {
         if Instant::now() < self.master_dragged_until {
             if let (Some(new), Some(old)) = (s.as_mut(), self.sonar.as_ref()) {
                 new.master = old.master;
+                new.master_muted = old.master_muted;
             }
         }
         let had_headset = self.sonar_has_headset();
@@ -335,7 +472,9 @@ impl App {
         s.current = Some(d.id.clone());
         // Sonar plays through this device: make sure Windows doesn't have it muted.
         let _ = self.audio.send(audio_thread::Cmd::Unmute(d.id.clone()));
-        let _ = self.sonar_tx.send(sonar::Cmd::Set(d.id));
+        if let Some(tx) = &self.sonar_tx {
+            let _ = tx.send(sonar::Cmd::Set(d.id));
+        }
         self.sound_notice(&format!("Sonar \u{2192} {}", litetray_core::sonar::short_name(&d.name)), Some(tr("Sonar output")));
         self.update_flyout();
     }

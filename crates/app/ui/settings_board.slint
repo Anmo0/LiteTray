@@ -88,14 +88,14 @@ component SoundTile inherits Rectangle {
         HorizontalLayout {
             spacing: 24px;
             if Prefs.board-setups.length > 0: SetupChips { horizontal-stretch: 0; }
-            SliderLine { layout-order: Dir.at(1); icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } horizontal-stretch: 1; }
+            SliderLine { layout-order: Dir.at(1); icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; muted: Prefs.volume-muted; muteable: true; moved(v) => { Prefs.volume-moved(v); } mute-clicked => { Prefs.volume-mute-toggled(); } horizontal-stretch: 1; }
         }
     }
     if root.big: VerticalLayout {
         Value { text: Prefs.output-now; }
         Small { text: Prefs.output-detail; height: 17px; }
         Rectangle { height: 10px; }
-        SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } }
+        SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; muted: Prefs.volume-muted; muteable: true; moved(v) => { Prefs.volume-moved(v); } mute-clicked => { Prefs.volume-mute-toggled(); } }
         if Prefs.board-setups.length > 0: Rectangle { height: 10px; }
         if Prefs.board-setups.length > 0: SetupChips { }
         Rectangle { height: 16px; }

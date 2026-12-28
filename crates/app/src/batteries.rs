@@ -387,12 +387,64 @@ fn is_built_in(i: &Info) -> bool {
 pub struct Present {
     hid: Vec<Info>,
     bt: Vec<String>,
+    bt_valid: bool,
+    bt_listed: Option<std::time::Instant>,
     custom: Vec<Custom>,
+    custom_meta: Option<(Option<std::time::SystemTime>, u64)>,
+}
+
+/// How long Bluetooth enumerators are reused between full PnP scans when no device change fires.
+const BT_ENUM_TTL: Duration = Duration::from_secs(600);
+/// How often XInput is probed when no controller is currently seen and no gamepad HID is present.
+const XINPUT_DISCOVERY: Duration = Duration::from_secs(300);
+
+fn custom_file_meta() -> Option<(Option<std::time::SystemTime>, u64)> {
+    let m = std::fs::metadata(crate::paths::batteries_file()).ok()?;
+    Some((m.modified().ok(), m.len()))
+}
+
+fn has_gamepad_hid(hid: &[Info]) -> bool {
+    hid.iter().any(|i| (i.usage_page == 1 && (i.usage == 4 || i.usage == 5)) || i.path.to_ascii_uppercase().contains("IG_"))
 }
 
 impl Present {
     pub fn list() -> Self {
-        Present { hid: hid::list(), bt: crate::bluetooth::enumerators(), custom: custom_devices().0 }
+        let bt = crate::bluetooth::enumerators_checked();
+        let bt_valid = bt.is_some();
+        let (custom, _, _) = custom_devices();
+        Present {
+            hid: hid::list(),
+            bt_valid,
+            bt: bt.unwrap_or_default(),
+            bt_listed: bt_valid.then(std::time::Instant::now),
+            custom,
+            custom_meta: custom_file_meta(),
+        }
+    }
+
+    /// Refreshes HID descriptors and `batteries.ini` (only when modified), refreshing Bluetooth
+    /// enumerators only when `refresh_bt` is requested or the cached list expired/failed.
+    pub fn refresh(&mut self, refresh_bt: bool) {
+        self.hid = hid::list();
+        let bt_stale = !self.bt_valid || self.bt_listed.is_none_or(|t| t.elapsed() >= BT_ENUM_TTL);
+        if refresh_bt || bt_stale {
+            if let Some(bt) = crate::bluetooth::enumerators_checked() {
+                self.bt = bt;
+                self.bt_valid = true;
+                self.bt_listed = Some(std::time::Instant::now());
+            }
+        }
+        let meta = custom_file_meta();
+        if meta != self.custom_meta {
+            self.custom = custom_devices().0;
+            self.custom_meta = meta;
+        }
+    }
+
+    /// Refreshes only HID descriptors (used during mouse cable/dongle settling so Bluetooth
+    /// devices and INI config aren't needlessly rescanned while still keeping full readings).
+    pub fn refresh_hid(&mut self) {
+        self.hid = hid::list();
     }
 }
 
@@ -481,19 +533,25 @@ const SETTLE_ROUNDS: u32 = 10;
 
 /// Every battery, listing the devices first (for one-off reads such as the device report).
 pub fn read_all() -> Vec<Status> {
-    read_present(&Present::list())
+    read_present_with(&Present::list(), true)
 }
 
 /// The built-in devices (Unknown when absent, so a failed read can hold the last level), then
 /// every other device found: Razer, Logitech, wireless headsets and Bluetooth.
 pub fn read_present(present: &Present) -> Vec<Status> {
+    read_present_with(present, true)
+}
+
+fn read_present_with(present: &Present, probe_xinput: bool) -> Vec<Status> {
     let all = &present.hid;
     let mut out = read_built_in(all);
     out.extend(read_custom(present));
     out.extend(read_razer(all));
     out.extend(crate::logitech::read(all));
     out.extend(read_headsets(all));
-    out.extend(read_xinput());
+    if probe_xinput {
+        out.extend(read_xinput());
+    }
     for d in crate::bluetooth::read(&present.bt) {
         let kind = Kind::guess(&d.name);
         out.push(Status { key: format!("bt:{}", d.id), name: d.name, kind, level: Level::Battery(Reading { percent: d.percent, charging: false }) });
@@ -656,7 +714,9 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
             let mut pace = Pace::default();
             let mut present = Present::list();
             let mut listed = std::time::Instant::now();
-            let (mut relist, mut relist_again) = (false, false);
+            let (mut relist, mut relist_bt, mut relist_again) = (false, false, false);
+            let (mut xinput_seen, mut xinput_due) = (false, false);
+            let mut xinput_checked: Option<std::time::Instant> = None;
             let mut watch: Option<String> = None;
             // Whether the card shows the mouse, which one (its path), and the last change made.
             let (mut on_card, mut which, mut changed) = (false, None::<String>, 0);
@@ -668,10 +728,13 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
             // It was unplugged while settling; said at the end if no mouse turned up.
             let mut lost = false;
             loop {
-                let list = relist || settle > 0 || listed.elapsed() > RELIST;
-                if list {
-                    present = Present::list();
+                let full_list = relist || listed.elapsed() > RELIST;
+                let list = full_list || settle > 0;
+                if full_list {
+                    present.refresh(relist_bt);
                     listed = std::time::Instant::now();
+                } else if settle > 0 {
+                    present.refresh_hid();
                 }
                 if on_card && (list || !found) {
                     let now = read_mouse(&present, &mut which);
@@ -684,7 +747,18 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                         lost = false;
                     }
                 }
-                let round = read_present(&present);
+                let probe_xinput = xinput_seen
+                    || xinput_due
+                    || has_gamepad_hid(&present.hid)
+                    || xinput_checked.is_some_and(|t| t.elapsed() >= XINPUT_DISCOVERY);
+                if probe_xinput {
+                    xinput_checked = Some(std::time::Instant::now());
+                    xinput_due = false;
+                }
+                let round = read_present_with(&present, probe_xinput);
+                if probe_xinput {
+                    xinput_seen = round.iter().any(|s| s.key.starts_with("xinput:"));
+                }
                 let charging = round.iter().any(|s| matches!(s.level, Level::Battery(r) if r.charging));
                 let mut wait = pace.next_wait_secs(round.iter().map(|s| (s.key.clone(), s.level.clone())).collect::<Vec<_>>(), charging);
                 let watched = watch.as_ref().map(|k| (k.clone(), round.iter().any(|s| s.key == *k && s.is_on())));
@@ -700,9 +774,11 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                     seen(k, on);
                 }
                 relist = false;
+                relist_bt = false;
                 if relist_again {
                     relist_again = false;
                     relist = true;
+                    relist_bt = true;
                     wait = wait.min(RELIST_AGAIN_SECS);
                 }
                 if settle > 0 {
@@ -770,28 +846,41 @@ pub fn spawn(emit: impl Fn(Vec<Status>) + Send + 'static, seen: impl Fn(String, 
                         }
                         Cmd::MouseOnCard(on) => {
                             on_card = on;
-                            relist |= on;
+                            if on {
+                                found = false;
+                            }
                             settle = 0;
                         }
                         Cmd::Watch(k) => watch = k,
                         Cmd::DevicesChanged => {
                             relist = true;
+                            relist_bt = true;
                             relist_again = true;
+                            xinput_due = true;
                             settle = if on_card { SETTLE_ROUNDS } else { 0 };
                         }
-                        // The flyout or card opened: worth a fresh list, so a device plugged in
-                        // while no change was heard still shows up.
-                        Cmd::ReadNow => relist = true,
+                        // The flyout or card opened: refresh HID/INI and probe XInput (reusing
+                        // cached Bluetooth enumerators unless stale/failed).
+                        Cmd::ReadNow => {
+                            relist = true;
+                            xinput_due = true;
+                        }
                     }
                 }
                 if let Some((to, id, n)) = to_set {
                     if relist {
                         relist = false;
-                        present = Present::list();
+                        present.refresh(relist_bt);
+                        relist_bt = false;
                         listed = std::time::Instant::now();
                         let now = read_mouse(&present, &mut which);
                         found = matches!(now, MouseSeen::Is(_));
-                        lost |= now == MouseSeen::Gone;
+                        if found {
+                            lost = false;
+                            settle = 0;
+                        } else {
+                            lost |= now == MouseSeen::Gone;
+                        }
                         if settle == 0 || found {
                             mouse(now, changed);
                         }

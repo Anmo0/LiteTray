@@ -39,6 +39,8 @@ pub(crate) enum Act {
     Apply(usize, bool),
     SonarOutput(usize),
     SonarMaster(f32),
+    SonarMasterMute(bool),
+    MasterMuted(bool),
     SonarKeep,
     SonarSave,
     Level(usize, i32),
@@ -117,9 +119,15 @@ struct Shown {
     status: String,
     hotkey_status: String,
     mic_status: String,
+    #[serde(default)]
+    sound_mute_status: String,
     fix_status: String,
     update_status: String,
     usage_status: String,
+    #[serde(default)]
+    master_muted: bool,
+    #[serde(default)]
+    start_with_windows: Option<bool>,
 }
 
 // ---- Beside the windows ----
@@ -162,6 +170,9 @@ fn listen_below() {
                     Ok(Down::Open(o, tray)) => post(move |a| a.on_open(o, tray)),
                     Ok(Down::Ready(o)) => post(move |a| {
                         a.ready(o);
+                        if matches!(o, Open::Menu(_)) {
+                            a.prewarm_menu();
+                        }
                         a.rest();
                     }),
                     Err(e) => paths::log(&format!("link: {e}")),
@@ -218,6 +229,23 @@ impl App {
     /// The same without the settings.
     pub(crate) fn tell_only(&self, act: Act) {
         send_up(&mut TOLD.lock().unwrap(), &act);
+    }
+
+    /// Hover prewarm for the menu: throttled so resting the mouse doesn't spam refreshes, fetches
+    /// fresh audio sessions and warms the visible top-5 icons at the cursor monitor's exact DPI.
+    pub(crate) fn prewarm_menu(&mut self) {
+        if self.flyout.is_open() {
+            return;
+        }
+        if self.last_prewarm.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
+            return;
+        }
+        self.last_prewarm = Some(Instant::now());
+        let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        if !self.snap.sessions.is_empty() {
+            let scale = self.cursor_or_menu_scale();
+            self.icons.prewarm(&self.snap.sessions, scale, 5);
+        }
     }
 
     /// Makes the window for this, if it isn't there, without showing it. False until the event
@@ -281,15 +309,19 @@ impl App {
         }
         self.released = s.released;
         self.current = s.current;
-        self.monitors = s.monitors.into_iter().map(|(edid, name, level, hw_max)| Mon { edid, name, tx: None, level, hw_max }).collect();
+        self.monitors = s.monitors.into_iter().map(|(edid, name, level, hw_max)| Mon { edid, name, tx: None, level, hw_max, pending_delta: 0 }).collect();
         self.keep_awake = s.keep_awake;
         self.fix_suspended = s.fix_suspended;
         (self.apollo_on, self.apollo_busy) = (s.apollo_on, s.apollo_busy);
         self.batteries = s.batteries;
         self.sonar = s.sonar;
         self.update = s.update;
-        (self.status, self.hotkey_status, self.mic_status, self.fix_status) = (s.status, s.hotkey_status, s.mic_status, s.fix_status);
+        (self.status, self.hotkey_status, self.mic_status, self.sound_mute_status, self.fix_status) = (s.status, s.hotkey_status, s.mic_status, s.sound_mute_status, s.fix_status);
         (self.update_status, self.usage_status) = (s.update_status, s.usage_status);
+        self.snap.master_muted = s.master_muted;
+        if let Some(sw) = s.start_with_windows {
+            self.startup_cache.set(Some(sw));
+        }
         if (&self.mouse, &self.mouse_note) != (&s.mouse, &s.mouse_note) {
             (self.mouse, self.mouse_note) = (s.mouse, s.mouse_note);
             self.show_mouse();
@@ -306,9 +338,11 @@ impl App {
             self.tick_prayer();
             self.dress_glass();
         }
-        self.update_flyout();
         if self.refill.replace(s.refill) != s.refill || changed {
+            self.update_flyout_no_live();
             self.update_settings_window();
+        } else {
+            self.update_flyout();
         }
     }
 
@@ -464,9 +498,12 @@ impl App {
             status: self.status.clone(),
             hotkey_status: self.hotkey_status.clone(),
             mic_status: self.mic_status.clone(),
+            sound_mute_status: self.sound_mute_status.clone(),
             fix_status: self.fix_status.clone(),
             update_status: self.update_status.clone(),
             usage_status: self.usage_status.clone(),
+            master_muted: self.snap.master_muted,
+            start_with_windows: self.startup_cache.get(),
         };
         self.send_down(&Down::Shown(Box::new(s)));
     }
@@ -486,6 +523,10 @@ impl App {
             Act::Apply(i, notify) => self.apply(i, notify),
             Act::SonarOutput(i) => self.set_sonar_output(i),
             Act::SonarMaster(v) => self.sonar_master(v),
+            Act::SonarMasterMute(m) => self.sonar_master_mute(m),
+            Act::MasterMuted(m) => {
+                self.snap.master_muted = m;
+            }
             Act::SonarKeep => self.sync_sonar_keep(),
             Act::SonarSave => self.save_sonar_arrangement(),
             Act::Level(i, level) => self.set_level(i, level),
@@ -533,11 +574,20 @@ impl App {
         self.settings = new;
         save_settings(&self.settings);
         self.dress_glass();
-        let s = &self.settings;
-        if s.arabic != old.arabic {
-            self.set_language(s.arabic);
+        if self.settings.arabic != old.arabic {
+            self.set_language(self.settings.arabic);
             return;
         }
+        if self.settings.layout_fix != old.layout_fix {
+            self.sync_foreground_hook();
+        }
+        if self.settings.sonar != old.sonar {
+            self.ensure_sonar();
+        }
+        if self.settings.keep_translucenttb != old.keep_translucenttb || self.settings.keep_wallpaper != old.keep_wallpaper {
+            self.ensure_keeper();
+        }
+        let s = &self.settings;
         let of = |s: &Settings| (s.prayer, s.prayer_city.clone(), s.prayer_lang.clone(), s.counter_size, s.iqama);
         if of(s) != of(&old) {
             self.prayer_item = None;
@@ -556,14 +606,18 @@ impl App {
     /// A window opened: what it shows is read again.
     fn read_afresh(&mut self, what: Kind) {
         if what != Kind::Card {
-            let _ = self.audio.send(audio_thread::Cmd::Refresh);
+            // Resident only needs outputs/defaults/master (sessions are read by `--windows`).
+            let _ = self.audio.send(audio_thread::Cmd::RefreshOutputs);
         }
         if what != Kind::Settings {
             let _ = self.battery_tx.send(batteries::Cmd::ReadNow);
         }
         if what == Kind::Menu {
             if self.settings.sonar {
-                let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+                self.ensure_sonar();
+                if let Some(tx) = &self.sonar_tx {
+                    let _ = tx.send(sonar::Cmd::Refresh);
+                }
             }
             if self.settings.apollo && !self.apollo_busy {
                 self.apollo_on = apollo::running();

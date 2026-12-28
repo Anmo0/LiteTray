@@ -244,6 +244,23 @@ impl Shape {
         let g = nx.hypot(ny).max(1e-5);
         (ex.max(ey), nx / g, ny / g)
     }
+
+    /// The distance to the outline only (bit-identical to `field(x, y).0`, skipping the normal
+    /// calculation on the straight sides).
+    #[inline]
+    pub fn dist(&self, x: f32, y: f32) -> f32 {
+        let (px, py) = (x - self.cx, y - self.cy);
+        let (qx, qy) = (px.abs() - (self.hw - self.r), py.abs() - (self.hh - self.r));
+        if qx > 0.0 && qy > 0.0 {
+            let (ux, uy, n) = (qx / self.r, qy / self.r, self.power);
+            let l = (ux.powf(n) + uy.powf(n)).powf(1.0 / n);
+            let k = l.powf(1.0 - n) / self.r;
+            let (gx, gy) = (ux.powf(n - 1.0) * k, uy.powf(n - 1.0) * k);
+            let g = gx.hypot(gy).max(1e-5);
+            return (l - 1.0) / g;
+        }
+        (qx - self.r).max(qy - self.r)
+    }
 }
 
 /// How much of a pixel at distance `d` the shape covers.
@@ -343,10 +360,55 @@ impl Material {
         mix(c, colour, self.rim * (key * (0.62 * line + 0.38 * soft) + dir * halo))
     }
 
+    /// Evaluates `light` for two base colours `(c0, c1)` at the same pixel, computing every
+    /// geometry-dependent `smooth`/`exp`/`powf` term once. Bit-identical to calling `light` twice.
+    pub fn light_pair(&self, mut c0: Rgb, mut c1: Rgb, f: (f32, f32, f32), half: f32) -> (Rgb, Rgb) {
+        let (d, nx, ny) = f;
+        let depth = (-d).max(0.0);
+        let facing = nx * LIGHT.0 + ny * LIGHT.1;
+        let (near, far) = (facing.max(0.0), (-facing).max(0.0));
+        let body = (half * 0.95).min(40.0 * self.scale).max(1.0);
+        if depth >= body.max(self.depth * 0.55) {
+            return (c0, c1);
+        }
+        let e = 1.0 - smooth(0.0, body, depth);
+        let shade_k = 1.0 - self.shade * e * e * near;
+        let glow_t = self.glow * e * e * far;
+        let band = 1.0 - smooth(0.0, (self.depth * 0.55).max(2.0), depth);
+        let band_col = if self.dark { [1.0; 3] } else { [0.0; 3] };
+        let band_t = band * band * if self.dark { 0.07 } else { 0.06 };
+        c0 = c0.map(|v| v * shade_k);
+        c0 = mix(c0, [1.0; 3], glow_t);
+        c0 = mix(c0, band_col, band_t);
+        c1 = c1.map(|v| v * shade_k);
+        c1 = mix(c1, [1.0; 3], glow_t);
+        c1 = mix(c1, band_col, band_t);
+        let rw = (0.85 * self.scale).max(0.9);
+        if depth > rw * 20.0 {
+            return (c0, c1);
+        }
+        let gauss = |x: f32| (-x * x).exp();
+        let line = gauss((depth - rw * 0.55) / (rw * 0.68));
+        let soft = (-depth / (rw * 3.2)).exp();
+        let dir = near.powf(1.6) + 0.85 * far.powf(1.2);
+        let key = 0.26 + 0.74 * dir.min(1.0);
+        let halo = (-depth / (2.4 * self.scale)).exp() * self.halo * smooth(0.0, 0.5, far);
+        let rim_t = self.rim * (key * (0.62 * line + 0.38 * soft) + dir * halo);
+        let col0 = mix([1.0; 3], vibrance(c0, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
+        let col1 = mix([1.0; 3], vibrance(c1, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
+        (mix(c0, col0, rim_t), mix(c1, col1, rim_t))
+    }
+
     /// How dark the shadow is at a point, on the ground around the pane.
+    #[inline]
     pub fn shade_at(&self, shape: &Shape, x: f32, y: f32) -> f32 {
-        let (d, ..) = shape.field(x, y - self.shadow_y);
-        let (near, ..) = shape.field(x, y);
+        self.shade_at_near(shape, x, y, shape.dist(x, y))
+    }
+
+    /// Same as `shade_at`, reusing an already-computed `shape.dist(x, y)`.
+    #[inline]
+    pub fn shade_at_near(&self, shape: &Shape, x: f32, y: f32, near: f32) -> f32 {
+        let d = shape.dist(x, y - self.shadow_y);
         let soft = 1.0 / (1.0 + (d / (self.shadow_size * 0.38)).exp());
         self.shadow * soft + 0.16 * (-near.max(0.0) / (1.4 * self.scale)).exp()
     }
@@ -363,61 +425,351 @@ pub fn grain(x: i32, y: i32) -> f32 {
 /// The glass of a window (Settings), to lay over the live blur: premultiplied RGBA
 /// bytes, with thick panes (x, y, w, h, radius) on it.
 pub fn window(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look) -> Vec<u8> {
-    paint(w, h, panes, look, false)
+    if w <= 0 || h <= 0 {
+        return Vec::new();
+    }
+    let mut out = vec![0u8; (w as usize) * (h as usize) * 4];
+    window_into(w, h, panes, look, &mut out);
+    out
+}
+
+/// Paints `window` directly into a caller-owned RGBA buffer (at least `w * h * 4` bytes), avoiding
+/// an extra full-frame allocation and copy when painting into a Slint `SharedPixelBuffer`.
+pub fn window_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, out: &mut [u8]) {
+    paint_into(w, h, panes, look, false, out);
 }
 
 /// Panes that stand alone (the menu, the battery card): between them there is nothing but their
 /// shadows, no window to see. A solid one has a window's ground.
 pub fn floating(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look) -> Vec<u8> {
-    paint(w, h, panes, look, !look.solid)
+    if w <= 0 || h <= 0 {
+        return Vec::new();
+    }
+    let mut out = vec![0u8; (w as usize) * (h as usize) * 4];
+    floating_into(w, h, panes, look, &mut out);
+    out
 }
 
-fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, alone: bool) -> Vec<u8> {
+/// Paints `floating` directly into a caller-owned RGBA buffer (at least `w * h * 4` bytes).
+pub fn floating_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, out: &mut [u8]) {
+    paint_into(w, h, panes, look, !look.solid, out);
+}
+
+struct PaneInfo {
+    shape: Shape,
+    half: f32,
+    /// Conservative inset from the pane boundary beyond which `Shape::field` is guaranteed flat
+    /// (outside the corner superellipse and past `Material::light`'s early return).
+    flat_inset: f32,
+}
+
+/// Precomputes the exact 256 grain-dithered RGBA outputs for a constant colour and alpha.
+/// Bit-identical to evaluating `grain(x, y)` and clamping per pixel.
+fn build_const_lut(c255: [f32; 3], a: u8) -> [[u8; 4]; 256] {
+    std::array::from_fn(|i| {
+        let g = i as f32 / 255.0 - 0.5;
+        [
+            ((c255[0] + g + 0.5).clamp(0.0, 255.0) as u8).min(a),
+            ((c255[1] + g + 0.5).clamp(0.0, 255.0) as u8).min(a),
+            ((c255[2] + g + 0.5).clamp(0.0, 255.0) as u8).min(a),
+            a,
+        ]
+    })
+}
+
+#[inline]
+fn fill_const_span(out: &mut [u8], y: i32, x0: i32, x1: i32, lut: &[[u8; 4]; 256]) {
+    let yh = (y as u32).wrapping_mul(0x85EB_CA77);
+    let mut xh = (x0 as u32).wrapping_mul(0x9E37_79B1);
+    for px in out[x0 as usize * 4..x1 as usize * 4].chunks_exact_mut(4) {
+        let h = xh ^ yh;
+        let idx = ((h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D) >> 24) as usize;
+        px.copy_from_slice(&lut[idx]);
+        xh = xh.wrapping_add(0x9E37_79B1);
+    }
+}
+
+fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, alone: bool, out: &mut [u8]) {
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let line = (w as usize) * 4;
+    let total = line * (h as usize);
+    assert!(out.len() >= total, "glass output buffer too small: {} < {}", out.len(), total);
+    let out = &mut out[..total];
+
     let Look { dark, solid, scale, .. } = look;
     // Alone, what is behind shows as it is.
     let base = if alone { ([0.0; 3], [1.0; 3]) } else { look.ground() };
     let m = if alone { Material::float(&look) } else { Material::panel(&look) };
     // A shadow cut off at the window's edge would show that edge.
     let fade = |x: f32, y: f32| if alone { smooth(0.0, 9.0 * scale, x.min(y).min(w as f32 - x).min(h as f32 - y)) } else { 1.0 };
-    let panes: Vec<Shape> = panes.iter().map(|p| Shape::new(p.0, p.1, p.2, p.3, p.4)).collect();
     let reach = m.shadow_size * 2.2 + m.shadow_y;
     let of = |range: (Rgb, Rgb), back: f32| -> Rgb { std::array::from_fn(|i| range.0[i] * (1.0 - back) + range.1[i] * back) };
-    let row = |y: i32, out: &mut [u8]| {
-        let py = y as f32 + 0.5;
-        let here: Vec<&Shape> = panes.iter().filter(|p| (py - p.cy).abs() < p.hh + reach).collect();
-        for x in 0..w {
-            let px = x as f32 + 0.5;
-            let on: Vec<_> = here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0).map(|p| (p.field(px, py), p.hw.min(p.hh))).filter(|(f, _)| cover(f.0) > 0.0).collect();
-            let open = 1.0 - on.iter().map(|(f, _)| cover(f.0)).sum::<f32>().min(1.0);
-            // The panes' shadows, on what lies between them.
-            let shade: f32 = if open > 0.0 { here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py) * fade(px, py)).product() } else { 1.0 };
-            let over = |back: f32| {
-                let ground = if alone { [back; 3] } else { of(base, back) };
-                let mut c = ground.map(|v| v * shade * open);
-                for (f, half) in &on {
-                    let b = m.light(of(m.range, back), *f, *half);
-                    c = std::array::from_fn(|i| c[i] + b[i] * cover(f.0));
+
+    let sg = solid_ground(dark);
+    let ground_solid = if alone { [sg; 3] } else { of(base, sg) };
+    let ground_0 = if alone { [0.0; 3] } else { of(base, 0.0) };
+    let ground_1 = if alone { [1.0; 3] } else { of(base, 1.0) };
+    let pane_solid = of(m.range, sg);
+    let pane_0 = of(m.range, 0.0);
+    let pane_1 = of(m.range, 1.0);
+
+    // Precomputed constant colours for flat-ground and flat-interior spans (exact bit match).
+    let (flat_ground_c255, flat_ground_a) = if solid {
+        ([ground_solid[0] * 255.0, ground_solid[1] * 255.0, ground_solid[2] * 255.0], 255u8)
+    } else {
+        let a = 1.0 - ((ground_1[0] - ground_0[0] + ground_1[1] - ground_0[1] + ground_1[2] - ground_0[2]) / 3.0).clamp(0.0, 1.0);
+        ([ground_0[0] * 255.0, ground_0[1] * 255.0, ground_0[2] * 255.0], (a * 255.0).round() as u8)
+    };
+    let (flat_pane_c255, flat_pane_a) = if solid {
+        ([pane_solid[0] * 255.0, pane_solid[1] * 255.0, pane_solid[2] * 255.0], 255u8)
+    } else {
+        let a = 1.0 - ((pane_1[0] - pane_0[0] + pane_1[1] - pane_0[1] + pane_1[2] - pane_0[2]) / 3.0).clamp(0.0, 1.0);
+        ([pane_0[0] * 255.0, pane_0[1] * 255.0, pane_0[2] * 255.0], (a * 255.0).round() as u8)
+    };
+
+    let flat_ground_lut = build_const_lut(flat_ground_c255, flat_ground_a);
+    let flat_pane_lut = build_const_lut(flat_pane_c255, flat_pane_a);
+    let threads = if (w as usize) * (h as usize) > 100_000 {
+        std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 6))
+    } else {
+        1
+    };
+
+    // Fast path for a window with no panes: pure flat ground (parallel for large windows).
+    if panes.is_empty() {
+        if alone && !solid {
+            out.fill(0);
+        } else if threads <= 1 {
+            for (y, row_out) in out.chunks_mut(line).enumerate() {
+                fill_const_span(row_out, y as i32, 0, w, &flat_ground_lut);
+            }
+        } else {
+            let chunk_rows = ((h as usize) + threads - 1) / threads;
+            std::thread::scope(|t| {
+                for (ci, chunk) in out.chunks_mut(chunk_rows * line).enumerate() {
+                    let y0 = (ci * chunk_rows) as i32;
+                    let lut = &flat_ground_lut;
+                    t.spawn(move || {
+                        for (i, row_out) in chunk.chunks_mut(line).enumerate() {
+                            fill_const_span(row_out, y0 + i as i32, 0, w, lut);
+                        }
+                    });
                 }
-                c
-            };
-            // Over black it is the glass's own light; what white behind adds is what it lets through.
-            let (c, a) = if solid {
-                (over(solid_ground(dark)), 1.0)
+            });
+        }
+        return;
+    }
+
+    let pane_infos: Vec<PaneInfo> = panes
+        .iter()
+        .map(|p| {
+            let shape = Shape::new(p.0, p.1, p.2, p.3, p.4);
+            let half = shape.hw.min(shape.hh);
+            let body = (half * 0.95).min(40.0 * scale).max(1.0);
+            let flat_inset = body.max(m.depth * 0.55).max(shape.r) + 1.0;
+            PaneInfo { shape, half, flat_inset }
+        })
+        .collect();
+
+    let row = |y: i32, row_out: &mut [u8]| {
+        let py = y as f32 + 0.5;
+        let mut here_stack = [0usize; 16];
+        let mut here_len = 0usize;
+        let mut here_overflow: Vec<usize> = Vec::new();
+        for (idx, p) in pane_infos.iter().enumerate() {
+            if (py - p.shape.cy).abs() < p.shape.hh + reach {
+                if here_len < here_stack.len() && here_overflow.is_empty() {
+                    here_stack[here_len] = idx;
+                    here_len += 1;
+                } else {
+                    if here_overflow.is_empty() {
+                        here_overflow.extend_from_slice(&here_stack[..here_len]);
+                    }
+                    here_overflow.push(idx);
+                }
+            }
+        }
+        let here: &[usize] = if here_overflow.is_empty() { &here_stack[..here_len] } else { &here_overflow };
+
+        if here.is_empty() {
+            if alone && !solid {
+                row_out.fill(0);
             } else {
-                let (c, w) = (over(0.0), over(1.0));
-                (c, 1.0 - ((0..3).map(|i| w[i] - c[i]).sum::<f32>() / 3.0).clamp(0.0, 1.0))
+                fill_const_span(row_out, y, 0, w, &flat_ground_lut);
+            }
+            return;
+        }
+
+        // Compute active x range for all panes touching this row; pixels outside are pure ground.
+        let mut active_lo = w;
+        let mut active_hi = 0i32;
+        for &idx in here {
+            let s = &pane_infos[idx].shape;
+            let lo = ((s.cx - s.hw - reach - 0.5).floor() as i32).clamp(0, w);
+            let hi = ((s.cx + s.hw + reach + 0.5).ceil() as i32).clamp(0, w);
+            active_lo = active_lo.min(lo);
+            active_hi = active_hi.max(hi);
+        }
+        if active_lo > 0 {
+            if alone && !solid {
+                row_out[..active_lo as usize * 4].fill(0);
+            } else {
+                fill_const_span(row_out, y, 0, active_lo, &flat_ground_lut);
+            }
+        }
+        if active_hi < w {
+            if alone && !solid {
+                row_out[active_hi as usize * 4..].fill(0);
+            } else {
+                fill_const_span(row_out, y, active_hi, w, &flat_ground_lut);
+            }
+        }
+
+        // Find guaranteed flat-interior x intervals (single pane covering 100%, past light depth,
+        // outside corner zone, and strictly outside any other pane's cover reach).
+        let mut flats: [(i32, i32); 8] = [(0, 0); 8];
+        let mut flats_len = 0usize;
+        for &idx in here {
+            let p = &pane_infos[idx];
+            let s = &p.shape;
+            if (py - s.cy).abs() > s.hh - p.flat_inset || s.hw <= p.flat_inset {
+                continue;
+            }
+            // Start with strict interior [x_lo, x_hi] (every integer x satisfies |x+0.5 - cx| <= hw - flat_inset).
+            let mut x0 = ((s.cx - (s.hw - p.flat_inset) - 0.5).ceil() as i32).clamp(active_lo, active_hi);
+            let mut x1 = ((s.cx + (s.hw - p.flat_inset) - 0.5).floor() as i32 + 1).clamp(active_lo, active_hi);
+            if x0 >= x1 {
+                continue;
+            }
+            // Exclude any other pane whose cover bounding box touches this row.
+            let mut overlaps = false;
+            for &other_idx in here {
+                if other_idx == idx {
+                    continue;
+                }
+                let os = &pane_infos[other_idx].shape;
+                if (py - os.cy).abs() >= os.hh + 1.0 {
+                    continue;
+                }
+                let ox0 = ((os.cx - os.hw - 1.0 - 0.5).floor() as i32).clamp(0, w);
+                let ox1 = ((os.cx + os.hw + 1.0 + 0.5).ceil() as i32).clamp(0, w);
+                if ox1 <= x0 || ox0 >= x1 {
+                    continue;
+                }
+                // Trim from left or right if partial; skip flat fast-path if fully splitting.
+                if ox0 <= x0 && ox1 >= x1 {
+                    overlaps = true;
+                    break;
+                } else if ox0 <= x0 {
+                    x0 = ox1;
+                } else if ox1 >= x1 {
+                    x1 = ox0;
+                } else {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if !overlaps && x0 < x1 && flats_len < flats.len() {
+                flats[flats_len] = (x0, x1);
+                flats_len += 1;
+            }
+        }
+        let flats = &mut flats[..flats_len];
+        flats.sort_unstable_by_key(|r| r.0);
+
+        let mut flat_i = 0usize;
+        let mut x = active_lo;
+        let mut on_buf: [((f32, f32, f32), f32, f32); 8] = [((0.0, 0.0, 0.0), 0.0, 0.0); 8];
+        let mut on_extra: Vec<((f32, f32, f32), f32, f32)> = Vec::new();
+        while x < active_hi {
+            while flat_i < flats.len() && flats[flat_i].1 <= x {
+                flat_i += 1;
+            }
+            if flat_i < flats.len() && x >= flats[flat_i].0 && x < flats[flat_i].1 {
+                let end = flats[flat_i].1;
+                fill_const_span(row_out, y, x, end, &flat_pane_lut);
+                x = end;
+                flat_i += 1;
+                continue;
+            }
+
+            let px = x as f32 + 0.5;
+            let mut on_len = 0usize;
+            on_extra.clear();
+            let mut cov_sum = 0.0f32;
+            for &idx in here {
+                let p = &pane_infos[idx];
+                if (px - p.shape.cx).abs() < p.shape.hw + 1.0 && (py - p.shape.cy).abs() < p.shape.hh + 1.0 {
+                    let f = p.shape.field(px, py);
+                    let cov = cover(f.0);
+                    if cov > 0.0 {
+                        cov_sum += cov;
+                        if on_len < on_buf.len() && on_extra.is_empty() {
+                            on_buf[on_len] = (f, p.half, cov);
+                            on_len += 1;
+                        } else {
+                            if on_extra.is_empty() {
+                                on_extra.extend_from_slice(&on_buf[..on_len]);
+                            }
+                            on_extra.push((f, p.half, cov));
+                        }
+                    }
+                }
+            }
+            let on: &[((f32, f32, f32), f32, f32)] = if on_extra.is_empty() { &on_buf[..on_len] } else { &on_extra };
+            let open = 1.0 - cov_sum.min(1.0);
+            // The panes' shadows, on what lies between them.
+            let shade: f32 = if open > 0.0 {
+                let mut prod = 1.0f32;
+                let fd = fade(px, py);
+                for &idx in here {
+                    let s = &pane_infos[idx].shape;
+                    if (px - s.cx).abs() < s.hw + reach {
+                        prod *= 1.0 - m.shade_at(s, px, py) * fd;
+                    }
+                }
+                prod
+            } else {
+                1.0
+            };
+            let factor = shade * open;
+            let (c, a) = if solid {
+                let mut c = ground_solid.map(|v| v * factor);
+                for &(f, half, cov) in on {
+                    let b = m.light(pane_solid, f, half);
+                    c = [c[0] + b[0] * cov, c[1] + b[1] * cov, c[2] + b[2] * cov];
+                }
+                (c, 1.0)
+            } else {
+                let mut c0 = ground_0.map(|v| v * factor);
+                let mut c1 = ground_1.map(|v| v * factor);
+                for &(f, half, cov) in on {
+                    let (b0, b1) = m.light_pair(pane_0, pane_1, f, half);
+                    c0 = [c0[0] + b0[0] * cov, c0[1] + b0[1] * cov, c0[2] + b0[2] * cov];
+                    c1 = [c1[0] + b1[0] * cov, c1[1] + b1[1] * cov, c1[2] + b1[2] * cov];
+                }
+                (c0, 1.0 - ((c1[0] - c0[0] + c1[1] - c0[1] + c1[2] - c0[2]) / 3.0).clamp(0.0, 1.0))
             };
             let (g, a) = (grain(x, y), (a * 255.0).round() as u8);
-            let o = &mut out[x as usize * 4..][..4];
-            (0..3).for_each(|i| o[i] = ((c[i] * 255.0 + g + 0.5).clamp(0.0, 255.0) as u8).min(a));
+            let o = &mut row_out[x as usize * 4..][..4];
+            o[0] = ((c[0] * 255.0 + g + 0.5).clamp(0.0, 255.0) as u8).min(a);
+            o[1] = ((c[1] * 255.0 + g + 0.5).clamp(0.0, 255.0) as u8).min(a);
+            o[2] = ((c[2] * 255.0 + g + 0.5).clamp(0.0, 255.0) as u8).min(a);
             o[3] = a;
+            x += 1;
         }
     };
+
     // A maximized window is millions of pixels, and the menu has to open at once: a few threads
-    // for a moment.
-    let line = (w * 4) as usize;
-    let mut out = vec![0u8; line * h as usize];
-    let threads = if w * h > 100_000 { std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 6)) } else { 1 };
+    // for a moment, keeping small surfaces inline to avoid spawn overhead.
+    if threads <= 1 {
+        for (y, row_out) in out.chunks_mut(line).enumerate() {
+            row(y as i32, row_out);
+        }
+        return;
+    }
     // Handed out in thin strips: rows with small panes are all edge, and cost several times more.
     const STRIP: usize = 12;
     let strips = std::sync::Mutex::new(out.chunks_mut(line * STRIP).enumerate());
@@ -431,7 +783,6 @@ fn paint(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, alone:
         }
     });
     drop(strips);
-    out
 }
 
 /// The pane of the Settings window's sidebar (settings_nav.slint) in a window of this size: x, y,
@@ -615,5 +966,78 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Exact original reference painter retained solely for byte-identical differential testing.
+    fn paint_reference(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, alone: bool) -> Vec<u8> {
+        let Look { dark, solid, scale, .. } = look;
+        let base = if alone { ([0.0; 3], [1.0; 3]) } else { look.ground() };
+        let m = if alone { Material::float(&look) } else { Material::panel(&look) };
+        let fade = |x: f32, y: f32| if alone { smooth(0.0, 9.0 * scale, x.min(y).min(w as f32 - x).min(h as f32 - y)) } else { 1.0 };
+        let panes: Vec<Shape> = panes.iter().map(|p| Shape::new(p.0, p.1, p.2, p.3, p.4)).collect();
+        let reach = m.shadow_size * 2.2 + m.shadow_y;
+        let of = |range: (Rgb, Rgb), back: f32| -> Rgb { std::array::from_fn(|i| range.0[i] * (1.0 - back) + range.1[i] * back) };
+        let line = (w * 4) as usize;
+        let mut out = vec![0u8; line * h as usize];
+        for y in 0..h {
+            let py = y as f32 + 0.5;
+            let here: Vec<&Shape> = panes.iter().filter(|p| (py - p.cy).abs() < p.hh + reach).collect();
+            let row_out = &mut out[y as usize * line..][..line];
+            for x in 0..w {
+                let px = x as f32 + 0.5;
+                let on: Vec<_> = here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0).map(|p| (p.field(px, py), p.hw.min(p.hh))).filter(|(f, _)| cover(f.0) > 0.0).collect();
+                let open = 1.0 - on.iter().map(|(f, _)| cover(f.0)).sum::<f32>().min(1.0);
+                let shade: f32 = if open > 0.0 { here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py) * fade(px, py)).product() } else { 1.0 };
+                let over = |back: f32| {
+                    let ground = if alone { [back; 3] } else { of(base, back) };
+                    let mut c = ground.map(|v| v * shade * open);
+                    for (f, half) in &on {
+                        let b = m.light(of(m.range, back), *f, *half);
+                        c = std::array::from_fn(|i| c[i] + b[i] * cover(f.0));
+                    }
+                    c
+                };
+                let (c, a) = if solid {
+                    (over(solid_ground(dark)), 1.0)
+                } else {
+                    let (c, w) = (over(0.0), over(1.0));
+                    (c, 1.0 - ((0..3).map(|i| w[i] - c[i]).sum::<f32>() / 3.0).clamp(0.0, 1.0))
+                };
+                let (g, a) = (grain(x, y), (a * 255.0).round() as u8);
+                let o = &mut row_out[x as usize * 4..][..4];
+                (0..3).for_each(|i| o[i] = ((c[i] * 255.0 + g + 0.5).clamp(0.0, 255.0) as u8).min(a));
+                o[3] = a;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn optimized_glass_is_byte_identical_to_reference() {
+        let cases: &[(&str, i32, i32, Vec<(f32, f32, f32, f32, f32)>, bool)] = &[
+            ("zero_panes_win", 120, 80, vec![], false),
+            ("zero_panes_float", 120, 80, vec![], true),
+            ("sidebar_ltr", 420, 320, vec![sidebar(420, 320, 1.0, false)], false),
+            ("sidebar_rtl_mt", 480, 320, vec![sidebar(480, 320, 1.5, true)], false),
+            ("flyout_multi", 360, 420, vec![(10.0, 10.0, 340.0, 180.0, 14.0), (10.0, 200.0, 340.0, 90.0, 14.0), (10.0, 300.0, 200.0, 100.0, 14.0), (220.0, 300.0, 130.0, 100.0, 14.0)], true),
+            ("overlapping", 260, 200, vec![(20.0, 20.0, 160.0, 140.0, 16.0), (100.0, 40.0, 140.0, 130.0, 16.0)], false),
+        ];
+        let looks = [
+            Look { dark: true, solid: false, scale: 1.0, clear: Clear::new(50), tint: None },
+            Look { dark: false, solid: false, scale: 1.5, clear: Clear::new(100), tint: Some(rgb(0x3D7BFF)) },
+            Look { dark: true, solid: false, scale: 1.0, clear: Clear::new(0), tint: Some(rgb(0xFF5C8A)) },
+            Look { dark: true, solid: true, scale: 1.25, clear: Clear::new(50), tint: None },
+        ];
+        for (name, w, h, panes, is_float) in cases {
+            for &lk in &looks {
+                let got = if *is_float { floating(*w, *h, panes, lk) } else { window(*w, *h, panes, lk) };
+                let want = paint_reference(*w, *h, panes, lk, *is_float && !lk.solid);
+                assert_eq!(got, want, "pixel mismatch in {name} look={lk:?}");
+            }
+        }
+        // Zero-size guards must never panic.
+        let mut empty = [];
+        window_into(0, 10, &[], looks[0], &mut empty);
+        floating_into(10, 0, &[], looks[0], &mut empty);
     }
 }

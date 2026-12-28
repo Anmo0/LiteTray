@@ -124,9 +124,12 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     if msg == TASKBAR_CREATED && msg != 0 {
         with_app(|a| {
             a.tray.mark_lost();
+            a.tray_icon_key = None;
             a.refresh_tray();
             a.refresh_battery_icons();
-            let _ = a.keeper_tx.send(keeper::Cmd::ExplorerRestarted);
+            if let Some(tx) = &a.keeper_tx {
+                let _ = tx.send(keeper::Cmd::ExplorerRestarted);
+            }
             a.recheck_strip();
         });
         return LRESULT(0);
@@ -185,6 +188,7 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 HK_BRIGHT_UP => with_app(|a| a.bright_step(10)),
                 HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-10)),
                 HK_MIC => with_app(|a| a.toggle_mic()),
+                HK_MUTE => with_app(|a| a.toggle_master_mute(true)),
                 id @ 10..=12 => with_app(move |a| {
                     let mode = [layout_fix::Mode::Smart, layout_fix::Mode::ToArabic, layout_fix::Mode::ToEnglish][(id - 10) as usize];
                     a.fix_tx.send(layout_fix::Cmd::Fix(mode));

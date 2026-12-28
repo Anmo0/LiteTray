@@ -104,6 +104,14 @@ impl TrayIcon {
         self.added = false;
     }
 
+    pub fn is_added(&self) -> bool {
+        self.added
+    }
+
+    pub fn tip(&self) -> &str {
+        &self.tip
+    }
+
     /// Screen rectangle of the icon, for placing the flyout.
     pub fn rect(&self) -> Option<RECT> {
         if self.at.is_some() || !self.added {

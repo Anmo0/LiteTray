@@ -8,6 +8,7 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     // Each move also updates the slider rows, so the number beside a slider follows it while
     // it is dragged (it used to stay put until the flyout reopened).
     f.on_master_moved(|v| with_app(move |a| a.master_moved(v)));
+    f.on_master_mute_toggled(|| with_app(|a| a.master_mute_toggled()));
     f.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
     f.on_app_mute_toggled(|pid| with_app(move |a| a.app_mute_toggled(pid)));
     f.on_monitor_moved(|i, level| with_app(move |a| {
@@ -115,6 +116,12 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.read_mic();
         a.update_settings_window();
     }));
+    w.on_sound_mute_toggled(|on| with_app(move |a| {
+        a.settings.sound_mute = on;
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
     // The headset switch: on/off, the device, and the setups for on and off (indexes; -1 = none).
     w.on_headset_switch_changed(|on, dev, on_i, off_i| with_app(move |a| {
         let choices = a.headset_choices();
@@ -168,6 +175,15 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         save_settings(&a.settings);
         a.update_settings_window();
     }));
+    w.on_apply_sound_mute_hotkey(|t| with_app(move |a| {
+        let t = t.trim().to_string();
+        if !t.is_empty() {
+            a.settings.sound_mute_hotkey = t;
+        }
+        a.register_hotkeys();
+        save_settings(&a.settings);
+        a.update_settings_window();
+    }));
     w.on_calibration_changed(|i, min, max| with_app(move |a| {
         if let Some(m) = a.monitors.get(i as usize) {
             let edid = m.edid.clone();
@@ -208,6 +224,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     w.on_setup_picked(|i| with_app(move |a| a.apply(i as usize, false)));
     w.on_volume_moved(|v| with_app(move |a| a.master_moved(v / 100.0)));
+    w.on_volume_mute_toggled(|| with_app(|a| a.master_mute_toggled()));
     w.on_app_moved(|pid, v| with_app(move |a| a.app_moved(pid, v)));
     w.on_app_mute_toggled(|pid| with_app(move |a| a.app_mute_toggled(pid)));
     // -1: the monitor the board shows, the first that answers (all of them when linked).
@@ -232,9 +249,13 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     // Posted: the list it was picked from is replaced by the other language's.
     w.on_language_changed(|i| post(move |a| a.set_language(i == 1)));
-    w.on_start_with_windows_toggled(|on| {
-        let _ = sys::set_start_with_windows(on);
-    });
+    w.on_start_with_windows_toggled(|on| with_app(move |a| {
+        if sys::set_start_with_windows(on).is_ok() {
+            a.startup_cache.set(Some(on));
+        } else {
+            a.startup_cache.set(None);
+        }
+    }));
     w.on_battery_toggled(|i, on| with_app(move |a| {
         let Some(key) = a.present_batteries().get(i as usize).map(|s| s.key.clone()) else { return };
         a.settings.tray_hidden.retain(|k| *k != key);
@@ -276,6 +297,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_layout_fix_toggled(|on| with_app(move |a| {
         a.settings.layout_fix = on;
         save_settings(&a.settings);
+        a.sync_foreground_hook();
         a.register_fix_hotkeys();
         a.update_settings_window();
     }));

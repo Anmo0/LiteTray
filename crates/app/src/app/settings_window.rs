@@ -17,11 +17,51 @@ impl App {
         v
     }
 
+    /// Cached "Start with Windows" state; refreshed on Settings/tray menu open and updated on toggle.
+    pub(crate) fn read_starts_with_windows(&self, refresh: bool) -> bool {
+        if !refresh {
+            if let Some(v) = self.startup_cache.get() {
+                return v;
+            }
+        }
+        let v = sys::starts_with_windows();
+        self.startup_cache.set(Some(v));
+        v
+    }
+
+    /// Cached installation checks `[sonar, voicemeeter, obs, ttb, wallpaper, apollo]`.
+    /// Only the boolean facts are cached; localized labels and enabled flags are built live.
+    fn installed_facts(&self, refresh: bool) -> [bool; 6] {
+        use sys::installed;
+        if !refresh {
+            if let Some(f) = *self.installed_cache.borrow() {
+                return f;
+            }
+        }
+        let f = [
+            installed::sonar(),
+            installed::voicemeeter(),
+            installed::obs(),
+            installed::translucenttb(),
+            installed::wallpaper_engine(),
+            apollo::installed(),
+        ];
+        *self.installed_cache.borrow_mut() = Some(f);
+        f
+    }
+
     pub(crate) fn update_settings_window(&self) {
         if !in_windows() {
             self.refill.set(self.refill.get() + 1);
             return self.show_below();
         }
+        if !self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
+            return;
+        }
+        self.fill_settings_window(false);
+    }
+
+    pub(crate) fn fill_settings_window(&self, refresh_probes: bool) {
         let Some(w) = &self.settings_win else { return };
         let p = w.global::<Prefs>();
         let devs = self.device_list();
@@ -41,6 +81,9 @@ impl App {
         p.set_mic_mute(self.settings.mic_mute);
         p.set_mic_hotkey(self.settings.mic_hotkey.as_str().into());
         p.set_mic_status(self.mic_status.as_str().into());
+        p.set_sound_mute(self.settings.sound_mute);
+        p.set_sound_mute_hotkey(self.settings.sound_mute_hotkey.as_str().into());
+        p.set_sound_mute_status(self.sound_mute_status.as_str().into());
         let cals: Vec<CalibrationEdit> = self
             .monitors
             .iter()
@@ -52,7 +95,7 @@ impl App {
         p.set_calibrations(ModelRc::new(VecModel::from(cals)));
         p.set_monitor_names(ModelRc::new(VecModel::from(self.monitors.iter().map(|m| SharedString::from(m.name.as_str())).collect::<Vec<_>>())));
         p.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
-        p.set_start_with_windows(sys::starts_with_windows());
+        p.set_start_with_windows(self.read_starts_with_windows(refresh_probes));
         p.set_layout_fix(self.settings.layout_fix);
         p.set_prayer(self.settings.prayer);
         p.set_low_battery(self.settings.low_battery as i32);
@@ -130,7 +173,8 @@ impl App {
         );
         let ai_line: Vec<String> = [self.ai_prompt_status.clone(), batteries::custom_summary()].into_iter().filter(|s| !s.is_empty()).collect();
         p.set_ai_prompt_status(ai_line.join(" ").into());
-        p.set_integrations(ModelRc::new(VecModel::from(self.integration_rows())));
+        let rows = self.integration_rows_with(refresh_probes);
+        p.set_integrations(ModelRc::new(VecModel::from(rows.clone())));
         p.set_check_updates(self.settings.check_updates);
         p.set_beta_updates(self.settings.beta_updates);
         p.set_update_status(self.update_status.as_str().into());
@@ -140,7 +184,7 @@ impl App {
         p.set_notice_all(self.settings.notice_all);
         self.tell_glass();
         p.set_version(fill("Version {}", &[&env!("LT_VERSION")]).into());
-        self.update_live();
+        self.update_live_with(Some(&rows));
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
     }
 
@@ -173,7 +217,8 @@ impl App {
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Settings));
-        self.update_settings_window();
+        // Always fill before showing (bypassing visibility gate) and refresh installation/startup probes.
+        self.fill_settings_window(true);
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
@@ -216,6 +261,10 @@ impl App {
     /// What each page is doing now, for the sidebar, the board and the pages' own panels. Only
     /// while Settings is open; it rides on updates that happen anyway.
     pub(crate) fn update_live(&self) {
+        self.update_live_with(None);
+    }
+
+    fn update_live_with(&self, precomputed_integrations: Option<&[IntegrationRow]>) {
         use litetray_core::pomodoro::{minutes, Last, Phase, State};
         use litetray_core::prayer as p;
         if !in_windows() {
@@ -313,7 +362,14 @@ impl App {
             (_, _, Some(m)) => m.name.clone(),
         }.into());
 
-        let apps = self.integration_rows();
+        let owned_apps;
+        let apps: &[IntegrationRow] = match precomputed_integrations {
+            Some(r) => r,
+            None => {
+                owned_apps = self.integration_rows();
+                &owned_apps
+            }
+        };
         let names = |f: &dyn Fn(&IntegrationRow) -> bool| apps.iter().filter(|r| f(r)).map(|r| r.name.as_str()).collect::<Vec<_>>();
         let (on, off) = (names(&|r| r.found && r.enabled), names(&|r| !r.found));
         let title = if on.is_empty() { tr("None on").to_string() } else { fill("{} on", &[&on.len()]) };
@@ -344,6 +400,7 @@ impl App {
         let Some(w) = self.settings_win.as_ref().filter(|w| w.window().is_visible()) else { return };
         let out = w.global::<Prefs>();
         out.set_volume(self.master() * 100.0);
+        out.set_volume_muted(self.master_muted());
         sync(out.get_apps(), self.app_rows(w.window().scale_factor()), |m| out.set_apps(m));
         sync(out.get_monitors(), self.monitor_rows(), |m| out.set_monitors(m));
         let level = self.monitors.iter().map(|m| m.level).find(|l| *l >= 0).unwrap_or(-1);
@@ -372,15 +429,19 @@ impl App {
 
     /// (name, what it does, installed here, turned on), in the Settings order.
     pub(crate) fn integration_rows(&self) -> Vec<IntegrationRow> {
-        use sys::installed;
+        self.integration_rows_with(false)
+    }
+
+    fn integration_rows_with(&self, refresh: bool) -> Vec<IntegrationRow> {
+        let f = self.installed_facts(refresh);
         let s = &self.settings;
         [
-            ("SteelSeries Sonar", tr("Pick Sonar's output in the panel; the volume slider sets Sonar's master."), installed::sonar(), s.sonar),
-            ("Voicemeeter", tr("Started in the background when a sound setup plays to it."), installed::voicemeeter(), s.voicemeeter),
-            ("OBS Studio", tr("Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini)."), installed::obs(), s.obs_sync),
-            ("TranslucentTB", tr("Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck."), installed::translucenttb(), s.keep_translucenttb),
-            ("Wallpaper Engine", tr("Its picture stays as your Windows wallpaper when you turn it off."), installed::wallpaper_engine(), s.keep_wallpaper),
-            ("Apollo", tr("A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once)."), apollo::installed(), s.apollo),
+            ("SteelSeries Sonar", tr("Pick Sonar's output in the panel; the volume slider sets Sonar's master."), f[0], s.sonar),
+            ("Voicemeeter", tr("Started in the background when a sound setup plays to it."), f[1], s.voicemeeter),
+            ("OBS Studio", tr("Switches scene and audio inputs with the sound setup ([obs] rules in settings.ini)."), f[2], s.obs_sync),
+            ("TranslucentTB", tr("Started again if it stops; offers an Explorer restart when its taskbar effect gets stuck."), f[3], s.keep_translucenttb),
+            ("Wallpaper Engine", tr("Its picture stays as your Windows wallpaper when you turn it off."), f[4], s.keep_wallpaper),
+            ("Apollo", tr("A switch in the panel starts and stops game streaming; Apollo no longer starts with Windows (asks for admin once)."), f[5], s.apollo),
         ]
         .into_iter()
         .map(|(name, detail, found, enabled)| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled })
@@ -389,13 +450,18 @@ impl App {
 
     pub(crate) fn set_integration(&mut self, i: usize, on: bool) {
         if in_windows() {
+            *self.installed_cache.borrow_mut() = None;
             return self.tell(Act::Integration(i, on));
         }
+        *self.installed_cache.borrow_mut() = None;
         match i {
             0 => {
                 self.settings.sonar = on;
+                self.ensure_sonar();
                 if on {
-                    let _ = self.sonar_tx.send(sonar::Cmd::Refresh);
+                    if let Some(tx) = &self.sonar_tx {
+                        let _ = tx.send(sonar::Cmd::Refresh);
+                    }
                     self.add_integration_setup(0);
                 } else {
                     self.sonar = None;
@@ -420,10 +486,10 @@ impl App {
             _ => return,
         }
         if i >= 3 {
-            let _ = self.keeper_tx.send(keeper::Cmd::Set { ttb: self.settings.keep_translucenttb, wallpaper: self.settings.keep_wallpaper });
+            self.ensure_keeper();
         }
         save_settings(&self.settings);
-        self.update_flyout();
+        self.update_flyout_no_live();
         self.update_settings_window();
     }
 }

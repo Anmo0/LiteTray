@@ -111,13 +111,54 @@ component Choices inherits Rectangle {
 }
 
 // A level that matters most in its pane: the number large, the slider beside it.
+// When `muteable`, clicking either the speaker icon or the percentage toggles master mute.
 component Main inherits Rectangle {
     in property <float> value;
     in property <string> label;
+    in property <bool> muteable;
+    in property <bool> muted;
     callback moved(float);
+    callback mute-clicked();
     height: 34px;
-    Value { x: Dir.x(0px, self.width, parent.width); width: 74px; height: 100%; text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; }
-    Follow { x: Dir.x(82px, self.width, parent.width); width: parent.width - 82px; height: 100%; value: root.value; label: root.label; moved(v) => { root.moved(v); } }
+    if !root.muteable: Value { x: Dir.x(0px, self.width, parent.width); width: 74px; height: 100%; text: root.value < 0 ? "\u{2014}" : round(root.value) + "%"; }
+    if root.muteable: Press {
+        x: Dir.x(-6px, self.width, parent.width);
+        width: 106px;
+        height: 100%;
+        ring: 8px;
+        border-radius: 8px;
+        label: root.muted ? @tr("Unmute sound") : @tr("Mute sound");
+        background: self.has-hover ? Tone.hover : (root.muted ? Tone.red.with-alpha(Tone.dark ? 0.14 : 0.10) : transparent);
+        clicked => { root.mute-clicked(); }
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            alignment: Dir.lead;
+            Glyph {
+                text: root.muted ? "\u{E74F}" : "\u{E767}";
+                font-size: 16px;
+                width: 18px;
+                color: root.muted ? Tone.red : Tone.dim;
+            }
+            Value {
+                layout-order: Dir.at(1);
+                width: 68px;
+                height: 100%;
+                text: root.value < 0 ? "\u{2014}" : round(root.value) + "%";
+                color: root.muted ? Tone.faint : Tone.ink;
+            }
+        }
+    }
+    Follow {
+        x: Dir.x(root.muteable ? 108px : 82px, self.width, parent.width);
+        width: parent.width - (root.muteable ? 108px : 82px);
+        height: 100%;
+        value: root.value;
+        label: root.label;
+        muted: root.muted;
+        moved(v) => { root.moved(v); }
+    }
 }
 
 component AppLine inherits SliderLine {
@@ -169,6 +210,7 @@ export component Flyout inherits Window {
     in property <[Choice]> outputs;
     in property <string> output-name;
     in property <float> master;
+    in property <bool> master-muted;
     /// Every app with a volume, those that play now first.
     in property <[AppRow]> apps;
     in property <[MonitorRow]> monitors;
@@ -185,6 +227,7 @@ export component Flyout inherits Window {
     callback setup-clicked(int);
     callback sonar-output-clicked(int);
     callback master-moved(float);
+    callback master-mute-toggled();
     callback app-moved(int, float);
     callback app-mute-toggled(int);
     callback monitor-moved(int, int);
@@ -275,7 +318,7 @@ export component Flyout inherits Window {
             at: root.sound-at;
             painted: root.painted;
             Head { across: root.inner; icon: "\u{E767}"; text: @tr("Sound"); about: root.output-name; open => { root.settings(1); } }
-            Main { x: Fit.pad; y: Fit.head; width: parent.width - 2 * Fit.pad; value: root.master * 100; label: root.output-name; moved(v) => { root.master-moved(v / 100); } }
+            Main { x: Fit.pad; y: Fit.head; width: parent.width - 2 * Fit.pad; value: root.master * 100; label: root.output-name; muteable: true; muted: root.master-muted; moved(v) => { root.master-moved(v / 100); } mute-clicked => { root.master-mute-toggled(); } }
             Choices { x: Fit.pad; y: Fit.head + 44px; width: parent.width - 2 * Fit.pad; height: root.setups-h; all: root.setups; cols: root.setup-cols; loud: true; picked(i) => { root.setup-clicked(i); } }
             Choices { x: Fit.pad; y: Fit.head + 44px + root.setups-h; width: parent.width - 2 * Fit.pad; height: root.outputs-h; all: root.outputs; picked(i) => { root.sonar-output-clicked(i); } }
             if root.status != "": Text { horizontal-alignment: Dir.start; x: Fit.pad; y: root.sound-top - 36px; width: parent.width - 2 * Fit.pad; height: 34px; text: root.status; font-size: 12px; wrap: word-wrap; overflow: elide; vertical-alignment: center; color: Tone.dark ? #ffc46b : #8a5300; }

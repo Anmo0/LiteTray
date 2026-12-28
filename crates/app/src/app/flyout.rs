@@ -12,7 +12,15 @@ impl App {
         self.snap
             .sessions
             .iter()
-            .map(|s| AppRow { pid: s.pid as i32, name: self.icons.label(s.pid, &s.name).into(), volume: s.volume, muted: s.muted, icon: self.icons.get(s.pid, &s.name, scale), playing: s.playing })
+            .enumerate()
+            .map(|(i, s)| AppRow {
+                pid: s.pid as i32,
+                name: self.icons.label(s).into(),
+                volume: s.volume,
+                muted: s.muted,
+                icon: self.icons.get(s, scale, i < 5),
+                playing: s.playing,
+            })
             .collect()
     }
 
@@ -20,11 +28,55 @@ impl App {
         self.menu.as_ref().map(|m| m.scale).unwrap_or_else(|| self.flyout.made().map_or(1.0, |f| f.window().scale_factor().max(1.0)))
     }
 
-    /// The same in the menu's order.
+    /// Best-effort scale factor for icon prewarming: uses the active menu's scale, or the monitor
+    /// under the mouse cursor during hover prewarm (important on mixed-DPI multi-monitor setups).
+    pub(crate) fn cursor_or_menu_scale(&self) -> f32 {
+        if let Some(m) = &self.menu {
+            return m.scale;
+        }
+        let mut p = POINT::default();
+        if unsafe { GetCursorPos(&mut p) }.is_ok() {
+            let mon = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
+            let dpi = monitor_info(mon).2;
+            if dpi >= 96 {
+                return dpi as f32 / 96.0;
+            }
+        }
+        self.menu_scale()
+    }
+
+    /// The same in the menu's order, prioritizing the <=5 visible rows first for icon loading.
     fn menu_rows(&self) -> Vec<AppRow> {
-        let mut rows: Vec<_> = self.snap.sessions.iter().map(|s| self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX)).zip(self.app_rows(self.menu_scale())).collect();
-        rows.sort_by_key(|r| r.0);
-        rows.into_iter().map(|r| r.1).collect()
+        let scale = self.menu_scale();
+        let mut ordered: Vec<(usize, &litetray::audio::AppSession)> = self
+            .snap
+            .sessions
+            .iter()
+            .map(|s| (self.menu_apps.iter().position(|n| *n == s.name).unwrap_or(usize::MAX), s))
+            .collect();
+        ordered.sort_by_key(|r| r.0);
+        ordered
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, s))| AppRow {
+                pid: s.pid as i32,
+                name: self.icons.label(s).into(),
+                volume: s.volume,
+                muted: s.muted,
+                icon: self.icons.get(s, scale, i < 5),
+                playing: s.playing,
+            })
+            .collect()
+    }
+
+    /// Called on the UI thread when the background COM STA icon worker finishes an icon.
+    pub(crate) fn on_icon_ready(&mut self, path: String, px: u32, buf: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>) {
+        if !self.icons.finish(path, px, buf) {
+            return;
+        }
+        if self.flyout.is_open() || self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
+            self.update_sliders();
+        }
     }
 
     /// New sessions came in. Until the menu is on the screen its apps may still be sorted anew;
@@ -52,13 +104,15 @@ impl App {
         self.update_levels();
         let Some(f) = self.flyout.made() else { return };
         f.set_master(self.master());
+        f.set_master_muted(self.master_muted());
         sync(f.get_apps(), self.menu_rows(), |m| f.set_apps(m));
         f.set_lead(self.monitors.iter().position(|m| m.level >= 0).unwrap_or(0) as i32);
         sync(f.get_monitors(), self.monitor_rows(), |m| f.set_monitors(m));
     }
 
-    /// The menu, the battery card and what Settings shows live, as far as they are there.
-    pub(crate) fn update_flyout(&self) {
+    /// Updates flyout and battery card without running `update_live()` (used when
+    /// `update_settings_window()` is immediately called next, avoiding a double `update_live`).
+    pub(crate) fn update_flyout_no_live(&self) {
         if !in_windows() {
             return self.show_below();
         }
@@ -69,6 +123,14 @@ impl App {
         if let Some(f) = self.flyout.made() {
             self.fill_menu(f);
         }
+    }
+
+    /// The menu, the battery card and what Settings shows live, as far as they are there.
+    pub(crate) fn update_flyout(&self) {
+        if !in_windows() {
+            return self.show_below();
+        }
+        self.update_flyout_no_live();
         self.update_live();
     }
 

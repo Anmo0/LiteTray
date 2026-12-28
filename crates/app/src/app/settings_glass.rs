@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, 
 /// What the glass has to look like now.
 #[derive(Clone, PartialEq)]
 struct Ask {
+    gen: u64,
     hwnd: isize,
     look: Look,
     /// The sidebar's pane, and whether it stands on the right. Its place follows from the size the
@@ -28,6 +29,9 @@ pub(crate) struct SettingsGlass {
     tx: Sender<Ask>,
     hwnd: isize,
     solid: bool,
+    next_gen: Cell<u64>,
+    shown_gen: u64,
+    uncloaked: bool,
 }
 
 impl App {
@@ -39,7 +43,7 @@ impl App {
         let (tx, rx) = channel();
         std::thread::spawn(move || work(rx));
         let solid = !live_glass::behind_window(HWND(hwnd as _), true);
-        self.glass = Some(SettingsGlass { tx, hwnd, solid });
+        self.glass = Some(SettingsGlass { tx, hwnd, solid, next_gen: Cell::new(0), shown_gen: 0, uncloaked: false });
         self.ask_glass();
     }
 
@@ -83,7 +87,9 @@ impl App {
             (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
             _ => Vec::new(),
         };
-        let _ = g.tx.send(Ask { hwnd: g.hwnd, look: self.look(w.get_dark(), g.solid, scale), sidebar, panes });
+        let gen = g.next_gen.get().wrapping_add(1);
+        g.next_gen.set(gen);
+        let _ = g.tx.send(Ask { gen, hwnd: g.hwnd, look: self.look(w.get_dark(), g.solid, scale), sidebar, panes });
     }
 
     /// The glass as picked in Settings.
@@ -208,9 +214,10 @@ pub(crate) fn follow(w: &SettingsWindow) {
         slint::CloseRequestResponse::HideWindow
     });
     w.window().on_winit_window_event(|win, e| {
-        let sized = match e {
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => true,
-            WindowEvent::Focused(true) => false,
+        let (sized, moved_only) = match e {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => (true, false),
+            WindowEvent::Moved(_) => (false, true),
+            WindowEvent::Focused(true) => (false, false),
             _ => return EventResult::Propagate,
         };
         let hwnd = match win.window_handle().window_handle().map(|h| h.as_raw()) {
@@ -218,7 +225,12 @@ pub(crate) fn follow(w: &SettingsWindow) {
             _ => return EventResult::Propagate,
         };
         with_app(move |a| {
-            if sized {
+            // Once Settings' HWND is established, moving the window without changing its size or
+            // monitor DPI requires no glass repaint or layout zoom check.
+            if moved_only && a.glass.as_ref().is_some_and(|g| g.hwnd == hwnd) {
+                return;
+            }
+            if sized || moved_only {
                 post(|a| a.fit_settings());
             }
             if a.glass.as_ref().is_none_or(|g| g.hwnd != hwnd) {
@@ -247,18 +259,19 @@ fn inside(hwnd: HWND) -> Option<(i32, i32)> {
 }
 
 fn work(rx: Receiver<Ask>) {
-    let mut last = None;
+    let mut last: Option<(isize, Look, Option<bool>, Vec<(f32, f32, f32, f32, f32)>, i32, i32)> = None;
     while let Ok(ask) = rx.recv() {
         // Only the newest state counts.
         let ask = rx.try_iter().last().unwrap_or(ask);
         let Some((w, h)) = inside(HWND(ask.hwnd as _)) else { continue };
-        let now = Some((ask.clone(), w, h));
-        if last == now {
+        let key = (ask.hwnd, ask.look, ask.sidebar, ask.panes.clone(), w, h);
+        if last.as_ref() == Some(&key) {
             continue;
         }
         let mut panes = ask.panes.clone();
         panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.look.scale, right)));
-        let px = glass::window(w, h, &panes, ask.look);
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
+        glass::window_into(w, h, &panes, ask.look, buf.make_mut_bytes());
         // The title bar can't be glass on every PC (Windows may colour it with the accent), so it
         // takes the glass's own tone (0x00BBGGRR).
         let dark = ask.look.dark;
@@ -266,20 +279,22 @@ fn work(rx: Receiver<Ask>) {
             Some(_) => ask.look.bar().iter().rev().fold(0, |all, v| all << 8 | (v * 255.0).round() as u32),
             None => if dark { 0x211C1B } else { 0xF8F5F3 },
         };
-        attribute(ask.hwnd, DWMWA_CAPTION_COLOR, bar);
-        attribute(ask.hwnd, DWMWA_TEXT_COLOR, if dark { 0xFFFFFF } else { 0x1A1A1A });
-        let (first, id) = (last.is_none(), ask.hwnd);
-        last = now;
+        let (id, gen) = (ask.hwnd, ask.gen);
+        last = Some(key);
         post(move |a| {
-            let Some(win) = &a.settings_win else { return };
-            if a.glass.as_ref().is_none_or(|g| g.hwnd != id) {
+            let (Some(win), Some(g)) = (&a.settings_win, &mut a.glass) else { return };
+            if g.hwnd != id || gen <= g.shown_gen {
                 return;
             }
+            g.shown_gen = gen;
+            attribute(id, DWMWA_CAPTION_COLOR, bar);
+            attribute(id, DWMWA_TEXT_COLOR, if dark { 0xFFFFFF } else { 0x1A1A1A });
             let p = win.global::<Prefs>();
-            p.set_glass(slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&px, w as u32, h as u32)));
+            p.set_glass(slint::Image::from_rgba8_premultiplied(buf));
             p.set_glass_dark(dark);
             win.global::<Panes>().set_painted(true);
-            if first {
+            if !g.uncloaked {
+                g.uncloaked = true;
                 after(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
             }
         });

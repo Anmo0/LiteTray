@@ -271,7 +271,7 @@ export component SoundPage inherits VerticalLayout {
                 Value { text: Prefs.output-now; }
                 Small { text: Prefs.output-detail; height: 17px; }
                 Rectangle { height: 12px; }
-                SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; moved(v) => { Prefs.volume-moved(v); } }
+                SliderLine { icon: "\u{E767}"; name-width: 0px; value: Prefs.volume; muted: Prefs.volume-muted; muteable: true; moved(v) => { Prefs.volume-moved(v); } mute-clicked => { Prefs.volume-mute-toggled(); } }
                 Rectangle { height: 10px; }
                 if Prefs.board-setups.length > 0: SetupChips { }
                 Rectangle { vertical-stretch: 1; }
@@ -386,6 +386,23 @@ export component SoundPage inherits VerticalLayout {
                     if Prefs.headset-switch && !Prefs.sonar-on: Row {
                         title: @tr("Setup when it's off");
                         Choice { empty: @tr("Pick a setup"); model: Prefs.setup-names; current-index <=> Prefs.headset-off-setup; selected => { Prefs.headset-switch-changed(true, Prefs.headset-device, Prefs.headset-on-setup, self.current-index); } }
+                    }
+                }
+            }
+            Group {
+                title: @tr("System sound");
+                Card {
+                    Row {
+                        title: @tr("Mute it with a hotkey");
+                        description: Prefs.sound-mute-status != "" ? Prefs.sound-mute-status : @tr("Mutes or unmutes Windows sound from anywhere, even in a game.");
+                        Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.sound-mute; toggled => { Prefs.sound-mute-toggled(self.checked); } }
+                    }
+                    if Prefs.sound-mute: Divider { }
+                    if Prefs.sound-mute: Row {
+                        title: @tr("Hotkey");
+                        description: @tr("For example Ctrl+Alt+V or F14.");
+                        smk := LineEdit { width: 120px; text: Prefs.sound-mute-hotkey; accepted => { Prefs.apply-sound-mute-hotkey(self.text); } }
+                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-sound-mute-hotkey(smk.text); } }
                     }
                 }
             }

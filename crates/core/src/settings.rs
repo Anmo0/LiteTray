@@ -74,6 +74,9 @@ pub struct Settings {
     /// A hotkey mutes and unmutes the microphone.
     pub mic_mute: bool,
     pub mic_hotkey: String,
+    /// A hotkey mutes and unmutes the system master volume (Windows or Sonar master).
+    pub sound_mute: bool,
+    pub sound_mute_hotkey: String,
     /// Switch the sound when a headset turns on and off (`headset_switch` module).
     pub headset_switch: bool,
     /// The watched battery device: its key and the name it had when picked.
@@ -162,6 +165,8 @@ impl Default for Settings {
             obs: Vec::new(),
             mic_mute: false,
             mic_hotkey: "Ctrl+Alt+M".into(),
+            sound_mute: false,
+            sound_mute_hotkey: "Ctrl+Alt+V".into(),
             headset_switch: false,
             headset_key: String::new(),
             headset_name: String::new(),
@@ -224,6 +229,7 @@ impl Settings {
             o += &format!("{k} = {v}\n");
         }
         o += &format!("mic_mute = {}\nmic_hotkey = {}\n", self.mic_mute, self.mic_hotkey);
+        o += &format!("sound_mute = {}\nsound_mute_hotkey = {}\n", self.sound_mute, self.sound_mute_hotkey);
         o += &format!(
             "headset_switch = {}\nheadset_key = {}\nheadset_name = {}\nheadset_on = {}\nheadset_off = {}\n",
             self.headset_switch, self.headset_key, self.headset_name, self.headset_on, self.headset_off
@@ -356,6 +362,8 @@ impl Settings {
                     "beta_updates" => s.beta_updates = v == "true",
                     "mic_mute" => s.mic_mute = v == "true",
                     "mic_hotkey" if !v.is_empty() => s.mic_hotkey = v,
+                    "sound_mute" => s.sound_mute = v == "true",
+                    "sound_mute_hotkey" if !v.is_empty() => s.sound_mute_hotkey = v,
                     "headset_switch" => s.headset_switch = v == "true",
                     "headset_key" => s.headset_key = v,
                     "headset_name" => s.headset_name = v,
@@ -515,6 +523,16 @@ pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
         "down" => 0x28,
         "left" => 0x25,
         "right" => 0x27,
+        "space" => 0x20,
+        "tab" => 0x09,
+        "pause" => 0x13,
+        "esc" | "escape" => 0x1B,
+        "pageup" | "pgup" => 0x21,
+        "pagedown" | "pgdn" => 0x22,
+        "end" => 0x23,
+        "home" => 0x24,
+        "insert" | "ins" => 0x2D,
+        "delete" | "del" => 0x2E,
         k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as u32,
         k => match k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
             Some(n @ 1..=24) => 0x6F + n,
@@ -580,6 +598,8 @@ mod tests {
             ],
             mic_mute: true,
             mic_hotkey: "F15".into(),
+            sound_mute: true,
+            sound_mute_hotkey: "Ctrl+Alt+V".into(),
             headset_switch: true,
             headset_key: "nova7".into(),
             headset_name: "Arctis Nova 7".into(),
@@ -741,6 +761,8 @@ mod tests {
         assert_eq!(parse_hotkey("F13"), Some((0, 0x7C)));
         assert_eq!(parse_hotkey("Shift+Win+F24"), Some((0x4 | 0x8, 0x87)));
         assert_eq!(parse_hotkey("Ctrl+Alt+7"), Some((0x3, b'7' as u32)));
+        assert_eq!(parse_hotkey("Ctrl+Shift+Space"), Some((0x6, 0x20)));
+        assert_eq!(parse_hotkey("Alt+Pause"), Some((0x1, 0x13)));
         assert_eq!(parse_hotkey("Ctrl+"), None);
         assert_eq!(parse_hotkey("Ctrl+F25"), None);
         assert_eq!(parse_hotkey("Hyper+S"), None);
