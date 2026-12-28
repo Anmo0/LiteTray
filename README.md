@@ -4,7 +4,7 @@
 
 **One small tray app for Windows 11 that replaces a handful of others.** It switches your sound output with one hotkey, gives every app its own volume slider, dims your monitors, and fixes text typed in the wrong keyboard layout. Your mouse and headset batteries, the next prayer and a Pomodoro timer sit right on the taskbar. It updates itself with one click.
 
-It's written in Rust with native Windows APIs and stays out of the way: **about 50 MB of memory in use (11 MB of it its own) and 0.1% of one CPU core**, [measured](#resource-use-compared) over 10 minutes on the owner's PC (v2.1.0).
+It's written in Rust with native Windows APIs and stays out of the way: **about 23 MB of memory in use (4.9 MB committed, 3.6 MB private working set) and 0.01% of one CPU core while idle**, [measured](#resource-use-compared) on the owner's PC (v2.4.0).
 
 **[Download the latest version](../../releases/latest)** · Windows 11, free, no installer · [How to install](#install)
 
@@ -31,12 +31,13 @@ Click the tray icon for what you change during the day, in the same glass as Set
 ### Sound
 - **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes a setup for each of your real outputs (up to four, when there are at least two), so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists each setup on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
 - **Pin Release** (under *More options for each setup*). A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
+- **System sound mute** (hotkey + click-to-mute). Click the speaker icon or percentage (`100%`) beside the master volume slider in the panel or Settings to mute or unmute Windows sound immediately (dragging above `0%` unmutes automatically). Turn on **System sound → Mute it with a hotkey** in Settings → Sound to set any global hotkey (e.g. `Ctrl+Alt+V` or `F14`, works inside full-screen games with an on-screen notice and tray menu switch). When SteelSeries Sonar is the active output, it mutes Sonar's own classic master directly.
 - **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. Once it's on, the tray menu has the same switch.
 - **Follow the headset** (optional: Settings → Sound → *Follow the headset*, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it; turn it off or let the battery run out and it moves back. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle. Dongles LiteTray asks directly (SteelSeries, HyperX, Corsair, Razer and those in `batteries.ini`) get one small request every 2 seconds, so the switch takes about 2 to 3 seconds; Bluetooth and Logitech headsets are looked at less often and take longer. Starting LiteTray never switches by itself.
   - **With SteelSeries Sonar** (the Sonar integration on, and Sonar lists the headset): LiteTray moves Sonar's output instead, since Windows plays to Sonar and Sonar picks the real device. On: Sonar goes to the headset. Off: Sonar goes back to where it played before, or to your speakers or monitor, never to another headset or dongle that isn't worn, and outputs that play in another room (like Steam's streaming speakers) come last. No setups are needed then, so Settings hides the two setup pickers.
   - **Keep Sonar's devices in your order** (Settings → Sound, with the Sonar integration on; off until you turn it on). Sonar sometimes reorders its Device Manager or lets excluded devices back in. LiteTray remembers your order for its outputs and microphones and puts it back.
   - **Using SteelSeries GG already?** Its own *Backup device switch* (GG → Settings → Sonar) does the same for SteelSeries headsets: put the headset first and your monitor or speakers next in its priority list and turn on the switch for when the wireless headset turns off. Use one of the two, not both.
-- **Per-app volume** with each app's own name and icon. One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
+- **Per-app volume** with each app's own name and crisp DPI-matched icon. Click any app's icon to mute or unmute it directly (dragging above `0%` unmutes). One slider per app, gathered from *every* output, not just the default. Discord gets two sliders: **Discord call** (the people you talk to) and **Discord sounds** (mute, deafen and notification sounds).
 
 ### Monitors
 - **Brightness over DDC/CI** for each external monitor, with per-monitor min/max calibration, an optional link that moves all monitors together, and `Ctrl+Alt+Up/Down` for ±10%.
@@ -101,7 +102,7 @@ For apps you may already use. Settings → **Integrations** lists them, shows wh
 
 | Integration | What LiteTray does with it |
 |---|---|
-| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider drives Sonar's own master volume (Sonar ignores the Windows volume of its virtual devices). *Follow the headset* moves Sonar's output when the headset turns on or off. Which microphone Sonar uses is left alone, unless you turn on *Keep its devices in your order*. Turning it on adds a "Sonar" Sound Setup. |
+| **SteelSeries Sonar** | The panel can pick which physical device Sonar plays to, and the master slider and mute control drive Sonar's own classic master volume and mute (Sonar ignores the Windows volume of its virtual devices). *Follow the headset* moves Sonar's output when the headset turns on or off. Which microphone Sonar uses is left alone, unless you turn on *Keep its devices in your order*. Turning it on adds a "Sonar" Sound Setup. |
 | **Voicemeeter** | Picking a setup that outputs to Voicemeeter starts Voicemeeter in the background (minimised, About box closed). Turning it on adds a "Voicemeeter" Sound Setup. |
 | **OBS Studio** | Each setup can switch OBS to a scene and make sure each audio source captures the right device, through OBS's built-in WebSocket server (rules in `settings.ini`, below). |
 | **TranslucentTB** | Started again if it stops; the tray menu offers *Restart Explorer*, since TranslucentTB's helper can stay stuck inside Explorer after a crash. |
@@ -122,41 +123,51 @@ These are LiteTray's real windows on a Windows test machine, filled with sample 
 
 ## Resource use compared
 
-LiteTray replaced three apps on the PC it was built for. Each was measured there while idle. LiteTray's numbers are the highest of the 10-minute measurement below.
+LiteTray replaced three apps on the PC it was built for. Each was measured there while idle; LiteTray's numbers are from the settled v2.4.0 measurement on that same PC below.
 
-| Replaced app | What it did | Built with | Processes | Memory | LiteTray, same kind of memory | Less memory |
+| Replaced app | What it did | Built with | Processes | Memory | LiteTray (v2.4.0), same kind of memory | Less memory |
 |---|---|---|---|---|---|---|
-| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB in use | 52 MB | **41%** |
-| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB in use | 52 MB | **88%** |
-| radd | Layout fix | WebView2 | 8 | 64 MB private | 11 MB | **83%** |
-| **All three** | | | **13-14** | **at least 596 MB** | **52 MB, 1 process** | **91%** |
+| EarTrumpet | Per-app volume | C# / WPF | 1 | 88 MB in use | 22.6 MB | **74%** |
+| Twinkle Tray | Monitor brightness | Electron | 4-5 | 444 MB in use | 22.6 MB | **95%** |
+| radd | Layout fix | WebView2 | 8 | 64 MB private | 4.9 MB | **92%** |
+| **All three** | | | **13-14** | **at least 596 MB** | **22.6 MB, 1 resident process** | **96%** |
 
 The total uses radd's private memory, since its memory in use wasn't measured and can only be larger.
 
-**Latest measurement** (24 December 2026, owner's PC with 16 cores, about two minutes after start, windows closed, with the Sonar, prayer times, Pomodoro and battery features on):
+**Owner's PC measurements** (16 cores, windows closed, with SteelSeries Sonar, Razer Viper V3 Pro, Arctis Nova 7, two DDC/CI monitors, prayer times, layout fix and TranslucentTB keeper active; v2.3.2 and v2.4.0 measured from outside with `examples/footprint.rs`):
 
-| | v2.0.0 (3 minutes) | v2.1.0 (10 minutes) |
-|---|---|---|
-| CPU (of one core) | 0.62% | **0.11%** |
-| Private memory | 11.4 MB | 10.5-10.7 MB |
-| Memory in use | 41 MB | 41-52 MB |
-| Handles / threads | 830-835 / 20 | 666-670 / 14-18 |
-| Private memory after Settings was opened and closed | 38 MB, for good | 12 MB after two minutes |
+| | v2.0.0 | v2.1.0 | v2.3.2 | **v2.4.0** |
+|---|---|---|---|---|
+| CPU while idle (of one core) | 0.62% | 0.11% | 0.0051% | **0.011%** (`6.5 ms/min`) |
+| Private memory (commit) | 11.4 MB | 10.5-10.7 MB | 5.34 MB | **4.91 MB** |
+| Private working set | — | — | 3.92 MB | **3.55 MB** |
+| Memory in use (working set) | 41 MB | 41-52 MB | 27.39 MB (peak 29.1) | **22.56 MB** (peak 24.2) |
+| Handles (GDI / USER) | 830-835 | 666-670 | 325 (17 / 24) | **302 (16 / 18)** |
+| Threads | 20 | 14-18 | 8 | **11** (settled) |
 
-What saves the CPU: one open connection to Sonar instead of a new one twice a second, and no more reading the list of all running programs every few seconds. Memory in use counts parts of Windows that LiteTray shares with other apps, and moves with them; private memory is its own. With Settings open and maximized it takes about 40 MB of its own.
+**What v2.4.0 sped up (Release `opt-level=3` on the owner's PC, [details](docs/TESTING.md)):**
 
-**The newest code against v2.3.0** (27 December 2026, on a Windows test machine with the same settings, both measured from outside; [details](docs/TESTING.md)):
+| Path | v2.3.2 | **v2.4.0** | Speedup |
+|---|---|---|---|
+| Settings glass `2560×1440` (0-pane / sidebar) | 6.45 ms / 13.70 ms | **0.62 ms / 3.31 ms** | **10.4x / 4.1x** (-14.1 MB clone, byte-identical) |
+| Menu glass `600×1020` (5 panes) | 12.44 ms | **5.88 ms** | **2.1x** (byte-identical) |
+| On-screen notices (`1.5×` DPI, all 5 styles) | 10.3–32.4 ms | **2.1–4.7 ms** | **4.7x–7.3x** (byte-identical) |
+| App icon extraction on UI thread (5 apps) | 83.87 ms blocking | **0.00 ms** | Offloaded to on-demand COM STA worker + hover prewarm |
+| Resident audio refresh (10 outputs, 7 sessions) | 14.11 ms | **1.97 ms** | **7.2x** lighter |
+| Cached HID enumeration (28 interfaces) | 1.16 ms | **0.13 ms** | **9.2x** faster |
 
-| | v2.3.0 | Newest code |
+The windows run in a second process that lives only while a window is open and for 15 seconds after, so UI memory goes straight back to Windows. Memory in use counts Windows DLLs shared with other apps; private memory is LiteTray's own.
+
+**Automated test-machine comparison (v2.3.0 vs two-process architecture, 27 December 2026, [details](docs/TESTING.md)):**
+
+| | v2.3.0 | Two-process (`v2.3.1+`) |
 |---|---|---|
 | CPU while idle (of one core) | 0.038% | **0.0027%** |
-| CPU while idle, the first days with Sonar (see below) | 0.037-0.044% | 0.030-0.035% |
 | CPU with the Pomodoro running | 0.15% | **0.047%** |
-| Private memory, idle | 8.5 MB | **3.4 MB** |
-| Private memory after its windows were used | 12.6 MB | **3.4 MB** |
-| Memory in use after its windows were used | 39 MB | **16 MB** |
+| Private memory, idle / after windows used | 8.5 MB / 12.6 MB | **3.4 MB / 3.4 MB** |
+| Memory in use after windows used | 39 MB | **16 MB** |
 
-The windows now run in a second process that is there only while one of them is open and for 15 seconds after. Sonar and Windows now tell LiteTray when Sonar's output moves, so its notice comes at once and LiteTray no longer has to ask twice a second. It keeps asking until Sonar has announced four switches on your PC (a headset turned on and off twice), because SteelSeries documents none of this; until then the processor time is close to what it was. The numbers on the owner's PC will differ; they come with the next measurement there.
+Sonar and Windows tell LiteTray when Sonar's output moves, so its notice comes at once and LiteTray no longer has to ask twice a second (after Sonar has announced four switches on your PC).
 
 To measure it on your own PC, open Settings → General and press **Measure** beside *Measure what LiteTray uses*. It records LiteTray's CPU, memory, handles and threads once a minute for 10 minutes while you use the PC as usual, then opens `usage.txt` with the averages and whether anything kept growing.
 
@@ -260,8 +271,9 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 - **كل شي من أيقونة وحدة:** اضغط على الأيقونة جنب الساعة وتطلع لك لوحة فيها الصوت وصوت كل برنامج (الشغّال الحين أول) والسطوع والبطاريات وإبقاء الجهاز صاحي. وتضغط على اسم القسم تنفتح صفحته في الإعدادات.
 - **الصوت بزر واحد:** `Ctrl+Alt+S` يبدّل بين السماعة والسبيكر وغيرها. من أول تشغيل يجهّز لك إعداد لكل مخرج صوت حقيقي عندك (لين أربعة).
 - **الصوت يتبع السماعة (اختياري):** تشغّل السماعة ويتحول الصوت لها، وتطفيها ويرجع. ياخذ ثانيتين إلى ثلاث مع سماعات SteelSeries وHyperX وCorsair وRazer اللاسلكية، وأطول شوي مع البلوتوث وLogitech. مع السونار ينقل مخرج السونار نفسه. تفعّله من الإعدادات > Sound > **Follow the headset**. ولو تستخدم ميزة "Backup device switch" في SteelSeries GG، شغّل وحدة منهم بس.
+- **كتم صوت النظام بالكامل (اختصار + ضغطة مباشرة):** اضغط على أيقونة السماعة أو نسبة الصوت (`100%`) في القائمة الرئيسية أو الإعدادات لكتم صوت ويندوز أو إعادته فورًا (وسحب المنزلق فوق `0%` يلغي الكتم تلقائيًا). ومن الإعدادات > الصوت > **صوت النظام** تقدر تحدد اختصارًا عامًا يعمل حتى داخل الألعاب (مثل `Ctrl+Alt+V` أو `F14`)، ومع Sonar يكتم الصوت العام في Sonar مباشرة.
 - **كتم المايك بزر (اختياري):** `Ctrl+Alt+M` يكتم المايك ويرجعه، حتى وأنت داخل اللعبة، وأيقونة البرنامج تصير مايك أحمر وهو مكتوم. تفعّله من الإعدادات > Sound.
-- **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته. وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
+- **صوت كل برنامج لحاله:** سلايدر لكل برنامج مع أيقونته الواضحة (اضغط على أيقونة أي تطبيق لكتمه مباشرة). وDiscord له سلايدرين: واحد للكول وواحد لأصوات التطبيق (الميوت والدفن).
 - **سطوع الشاشات:** عن طريق DDC/CI، مع معايرة لكل شاشة، وربط الشاشات مع بعض، و`Ctrl+Alt+Up/Down`.
 - **البطاريات على شريط المهام:** بطارية الماوس والسماعة في أقصى اليسار، وتضغط عليها تطلع لك بطاقة بالتفاصيل بخمسة أشكال تختار منها. ويجيك تنبيه لما تنزل البطارية تحت 10٪، والنسبة تغيّرها من الإعدادات.
 - **أوقات الصلاة:** الصلاة الجاية والوقت الباقي على شريط المهام، وبعد الأذان عدّاد للإقامة. ولما يدخل الوقت يطلع لك إشعار لطيف 3 ثواني: «حان الآن وقت صلاة العصر»، وتوقفه من الإعدادات > Prayer times. على تقويم أم القرى وبدون إنترنت، والبطاقة لها ثلاثة أشكال.
@@ -275,7 +287,7 @@ LiteTray's code is under the [MIT license](LICENSE). [THIRD_PARTY.md](THIRD_PART
 
 **الخصوصية:** ما فيه حساب ولا تتبّع. يتصل بالإنترنت لشيئين بس: يشيّك على التحديثات في GitHub، ويبحث عن مدينتك في `open-meteo.com` إذا ضغطت بحث، وما يرسل إلا الاسم اللي كتبته.
 
-كل هذا وهو ياخذ **تقريبًا 50 ميقا رام (11 منها خاصة فيه) و0.1٪ من نواة معالج وحدة**، حسب قياس 10 دقايق على جهازي بنسخة 2.1.0. يعني ذاكرة أقل بـ **91٪ تقريبًا** من البرامج الثلاثة اللي استبدلها مع بعض، ومعالج أقل بـ 5 مرات تقريبًا من 2.0.0.
+كل هذا وهو ياخذ **تقريبًا 22.6 ميقا رام مستخدمة (4.9 ميقا محجوزة / 3.6 ميقا خاصة فيه) و0.01٪ فقط من نواة معالج وحدة في الخمول**، حسب قياس مباشر على الجهاز بنسخة `v2.4.0`. يعني ذاكرة أقل بـ **96٪** من البرامج الثلاثة اللي استبدلها مع بعض (596+ ميقا)، وأخف بمرتين من نسخة `2.1.0` مع تسريع رسم الزجاج والإشعارات حتى **10×**.
 
 <p align="center"><img src="docs/promo/comparison.png" alt="مقارنة استهلاك الذاكرة بين LiteTray والبرامج اللي استبدلها" width="100%"></p>
 

@@ -253,3 +253,34 @@ Joined with the glass option (#40), beside main as it was with that option alone
 | Restarted | The picked glass is there from the first notice and the first menu. |
 | Menu opened the first time | 76-81 ms (44-64 in main) at any glass; then 16-18. |
 | CPU of one core, five minutes from the fifth on | 0.0030% (v2.3.0: 0.0422%); 3.4 MB private memory (8.6). |
+
+## v2.4.0 performance overhaul and global system mute (2026-12-28)
+Measured on the owner's PC (16 cores, dual monitors 2560×1440 + 1920×1080, SteelSeries Sonar, Razer Viper V3 Pro, Arctis Nova 7, prayer times, layout fix and TranslucentTB keeper running), comparing `v2.3.2` (`fa707f6`) against `v2.4.0` (`0e05d5d`) in release builds (`opt-level = 3`, LTO) and live processes measured from outside with `examples/footprint.rs`.
+
+| Live resident metric (owner's PC, idle) | v2.3.2 (`PID 46788`) | v2.4.0 (`PID 17164`, 30 s settled) |
+|---|---|---|
+| CPU of one core | 0.0051% (3.07 ms/min) | 0.0109% (6.53 ms/min; `batteries` 0.0000%, 0 wakes) |
+| Private memory (commit) | 5.34 MB | 4.91 MB |
+| Private working set | 3.92 MB | 3.55 MB |
+| Memory in use (working set / peak) | 27.39 MB / 29.1 MB | 22.56 MB / 24.2 MB |
+| Handles (GDI / USER) | 325 (17 / 24) | 302 (16 / 18) |
+
+| Subsystem / rendering benchmark (`opt-level=3`, release) | v2.3.2 | v2.4.0 | Speedup |
+|---|---|---|---|
+| Settings glass `2560×1440` (0-pane) | 6.452 ms | 0.618 ms | 10.44× (byte-identical, -14.06 MB clone) |
+| Settings glass `2560×1440` (sidebar) | 13.701 ms | 3.311 ms | 4.14× (byte-identical, -14.06 MB clone) |
+| Settings glass `940×660` (sidebar) | 4.257 ms | 1.493 ms | 2.85× (byte-identical) |
+| Menu glass `600×1020` (5 panes) | 12.437 ms | 5.876 ms | 2.12× (byte-identical) |
+| Battery card glass `510×380` | 3.474 ms | 1.484 ms | 2.34× (byte-identical) |
+| Notice Brightness 60% (`1.5×`, classic / fill / capsule) | 17.07 / 19.65 / 10.26 ms | 3.23 / 3.14 / 2.13 ms | 5.29× / 6.27× / 4.83× (byte-identical) |
+| Notice Arabic + buttons (`1.5×`, classic / fill / ring) | 29.30 / 32.41 / 22.50 ms | 4.75 / 4.46 / 3.35 ms | 6.17× / 7.27× / 6.72× (byte-identical) |
+| App icon extraction on UI thread (5 apps) | 83.87 ms | 0.00 ms | COM STA worker + hover prewarm |
+| Resident audio refresh (10 outputs, 7 sessions) | 14.109 ms | 1.972 ms | 7.15× |
+| `hid::list()` (28 live interfaces, cold vs cached) | 1.162 ms | 0.127 ms | 9.2× |
+| Dead PID check (`exe_path_checked`) | Toolhelp snapshot | 0.2 µs | Zero Toolhelp fallback |
+
+| Verification | Result |
+|---|---|
+| `cargo test --workspace --locked` | 220 passed, 0 failed (including `optimized_glass_is_byte_identical_to_reference`, `optimized_notice_is_byte_identical_to_reference`, `slider_drags_coalesce_while_preserving_barriers`, `every_text_has_its_arabic`). |
+| Live hardware probes (`--release`) | `audio_probe`, `hid_list`, `device_report` read all 10 outputs, 7 sessions, 9 HID devices, Viper V3 Pro and Arctis Nova 7 cleanly. |
+| Visual check | `demo_shots` and `settings_shots` inspected in English (LTR) and Arabic (RTL) including the clickable master mute speaker/percentage button and Settings → Sound system mute hotkey section. |
