@@ -136,11 +136,17 @@ export component Look inherits Rectangle {
 }
 
 // A tool's shortcut on the tool's own page. It is changed in one place only: on Shortcuts.
-component KeysNow inherits VerticalLayout {
+component KeysNow inherits HorizontalLayout {
     in property <[string]> keys;
-    alignment: center;
-    if root.keys.length > 0: Keys { keys: root.keys; }
-    if root.keys.length == 0: Text { text: @tr("Not set"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    in property <bool> bad;
+    spacing: 10px;
+    if root.bad: Glyph { text: "\u{E7BA}"; font-size: 14px; color: Tone.red; }
+    VerticalLayout {
+        layout-order: Dir.at(1);
+        alignment: center;
+        if root.keys.length > 0: Keys { keys: root.keys; }
+        if root.keys.length == 0: Text { text: @tr("Not set"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    }
 }
 
 component ChangeKeys inherits Button {
@@ -320,7 +326,7 @@ export component SoundPage inherits VerticalLayout {
                     Row {
                         title: @tr("Hotkey for the next setup");
                         description: Prefs.keys[0].bad ? Prefs.keys[0].note : "";
-                        KeysNow { keys: Prefs.keys[0].keys; }
+                        KeysNow { keys: Prefs.keys[0].keys; bad: Prefs.keys[0].bad; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                     Divider { }
@@ -373,7 +379,7 @@ export component SoundPage inherits VerticalLayout {
                     if Prefs.sound-mute: Divider { }
                     if Prefs.sound-mute: Row {
                         title: @tr("Hotkey");
-                        KeysNow { keys: Prefs.keys[1].keys; }
+                        KeysNow { keys: Prefs.keys[1].keys; bad: Prefs.keys[1].bad; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
@@ -390,7 +396,7 @@ export component SoundPage inherits VerticalLayout {
                     if Prefs.mic-mute: Row {
                         title: @tr("Hotkey");
                         description: @tr("For the default microphones, the one Discord uses included.");
-                        KeysNow { keys: Prefs.keys[2].keys; }
+                        KeysNow { keys: Prefs.keys[2].keys; bad: Prefs.keys[2].bad; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
@@ -446,7 +452,7 @@ export component DisplayPage inherits VerticalLayout {
                     if Prefs.bright-keys: Row {
                         title: @tr("Its keys");
                         description: @tr("Brighter first, then darker.");
-                        KeysNow { keys: Prefs.bright-shown; }
+                        KeysNow { keys: Prefs.bright-shown; bad: Prefs.keys[3].bad || Prefs.keys[4].bad; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                     if Prefs.bright-keys: Divider { }
