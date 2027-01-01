@@ -274,6 +274,17 @@ On a Windows machine of GitHub's (1920×1080; made-up devices, no sound output o
 | The pages in both languages, dark and light, at 780×520, 940×960, maximised and 2560×1400, sidebar and board | Looked at. |
 | Left alone for a minute, twice, in turns with main | 0.116-0.123% of one core and 2.6 MB private memory before, 0.120-0.132% and 2.6-2.7 MB now, with 12 buttons as without (most of that processor time is the check's own hook). |
 
+Joined with the faster undo and the redesigned glass, the same checks were run again on that build: all as above, the two processes included. What the three do to each other:
+
+| Together | Result |
+|---|---|
+| Undo in games with the shortcuts as they come and with others picked on the Shortcuts page, five kinds of stand-in game | 0.17 to 0.29 s for 6, 100 and 400 letters; 7 s for 100 before. |
+| The Shortcuts page, the own buttons, the closing line and its question in the new glass; both languages, dark and light, 780×520 to 2560×1400, sidebar and board | Looked at. |
+| Menu on screen: first time; again (three runs, in turns with `efd04f1`) | 63-75 ms; 31-39 ms before, 63-68 ms; 31-33 ms now |
+| Settings on screen after (18 openings each) | 173 ms before, 177 ms now |
+| Private memory with the menu open; with Settings open | 6.3 MB; 11.1 MB before, 6.6 MB; 11.3 MB now |
+| Left alone for a minute, twice | 0.111-0.120% of one core and 2.6-2.7 MB before, 0.114-0.119% and 2.6-2.7 MB now |
+
 ## Customise: what shows, where, for how long (2027-01-01)
 On a Windows machine of GitHub's (1920×1080, no Sonar, monitors, batteries or headset of its own: made-up ones stood in), the release build beside v2.4.0's (`a6c9247`). Not tried on the owner's PC, nor with two taskbars, real devices or 125-150% scaling.
 
