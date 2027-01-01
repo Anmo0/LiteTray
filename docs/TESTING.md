@@ -335,7 +335,7 @@ On GitHub's Windows machine (1920×1080, no graphics card: Windows' compositor r
 | Solid to clear in five steps, blue and pink, dark and light | Each step differs, and the text reads. |
 | In Arabic, dark and light | The same, from the right. |
 | Transparency effects switched off and on while Settings is open | Solid, then glass again. |
-| The title bar of Settings by mouse: moved, sized at a corner and at the top edge, maximized and back by its button and by double click, snapped, minimized and back, its right-click menu, another window in front and back, closed | As every window does it, and the glass follows. Nothing is left on the screen afterwards. |
+| The title bar of Settings by mouse: moved, sized at a corner and at the top edge, maximized and back by its button and by double click, snapped, minimized and back, its right-click menu, another window in front and back, another virtual desktop and back, closed | As every window does it, and the glass follows. Nothing is left on the screen afterwards. |
 
 | Measured (three runs each, in turns) | main | New |
 |---|---|---|
