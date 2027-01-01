@@ -369,12 +369,12 @@ def levels():
         for g,c in ((0,"auto"),(25,"auto"),(50,"auto"),(75,"auto"),(100,"auto"),(50,"#3D7BFF"),(50,"#FF5C8A")):
             n=f"{light}-{g}-{c.strip('#')}"; a=App("lv",conf("en",more=f"glass = {g}\nglass_colour = {c}\n"),wait=3); a.menu(n+"-menu"); a.shut(); a.settings(940,700,x=300,y=150,page=1); a.pic(n+"-settings"); a.stop()
 def big():
-    """Maximized on 2560x1440, where the runner has such a screen; else as large as that."""
-    prepare(2560,1440); print("screen",SW,SH)
+    """As large as maximized on 2560x1440, which the runner's screen isn't: the window paints itself into a file."""
+    prepare()
     for light in (0,1):
-        theme(light); ground("bright" if light else "dusk")
+        theme(light)
         for st,pg in (("sidebar",1),("board",-1)):
-            a=App(f"big-{light}-{st}",conf("en",more=f"settings_style = {st}\n")); a.settings(big=True,page=pg); time.sleep(.5); shot(f"{light}-{st}"); a.stop()
+            a=App(f"big-{light}-{st}",conf("en",more=f"settings_style = {st}\n")); a.settings(page=pg); huge(a,f"{light}-{st}")(f"2560-{light}-{st}"); a.stop()
 def notices():
     prepare()
     for light in (0,1):

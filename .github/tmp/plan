@@ -1,4 +1,4 @@
-what=["frame"]
+what=["look dark","look light","board","arabic","big","levels"]
 reuse=
-build=["new"]
+build=["new","main"]
 test=0
