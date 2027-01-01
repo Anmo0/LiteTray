@@ -1434,3 +1434,6 @@ msgstr "داخل قسم الصوت"
 
 msgid "Inside Keep awake and Apollo"
 msgstr "داخل قسم إبقاء مستيقظًا و Apollo"
+
+msgid "Changed by you"
+msgstr "معدّل على ذوقك"

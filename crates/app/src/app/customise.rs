@@ -132,6 +132,11 @@ impl App {
         self.settings.custom.pages.shown().next().map_or(8, |p| p as i32 + 1)
     }
 
+    /// Nothing on Customise was changed.
+    pub(crate) fn as_it_came(&self) -> bool {
+        (0..TABS).all(|t| is_original(t, &self.settings))
+    }
+
     // ---- Messages ----
 
     /// Whether messages of this kind show at all. The prayer's switch is older than the others.
