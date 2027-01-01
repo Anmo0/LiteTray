@@ -267,6 +267,7 @@ On a Windows machine of GitHub's (1920×1080, no Sonar, monitors, batteries or h
 | Messages in each of the six places, in all five styles, set to 4 s | In place, clear of the taskbar, 3.8 s on screen between two looks. Brightness off: none, and the prayer one still comes. Pomodoro off: none, its countdown goes on. Low battery in LiteTray's style: 6 s. |
 | Another brightness shortcut | The new one works and the old one is free. |
 | The page in both languages, dark and light, at 780×520, 940×900, maximised and 2560×1400 | Looked at in all four tabs; the board with pages hidden too. |
+| Left alone for a minute, twice, in turns with v2.4.0 | 0.12% of one core and 2.65 MB private memory in both (most of that processor time is the check's own hook); with parts hidden 0.12% and 2.40 MB. |
 | The home board as it opens | Its tiles are glass from the start. In v2.4.0 they had no glass until the window was resized. |
 
 ## v2.4.0 performance overhaul and global system mute (2026-12-28)
