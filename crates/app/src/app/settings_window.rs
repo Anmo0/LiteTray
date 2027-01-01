@@ -97,6 +97,7 @@ impl App {
         p.set_notice_monitor(self.monitors.iter().position(|m| m.edid == self.settings.notice_monitor).map(|i| i as i32).unwrap_or(-1));
         p.set_start_with_windows(self.read_starts_with_windows(refresh_probes));
         p.set_layout_fix(self.settings.layout_fix);
+        p.set_fix_in_games(self.settings.fix_in_games);
         p.set_prayer(self.settings.prayer);
         p.set_low_battery(self.settings.low_battery as i32);
         p.set_battery_style(self.settings.battery_style as i32);
