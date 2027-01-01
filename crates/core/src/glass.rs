@@ -803,10 +803,11 @@ fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, a
 }
 
 /// The pane of the Settings window's sidebar (settings_nav.slint) in a window of this size: x, y,
-/// width, height, corner radius. On the right when the window reads from there.
-pub fn sidebar(w: i32, h: i32, scale: f32, right: bool) -> (f32, f32, f32, f32, f32) {
+/// width, height, corner radius. On the right when the window reads from there; `under` is where the
+/// window's parts start, below its title bar.
+pub fn sidebar(w: i32, h: i32, scale: f32, right: bool, under: f32) -> (f32, f32, f32, f32, f32) {
     let (gap, wide) = (8.0 * scale, 256.0 * scale);
-    (if right { w as f32 - gap - wide } else { gap }, gap, wide, h as f32 - 2.0 * gap, 20.0 * scale)
+    (if right { w as f32 - gap - wide } else { gap }, under + gap, wide, h as f32 - under - 2.0 * gap, 20.0 * scale)
 }
 
 #[cfg(test)]
@@ -816,9 +817,9 @@ mod tests {
     #[test]
     fn the_sidebars_glass_stays_at_its_edge_in_any_window() {
         for (w, scale) in [(780, 1.0), (940, 1.0), (1920, 1.15), (2560, 1.5)] {
-            let (x, y, wide, tall, _) = sidebar(w, 660, scale, true);
+            let (x, y, wide, tall, _) = sidebar(w, 660, scale, true, 26.0);
             assert!((w as f32 - (x + wide) - 8.0 * scale).abs() < 0.01 && y + tall < 660.0);
-            assert_eq!(sidebar(w, 660, scale, false).0, 8.0 * scale);
+            assert_eq!(sidebar(w, 660, scale, false, 26.0).0, 8.0 * scale);
         }
     }
 
@@ -1039,8 +1040,8 @@ mod tests {
         let cases: &[(&str, i32, i32, Vec<(f32, f32, f32, f32, f32)>, bool)] = &[
             ("zero_panes_win", 120, 80, vec![], false),
             ("zero_panes_float", 120, 80, vec![], true),
-            ("sidebar_ltr", 420, 320, vec![sidebar(420, 320, 1.0, false)], false),
-            ("sidebar_rtl_mt", 480, 320, vec![sidebar(480, 320, 1.5, true)], false),
+            ("sidebar_ltr", 420, 320, vec![sidebar(420, 320, 1.0, false, 0.0)], false),
+            ("sidebar_rtl_mt", 480, 320, vec![sidebar(480, 320, 1.5, true, 39.0)], false),
             ("flyout_multi", 360, 420, vec![(10.0, 10.0, 340.0, 180.0, 14.0), (10.0, 200.0, 340.0, 90.0, 14.0), (10.0, 300.0, 200.0, 100.0, 14.0), (220.0, 300.0, 130.0, 100.0, 14.0)], true),
             ("overlapping", 260, 200, vec![(20.0, 20.0, 160.0, 140.0, 16.0), (100.0, 40.0, 140.0, 130.0, 16.0)], false),
         ];

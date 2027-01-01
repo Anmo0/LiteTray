@@ -5,6 +5,7 @@ mod sound;
 mod display;
 mod flyout;
 mod menu_glass;
+mod settings_frame;
 mod settings_glass;
 mod settings_window;
 mod battery;
