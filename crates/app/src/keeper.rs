@@ -566,7 +566,14 @@ mod tests {
         let kept = mine(f.look(), child.id());
         let _ = child.kill();
         let _ = child.wait();
-        let ended = !mine(f.look(), child.id());
+        // Windows may list a process for a moment after it has ended.
+        let ended = (0..100).any(|_| {
+            let gone = !mine(f.look(), child.id());
+            if !gone {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            gone
+        });
         let _ = std::fs::remove_dir_all(&dir);
         assert!(started && kept && ended, "started {started}, kept {kept}, ended {ended}");
     }

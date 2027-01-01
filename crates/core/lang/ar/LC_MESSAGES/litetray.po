@@ -875,6 +875,9 @@ msgstr "لا يستطيع تصحيح اللغة الكتابة في برنامج
 msgid "Layout fix: the clipboard is busy, try again."
 msgstr "تصحيح اللغة: الحافظة مشغولة، حاول مرة أخرى."
 
+msgid "Layout fix: couldn't find the fixed text to undo it."
+msgstr "تصحيح اللغة: لم نجد النص المصحح للتراجع عنه."
+
 # ---- Integrations ----
 msgid "On this PC"
 msgstr "على هذا الجهاز"
