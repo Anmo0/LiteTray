@@ -301,17 +301,27 @@ Measured on the owner's PC (16 cores, dual monitors 2560×1440 + 1920×1080, Ste
 | Live hardware probes (`--release`) | `audio_probe`, `hid_list`, `device_report` read all 10 outputs, 7 sessions, 9 HID devices, Viper V3 Pro and Arctis Nova 7 cleanly. |
 | Visual check | `demo_shots` and `settings_shots` inspected in English (LTR) and Arabic (RTL) including the clickable master mute speaker/percentage button and Settings → Sound system mute hotkey section. |
 
-## Customise: what shows, where, for how long (2027-01-01)
-On a Windows machine of GitHub's (1920×1080, no Sonar, monitors, batteries or headset of its own: made-up ones stood in), the release build beside v2.4.0's (`a6c9247`). Not tried on the owner's PC, nor with two taskbars, real devices or 125-150% scaling.
+## Layout fix in ChatGPT and in games (2027-01-01)
+On GitHub's Windows machine, v2.4.0 beside the new build. ChatGPT itself can't be signed in to there, so a stand-in was used: Electron with a ProseMirror message box, as ChatGPT's is, its window given the style measured on the real app.
+
+**Cause in ChatGPT.** Its window drops its title bar while maximised (style `0x14C70000` to `0x15070000`; measured by three people in openai/codex issue 63890) and covers exactly the work area. Where the taskbar hides itself the work area is the whole screen, so LiteTray took ChatGPT for a full-screen game and let its shortcuts go; `Ctrl+K` then opened ChatGPT's own search. A maximised window with a sizing border is an app now (`placement::is_fullscreen`).
+
+| Stand-in chat app | v2.4.0 | New |
+|---|---|---|
+| In a window; maximised with its title bar | converted | converted |
+| Maximised as ChatGPT is, the taskbar hides itself | **nothing; Ctrl+K reached the app** | converted, also with Ctrl+Alt+A and Ctrl+Alt+E |
+| The same, the taskbar always there | not run | converted |
+| Nothing selected; two lines; Arabic to English; undo; clipboard afterwards | as they should be | the same |
+
+| Stand-in games (borderless, over the whole screen) | Option off | Option on |
+|---|---|---|
+| Keys from window messages | the game gets Ctrl+K, as in v2.4.0 | converted in about 0.33 s, undone, clipboard kept |
+| Raw input, ordinary messages off | the same | the same |
+| Keys looked at once a frame (60 a second) | the same | the same; the game also sees the Ctrl+K itself. Ctrl+C with no pause between its keys was never seen, so in a game each key is held for two frames. |
+| SDL (pygame), full screen | the same | the same; "select the text first" shows over the game |
 
 | Check | Result |
 |---|---|
-| Nothing customised, English and Arabic | The menu, a notice, the battery card, the right-click menu and the taskbar strip: the same pixel for pixel as v2.4.0. A notice stays 2.5 s as before, the prayer one 3 s. |
-| By mouse: hide Keep awake and Display, drag Batteries on top, apps out of Sound, Start with Windows out of the right-click menu | Each shows in the menu the next time it opens, and the menu shrinks to what is left. The grip follows the arrow keys too. |
-| Original, then Undo | `settings.ini` and the menu are back as they came, then back as they were. |
-| Keep awake on while hidden | It shows in the menu with its switch on. Turned off, it is gone again the next time. |
-| The strip: hide, reorder, hide all three, show one | Follows at once; with nothing on it there is no strip window. |
-| Messages in each of the six places, in all five styles, set to 4 s | In place, clear of the taskbar, 3.8 s on screen between two looks. Brightness off: none, and the prayer one still comes. Pomodoro off: none, its countdown goes on. Low battery in LiteTray's style: 6 s. |
-| Another brightness shortcut | The new one works and the old one is free. |
-| The page in both languages, dark and light, at 780×520, 940×900, maximised and 2560×1400 | Looked at in all four tabs; the board with pages hidden too. |
-| The home board as it opens | Its tiles are glass from the start. In v2.4.0 they had no glass until the window was resized. |
+| The switch in Settings, both languages and looks | Followed at once by the game in front, on and off. Off for anyone who updates. |
+| Idle, one minute, v2.4.0 / new / new with the switch on | 0.0110 / 0.0106 / 0.0108% of one core; 2.52 / 2.47 / 2.51 MB committed |
+| Not checked | The real ChatGPT app and any real game. A game run as administrator (LiteTray says it can't type there), one whose chat can't select, copy or paste, and one that refuses keys sent by programs stay out of reach. |
