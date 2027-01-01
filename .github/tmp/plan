@@ -1,4 +1,4 @@
-what=["look dark","look light","board","arabic","frame","cost","speed","idle2"]
+what=["frame"]
 reuse=
-build=["new","main"]
+build=["new"]
 test=0

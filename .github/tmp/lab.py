@@ -359,6 +359,7 @@ def frame():
     # Another window in front, then back.
     p=subprocess.Popen(["notepad.exe"]); time.sleep(3); shot("10-behind"); u.SetForegroundWindow(a.sw[0]); time.sleep(.6); shot("10-front"); subprocess.run(["taskkill","/F","/IM","notepad.exe"],capture_output=True); time.sleep(.5)
     person(EnableTransparency=0); time.sleep(.8); shot("11-solid"); person(EnableTransparency=1); time.sleep(1.2); shot("11-glass")
+    u.SetForegroundWindow(a.sw[0]); a.key(0x11,0x5B,0x44); time.sleep(2.5); shot("13-other-desktop"); a.key(0x11,0x5B,0x25); time.sleep(2.5); shot("13-back"); a.key(0x11,0x5B,0x27); time.sleep(2); a.key(0x11,0x5B,0x73); time.sleep(2); shot("13-alone")
     a.say("left over windows before closing:",[w[1] for w in a.windows()]); r=a.win("Settings")[3]; a.click(r[2]-8-23,r[1]+16); time.sleep(1); a.say("after closing:",[w[1] for w in a.windows()]); shot("12-closed"); a.stop()
 def levels():
     """The slider of Settings from solid to clear, and a colour."""
