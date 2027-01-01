@@ -1452,3 +1452,16 @@ msgstr "داخل قسم إبقاء مستيقظًا و Apollo"
 
 msgid "Changed by you"
 msgstr "معدّل على ذوقك"
+
+# The Settings window's own title bar buttons.
+msgid "Minimize"
+msgstr "تصغير"
+
+msgid "Maximize"
+msgstr "تكبير"
+
+msgid "Restore"
+msgstr "استعادة"
+
+msgid "Close"
+msgstr "إغلاق"

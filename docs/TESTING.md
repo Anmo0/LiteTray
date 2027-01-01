@@ -344,3 +344,27 @@ Undo selected the converted text one letter at a time, with a pause around each,
 | Ctrl, Shift and Alt afterwards; the clipboard | Let go every time; kept every time. |
 | Outside games | As before. |
 | Not checked | A real game. |
+
+## The living edge: glass redesigned (2027-01-01)
+On GitHub's Windows machine (1920×1080, no graphics card: Windows' compositor ran on the processor, with the blur forced on), the new build beside main as it was (`efd04f1`), in turns. Made-up devices and a made-up Sonar. Not tried on the owner's PC, nor on two monitors, at 125-150% scaling or with an animated wallpaper.
+
+| Looked at | Result |
+|---|---|
+| The menu, a notice, the battery card, Settings and the board over a dusk, a bright beach, a night, a page half white and half code, and plain white; dark and light | The colours behind come through and the edges light up in them. Found on the way and fixed: white pages made dark glass mauve, the chosen button vanished on light glass over white, and the edge nearly did over black. |
+| Solid to clear in five steps, blue and pink, dark and light | Each step differs, and the text reads. |
+| In Arabic, dark and light | The same, from the right. |
+| Transparency effects switched off and on while Settings is open | Solid, then glass again. |
+| The title bar of Settings by mouse: moved, sized at a corner and at the top edge, maximized and back by its button and by double click, snapped, minimized and back, its right-click menu, another window in front and back, another virtual desktop and back, closed | As every window does it, and the glass follows. Nothing is left on the screen afterwards. |
+
+| Measured (three runs each, in turns) | main | New |
+|---|---|---|
+| Settings on screen after (6 openings a run) | 190 ms | 154 ms |
+| The compositor's work to open it | 85 ms | 68 ms |
+| The compositor's work while Settings is dragged, per second | 1221 ms | 1021 ms |
+| Menu on screen: first time; again | 63-70 ms; 31-35 ms | 61-68 ms; 29-32 ms |
+| Private memory with the menu open; with Settings open | 6.3 MB; 11.1 MB | 6.4 MB; 11.4 MB (its title bar is now in its picture) |
+| Settings open and still, 4-5 s | 0 ms | 0 ms |
+| Left alone for a minute | 0.119% of one core (mostly the check's own hook), 2.68 MB committed | 0.129%, 2.64 MB |
+| Painting the glass (Linux, 400×600 menu; 2560×1440 board) | 8.5-10.7 ms; 53 ms | 8.7-9.2 ms; 48-49 ms |
+
+The first build had the window's own blur and the pane's at once: that took the compositor 1775 ms per second of dragging against 1334, which is why there is one at a time.

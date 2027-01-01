@@ -1,10 +1,11 @@
 // The small parts the Settings window is made of, shared by the board, the sidebar and the pages.
 //
-// One rule for colour: ink for content, the accent for what can be pressed or is chosen, and
-// green or red only for a state (charging, low, focus). One size for each kind of text.
+// One rule for colour: ink for content and levels, a full pill of it for the one that is chosen, the
+// accent for what is switched on, and green or red only for a state (charging, low, focus). What
+// colour there is besides comes through the glass. One size for each kind of text.
 import { Dir } from "dir.slint";
 import { TrackSlider } from "from_right.slint";
-import { Switch, Button, SpinBox, Palette } from "std-widgets.slint";
+import { SpinBox, Palette } from "std-widgets.slint";
 import { Glass } from "glass.slint";
 import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
 
@@ -15,14 +16,22 @@ export global Tone {
     out property <brush> dim: Palette.foreground.with-alpha(Glass.firm(self.dark ? 0.84 : 0.76));
     out property <brush> faint: Palette.foreground.with-alpha(self.dark ? 0.50 : 0.52);
     out property <brush> accent: Palette.accent-background;
-    // A pane on the glass: a shade under it so the text reads, lit from above, with a fine edge.
-    out property <brush> card: self.dark ? @linear-gradient(180deg, Glass.dark-top.with-alpha(0.50 - 0.44 * Glass.more) 0%, Glass.dark-bottom.with-alpha(0.58 - 0.48 * Glass.more) 100%) : @linear-gradient(180deg, Glass.light-top.with-alpha(0.77 - 0.47 * Glass.more) 0%, Glass.light-bottom.with-alpha(0.58 - 0.36 * Glass.more) 100%);
-    out property <brush> line: self.dark ? #ffffff22 : #ffffffe0;
+    // A group of settings on the glass: no glass of its own, only a little more light on it, so it
+    // lies above the window and below the panes.
+    out property <brush> card: self.dark ? @linear-gradient(180deg, Glass.dark-top.with-alpha(0.085 - 0.035 * Glass.more) 0%, Glass.dark-bottom.with-alpha(0.05 - 0.02 * Glass.more) 100%) : @linear-gradient(180deg, Glass.light-top.with-alpha(0.66 - 0.34 * Glass.more) 0%, Glass.light-bottom.with-alpha(0.46 - 0.24 * Glass.more) 100%);
+    out property <brush> line: self.dark ? #ffffff0d : #ffffff73;
+    // The one that is chosen, and what stands on it.
+    out property <brush> pick: self.dark ? #ffffffeb : #15171ceb;
+    out property <brush> pick-ink: self.dark ? #101216 : #ffffff;
+    // One that could be. On dark glass a light grey and not white: over a white page white would
+    // make it too light for its text.
+    out property <brush> spare: self.dark ? #b0b0b01f : Palette.foreground.with-alpha(0.055);
+    out property <brush> spare-over: self.dark ? #b0b0b038 : Palette.foreground.with-alpha(0.10);
     // Between two rows of a card.
     out property <brush> rule: self.dark ? #ffffff17 : #00000014;
     out property <brush> track: Palette.foreground.with-alpha(0.16);
     out property <brush> hover: Palette.foreground.with-alpha(0.06);
-    out property <brush> chosen: Palette.foreground.with-alpha(self.dark ? 0.12 : 0.09);
+    out property <brush> chosen: self.dark ? #b0b0b03d : #15171c1c;
     // Each state in a shade that reads on that theme's glass.
     out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.5 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.5 * Glass.more);
     out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.5 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.5 * Glass.more);
@@ -70,24 +79,83 @@ export component Press inherits Rectangle {
     @children
 }
 
-// A switch that carries its name for screen readers only.
-export component Toggle inherits Switch {
+// A button with a word on it: a pill like the one that is chosen when it is the one to press.
+export component Button inherits Press {
+    in property <string> text;
+    in property <bool> primary;
+    label: root.text;
+    ring: 16px;
+    min-width: max(64px, word.preferred-width + 32px);
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: 16px;
+    opacity: root.enabled ? 1 : 0.5;
+    background: root.primary ? Tone.pick : (root.has-hover ? Tone.spare-over : Tone.spare);
+    word := Text { width: 100%; height: 100%; text: root.text; font-size: 13px; font-weight: root.primary ? 600 : 400; color: root.primary ? Tone.pick-ink : Tone.ink; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// A switch: a white knob in a well of the glass, which fills with the accent when it is on. Its name
+// is for screen readers only.
+export component Toggle inherits Rectangle {
     in property <string> label;
-    text: "";
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    callback toggled();
+    function turn() { if root.enabled { root.checked = !root.checked; root.toggled(); } }
+    property <length> top: (root.height - 24px) / 2;
+    width: 42px;
+    min-height: 24px;
+    preferred-height: 24px;
+    vertical-stretch: 0;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: switch;
     accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.turn(); }
+    forward-focus: keys;
+    keys := FocusScope {
+        x: 0; width: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.turn(); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.turn(); } }
+    Rectangle {
+        y: root.top;
+        height: 24px;
+        border-radius: 12px;
+        background: root.checked ? Tone.accent : Palette.foreground.with-alpha((Tone.dark ? 0.20 : 0.17) + (ta.has-hover ? 0.06 : 0));
+        animate background { duration: 120ms; }
+    }
+    if keys.has-focus: Rectangle { x: -3px; y: root.top - 3px; width: root.width + 6px; height: 30px; border-radius: 15px; border-width: 2px; border-color: Tone.ink; }
+    Rectangle {
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        y: root.top + 3px;
+        width: ta.pressed ? 22px : 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: white;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000059;
+        animate x, width { duration: 140ms; easing: ease-out; }
+    }
 }
 
 export component Rule inherits Rectangle { height: 1px; background: Tone.rule; }
 
-// The light a pane catches: a line along its top edge, bright towards the left, and a weaker one
-// along the bottom.
+// The light a group catches: a line along its top edge, strongest left of the middle.
 export component Shine inherits Rectangle {
     in property <length> inset: 18px;
     width: 100%;
     height: 100%;
     Rectangle {
         x: root.inset; y: 0; height: 1px; width: max(0px, root.width - 2 * root.inset);
-        background: Tone.dark ? @linear-gradient(90deg, #ffffff00 0%, #ffffff80 16%, #ffffff30 58%, #ffffff00 100%) : @linear-gradient(90deg, #ffffff00 0%, #ffffff 20%, #ffffff 70%, #ffffff00 100%);
+        background: Tone.dark ? @linear-gradient(90deg, #ffffff00 0%, #ffffff3d 24%, #ffffff14 64%, #ffffff00 100%) : @linear-gradient(90deg, #ffffff00 0%, #ffffffd9 24%, #ffffff99 64%, #ffffff00 100%);
     }
 }
 
@@ -327,16 +395,16 @@ export component SetupChips inherits HorizontalLayout {
     for s[i] in Prefs.board-setups: Press { layout-order: Dir.at(i);
         label: s.name;
         height: 32px;
-        ring: 6px;
+        ring: 16px;
         max-width: 150px;
         clicked => { Prefs.setup-picked(i); }
         Rectangle {
-            border-radius: 6px;
-            background: s.active ? Tone.accent : Palette.foreground.with-alpha(parent.has-hover ? 0.15 : 0.09);
+            border-radius: 16px;
+            background: s.active ? Tone.pick : (parent.has-hover ? Tone.spare-over : Tone.spare);
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
-                Text { horizontal-alignment: Dir.start; text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; font-weight: s.active ? 600 : 400; color: s.active ? Palette.accent-foreground : Palette.foreground; }
+                Text { horizontal-alignment: Dir.start; text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; font-weight: s.active ? 600 : 400; color: s.active ? Tone.pick-ink : Tone.ink; }
             }
         }
     }
@@ -362,7 +430,7 @@ export component LayoutSample inherits HorizontalLayout {
 // ---------- A group of settings ----------
 export component Card inherits Rectangle {
     background: Tone.card;
-    border-radius: 14px;
+    border-radius: 16px;
     border-width: 1px;
     border-color: Tone.line;
     Shine {}
@@ -442,7 +510,8 @@ export component IconButton inherits Press {
     in property <string> icon;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
+    ring: 16px;
+    border-radius: 16px;
     background: root.has-hover ? Tone.hover : transparent;
     Glyph { text: root.icon; font-size: 14px; color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.3); }
 }

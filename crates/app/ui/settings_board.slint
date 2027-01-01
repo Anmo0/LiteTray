@@ -4,9 +4,9 @@
 // under them. A large one gets eight equal tiles that show more (the volume of each app, all of
 // today's prayers, every monitor) rather than the same few words in bigger boxes.
 import { Dir } from "dir.slint";
-import { Slider, Switch, Button, Palette } from "std-widgets.slint";
+import { Slider, Switch, Palette } from "std-widgets.slint";
 import { Prefs, Custom, BoardPlan, BoardBattery, PrayerTime } from "settings_state.slint";
-import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
+import { Tone, Button, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
 
 // Where the board's tiles lie. LiteTray paints them into the glass behind the window, as panes
 // that bend it; the tiles themselves then draw only what's on them.
@@ -23,7 +23,7 @@ component Pane inherits Rectangle {
     init => { root.tell(); }
     changed spot => { root.tell(); }
     background: Panes.painted ? transparent : Tone.card;
-    border-radius: 16px;
+    border-radius: 20px;
     border-width: Panes.painted ? 0px : 1px;
     border-color: Tone.line;
 }
@@ -40,9 +40,9 @@ component Tile inherits Pane {
     callback toggled(bool);
     Press {
         label: root.title;
-        ring: 16px;
+        ring: 20px;
         clicked => { Prefs.page = root.target; }
-        Rectangle { border-radius: 16px; background: Palette.foreground.with-alpha(parent.has-hover ? 0.04 : 0.0); animate background { duration: 120ms; } }
+        Rectangle { border-radius: 20px; background: Palette.foreground.with-alpha(parent.has-hover ? 0.04 : 0.0); animate background { duration: 120ms; } }
     }
     VerticalLayout {
         padding-left: root.big ? 20px : 16px;
@@ -166,7 +166,7 @@ export component PrayerList inherits Rectangle {
     for p[i] in Prefs.prayer-times: Rectangle {
         x: -10px; y: i * root.tall;
         width: root.width + 20px; height: root.tall;
-        border-radius: 8px;
+        border-radius: 12px;
         background: p.next ? Tone.chosen : transparent;
         HorizontalLayout {
             padding-left: 10px; padding-right: 10px;
@@ -341,9 +341,9 @@ component GeneralTile inherits VerticalLayout {
 component GeneralLine inherits Pane {
     Press {
         label: @tr("General");
-        ring: 16px;
+        ring: 20px;
         clicked => { Prefs.page = 0; }
-        Rectangle { border-radius: 16px; background: Palette.foreground.with-alpha(parent.has-hover ? 0.04 : 0.0); animate background { duration: 120ms; } }
+        Rectangle { border-radius: 20px; background: Palette.foreground.with-alpha(parent.has-hover ? 0.04 : 0.0); animate background { duration: 120ms; } }
     }
     HorizontalLayout {
         padding-left: 16px;
