@@ -7,7 +7,7 @@
 //! the layout back, and terminals are left alone (Ctrl+C there can
 //! interrupt a running program).
 
-use litetray_core::layout_fix::{convert, detect, Direction, KeyMap};
+use litetray_core::layout_fix::{convert, detect, put_back_at_end, put_back_once, same_text, Direction, KeyMap};
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -98,27 +98,53 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
 /// press that is over sooner is never seen. Two frames at 60 a second.
 const GAME_KEY: Duration = Duration::from_millis(34);
 
-/// Presses `mods`+`vk` `times` times: as one batch, or for a game one key after the other.
-fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize, game: bool) {
-    let mut v = Vec::new();
-    for m in mods {
-        v.push(key(*m, false));
+fn send(keys: &[INPUT]) {
+    unsafe {
+        SendInput(keys, std::mem::size_of::<INPUT>() as i32);
     }
-    for _ in 0..times {
-        v.push(key(vk, false));
-        v.push(key(vk, true));
+}
+
+/// `times` presses of `vk`, all at once.
+fn tap(vk: VIRTUAL_KEY, times: usize) {
+    send(&[key(vk, false), key(vk, true)].repeat(times));
+}
+
+/// Presses `mods`+`vk` `times` times as one batch.
+fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize) {
+    let down = mods.iter().map(|m| key(*m, false));
+    let up = mods.iter().rev().map(|m| key(*m, true));
+    send(&down.chain([key(vk, false), key(vk, true)].repeat(times)).chain(up).collect::<Vec<_>>());
+}
+
+/// Ctrl or Shift held down in a game, from a look at the keyboard before the next key to one
+/// after the last. Dropping it lets the key go, whatever happened in between.
+struct Held(VIRTUAL_KEY);
+
+impl Held {
+    fn new(vk: VIRTUAL_KEY) -> Held {
+        send(&[key(vk, false)]);
+        let held = Held(vk);
+        pump_sleep(GAME_KEY);
+        held
     }
-    for m in mods.iter().rev() {
-        v.push(key(*m, true));
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        send(&[key(self.0, true)]);
     }
-    for (i, keys) in v.chunks(if game { 1 } else { v.len() }).enumerate() {
-        if i > 0 {
-            pump_sleep(GAME_KEY);
-        }
-        unsafe {
-            SendInput(keys, std::mem::size_of::<INPUT>() as i32);
-        }
+}
+
+/// One press in a game. `quick`: this game is told of every key, so the press can be over at once.
+fn press(vk: VIRTUAL_KEY, quick: bool) {
+    if quick {
+        tap(vk, 1);
+    } else {
+        send(&[key(vk, false)]);
+        pump_sleep(GAME_KEY);
+        send(&[key(vk, true)]);
     }
+    pump_sleep(GAME_KEY);
 }
 
 /// Sleeps while still answering messages sent to the clipboard window (see `work`).
@@ -315,27 +341,140 @@ fn line_copy(owner: HWND) -> bool {
     }
 }
 
-/// Ctrl+C, then waits for the clipboard to change. None if nothing was copied.
-fn copy_selection(owner: HWND, game: bool) -> Option<String> {
-    let seq = unsafe { GetClipboardSequenceNumber() };
-    combo(&[VK_CONTROL], VIRTUAL_KEY(b'C' as u16), 1, game);
+/// What is on the clipboard once its number is no longer `seq`. None if that takes longer than `wait`.
+fn copied(owner: HWND, seq: u32, wait: Duration, settle: Duration) -> Option<String> {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(400) {
-        if unsafe { GetClipboardSequenceNumber() } != seq {
-            pump_sleep(Duration::from_millis(20));
-            return get_text(owner).filter(|t| !t.is_empty());
+    while unsafe { GetClipboardSequenceNumber() } == seq {
+        if start.elapsed() > wait {
+            return None;
         }
-        pump_sleep(Duration::from_millis(10));
+        pump_sleep(Duration::from_millis(5));
     }
-    None
+    pump_sleep(settle);
+    get_text(owner).filter(|t| !t.is_empty())
 }
 
-fn paste(owner: HWND, text: &str, game: bool) {
+const C: VIRTUAL_KEY = VIRTUAL_KEY(b'C' as u16);
+const V: VIRTUAL_KEY = VIRTUAL_KEY(b'V' as u16);
+
+/// Ctrl+C, then waits for the clipboard to change. None if nothing was copied.
+fn copy_selection(owner: HWND) -> Option<String> {
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    combo(&[VK_CONTROL], C, 1);
+    copied(owner, seq, Duration::from_millis(400), Duration::from_millis(20))
+}
+
+/// The same in a game.
+fn copy_in_game(owner: HWND, quick: bool, wait: Duration) -> Option<String> {
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    let ctrl = Held::new(VK_CONTROL);
+    if quick {
+        tap(C, 1);
+        return copied(owner, seq, wait, Duration::from_millis(5));
+    }
+    press(C, false);
+    drop(ctrl);
+    copied(owner, seq, wait, Duration::from_millis(5))
+}
+
+/// The first copy in a game also shows which kind it is. One that is told of every key answers a
+/// press that is over at once; one that looks at the keyboard once a frame never sees it (and
+/// nothing happens there), so it gets a longer one.
+fn first_copy_in_game(owner: HWND) -> Option<(String, bool)> {
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    {
+        let _ctrl = Held::new(VK_CONTROL);
+        tap(C, 1);
+        if let Some(t) = copied(owner, seq, Duration::from_millis(60), Duration::from_millis(5)) {
+            return Some((t, true));
+        }
+    }
+    copy_in_game(owner, false, Duration::from_millis(800)).map(|t| (t, false))
+}
+
+fn paste(owner: HWND, text: &str) {
     if set_text(owner, text) {
-        combo(&[VK_CONTROL], VIRTUAL_KEY(b'V' as u16), 1, game);
+        combo(&[VK_CONTROL], V, 1);
         // The target app reads the clipboard asynchronously; give it time before restoring.
         pump_sleep(Duration::from_millis(350));
     }
+}
+
+fn paste_in_game(owner: HWND, text: &str, quick: bool) {
+    if set_text(owner, text) {
+        let ctrl = Held::new(VK_CONTROL);
+        press(V, quick);
+        drop(ctrl);
+        pump_sleep(Duration::from_millis(350));
+    }
+}
+
+/// Puts `original` back where `converted` stands in a game's text box. Taking the letters back one
+/// key at a time took 7 seconds for 100 of them, so they are selected in one go. What was selected
+/// is copied and compared first: only the converted text is ever replaced.
+fn undo_in_game(owner: HWND, converted: &str, original: &str, mut quick: bool) -> bool {
+    let n = converted.chars().count();
+    let mut late = false;
+    let copy = |quick| copy_in_game(owner, quick, Duration::from_millis(400));
+    if quick {
+        {
+            let _shift = Held::new(VK_SHIFT);
+            // A window's queue holds 10,000 messages.
+            for part in (0..n).step_by(1000) {
+                tap(VK_LEFT, (n - part).min(1000));
+                pump_sleep(GAME_KEY);
+            }
+        }
+        match copy(true) {
+            Some(t) if same_text(&t, converted) => {
+                paste_in_game(owner, original, true);
+                return true;
+            }
+            Some(_) => {}
+            // Nothing got selected, or the game is stuck for a moment and copies only later. The
+            // careful way, then, and a late copy isn't taken for the answer to the next one.
+            None => (quick, late) = (false, true),
+        }
+    }
+    // One press each, however long the text is: back to the start of the line, then all of it.
+    let shift = Held::new(VK_SHIFT);
+    press(VK_HOME, quick);
+    drop(shift);
+    if late {
+        copy(false);
+    }
+    let line = copy(quick);
+    if let Some(t) = line.as_deref().and_then(|t| put_back_at_end(t, converted, original)) {
+        paste_in_game(owner, &t, quick);
+        return true;
+    }
+    let ctrl = Held::new(VK_CONTROL);
+    press(VIRTUAL_KEY(b'A' as u16), quick);
+    drop(ctrl);
+    let all = copy(quick);
+    if let Some(t) = all.as_deref().and_then(|t| put_back_once(t, converted, original)) {
+        paste_in_game(owner, &t, quick);
+        return true;
+    }
+    if all.is_some() {
+        press(VK_RIGHT, quick); // nothing stays selected
+    }
+    if quick || (all.is_some() && all != line) {
+        return false; // all of it was seen, and the converted text isn't in it (any more)
+    }
+    // A game that looks at the keyboard once a frame and knows neither of the two.
+    let shift = Held::new(VK_SHIFT);
+    for _ in 0..n {
+        press(VK_LEFT, false);
+    }
+    drop(shift);
+    let found = copy(false).is_some_and(|t| same_text(&t, converted));
+    if found {
+        paste_in_game(owner, original, false);
+    } else {
+        press(VK_RIGHT, false);
+    }
+    found
 }
 
 // ---------- windows ----------
@@ -360,7 +499,9 @@ fn switch_layout(h: HWND, hkl: isize) {
 struct Last {
     window: isize,
     original: String,
-    converted_chars: usize,
+    converted: String,
+    /// The game it was in is told of every key, so its keys can go out all at once.
+    quick: bool,
     back_to: isize,
 }
 
@@ -421,7 +562,8 @@ impl Worker {
         let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
         // Only selected text is converted (the owner selects first, then presses the shortcut).
         let game = foreground_is_fullscreen();
-        let Some(text) = copy_selection(self.owner, game).filter(|_| !line_copy(self.owner)) else {
+        let copy = if game { first_copy_in_game(self.owner) } else { copy_selection(self.owner).map(|t| (t, false)) };
+        let Some((text, quick)) = copy.filter(|_| !line_copy(self.owner)) else {
             restore_clipboard(self.owner, &saved);
             return Outcome::Skipped("nothing selected");
         };
@@ -445,10 +587,14 @@ impl Worker {
             restore_clipboard(self.owner, &saved);
             return Outcome::Skipped("nothing to change");
         }
-        paste(self.owner, &out, game);
+        if game {
+            paste_in_game(self.owner, &out, quick);
+        } else {
+            paste(self.owner, &out);
+        }
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, hkl);
-        self.last = Some(Last { window: fg.0 as isize, original: text, converted_chars: out.chars().count(), back_to: back });
+        self.last = Some(Last { window: fg.0 as isize, original: text, converted: out, quick, back_to: back });
         Outcome::Converted(dir)
     }
 
@@ -465,10 +611,18 @@ impl Worker {
             self.last = Some(last);
             return Outcome::Skipped("clipboard busy");
         };
-        let game = foreground_is_fullscreen();
-        combo(&[VK_SHIFT], VK_LEFT, last.converted_chars, game);
-        pump_sleep(Duration::from_millis(30));
-        paste(self.owner, &last.original, game);
+        if foreground_is_fullscreen() {
+            if !undo_in_game(self.owner, &last.converted, &last.original, last.quick) {
+                restore_clipboard(self.owner, &saved);
+                // Pressed again, it takes the careful way.
+                self.last = Some(Last { quick: false, ..last });
+                return Outcome::Skipped("text changed");
+            }
+        } else {
+            combo(&[VK_SHIFT], VK_LEFT, last.converted.chars().count());
+            pump_sleep(Duration::from_millis(30));
+            paste(self.owner, &last.original);
+        }
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, last.back_to);
         Outcome::Undone
