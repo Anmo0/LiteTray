@@ -149,6 +149,19 @@ fn blur(c: &Compositor, lens: Option<Lens>) -> Result<CompositionBrush> {
 /// The call isn't documented (nor is ADR 0002's); TranslucentTB and others rely on it. The
 /// documented system backdrop turns flat grey whenever the window isn't in front.
 pub fn behind_window(hwnd: HWND, on: bool) -> bool {
+    const BLUR_BEHIND: u32 = 3;
+    let on = on && crate::sys::transparency();
+    accent(hwnd, if on { BLUR_BEHIND } else { 0 }, 0) && on
+}
+
+/// Has Windows show what lies behind `hwnd` as it is wherever its picture is see-through, for a
+/// window that has a `Pane` right under it: a second blur over the pane's would only cost.
+pub fn clear_window(hwnd: HWND) -> bool {
+    const SEE_THROUGH: u32 = 2;
+    accent(hwnd, SEE_THROUGH, 2)
+}
+
+fn accent(hwnd: HWND, state: u32, flags: u32) -> bool {
     #[repr(C)]
     struct Policy {
         state: u32,
@@ -164,14 +177,12 @@ pub fn behind_window(hwnd: HWND, on: bool) -> bool {
     }
     type Set = unsafe extern "system" fn(HWND, *mut Data) -> BOOL;
     const ACCENT_POLICY: u32 = 19;
-    const BLUR_BEHIND: u32 = 3;
-    let on = on && crate::sys::transparency();
     unsafe {
         let Some(set) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("SetWindowCompositionAttribute"))) else { return false };
         let set: Set = std::mem::transmute(set);
-        let mut policy = Policy { state: if on { BLUR_BEHIND } else { 0 }, flags: 0, colour: 0, animation: 0 };
+        let mut policy = Policy { state, flags, colour: 0, animation: 0 };
         let mut data = Data { what: ACCENT_POLICY, policy: &mut policy, size: std::mem::size_of::<Policy>() };
-        set(hwnd, &mut data).as_bool() && on
+        set(hwnd, &mut data).as_bool()
     }
 }
 

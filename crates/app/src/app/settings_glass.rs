@@ -311,8 +311,10 @@ fn work(rx: Receiver<Ask>) {
             win.global::<Panes>().set_painted(true);
             if !g.uncloaked {
                 g.uncloaked = true;
-                after(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
-                settings_frame::soon(id);
+                after(Duration::from_millis(60), move || {
+                    settings_frame::open();
+                    attribute(id, DWMWA_CLOAK, 0);
+                });
             }
         });
     }
