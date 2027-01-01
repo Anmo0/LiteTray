@@ -122,13 +122,9 @@ struct Held(VIRTUAL_KEY);
 
 impl Held {
     fn new(vk: VIRTUAL_KEY) -> Held {
-        Held::shortly(vk, GAME_KEY)
-    }
-
-    fn shortly(vk: VIRTUAL_KEY, before: Duration) -> Held {
         send(&[key(vk, false)]);
         let held = Held(vk);
-        pump_sleep(before);
+        pump_sleep(GAME_KEY);
         held
     }
 }
@@ -416,16 +412,16 @@ fn paste_in_game(owner: HWND, text: &str, quick: bool) {
 /// Puts `original` back where `converted` stands in a game's text box. Taking the letters back one
 /// key at a time took 7 seconds for 100 of them, so they are selected in one go. What was selected
 /// is copied and compared first: only the converted text is ever replaced.
-fn undo_in_game(owner: HWND, converted: &str, original: &str, quick: bool) -> bool {
+fn undo_in_game(owner: HWND, converted: &str, original: &str, mut quick: bool) -> bool {
     let n = converted.chars().count();
+    let mut late = false;
     if quick {
         {
-            // One frame is enough here: should Shift come too late, the copy shows it.
-            let _shift = Held::shortly(VK_SHIFT, GAME_KEY / 2);
+            let _shift = Held::new(VK_SHIFT);
             // A window's queue holds 10,000 messages.
             for part in (0..n).step_by(1000) {
                 tap(VK_LEFT, (n - part).min(1000));
-                pump_sleep(GAME_KEY / 2);
+                pump_sleep(GAME_KEY);
             }
         }
         match copy_in_game(owner, true) {
@@ -434,18 +430,18 @@ fn undo_in_game(owner: HWND, converted: &str, original: &str, quick: bool) -> bo
                 return true;
             }
             Some(_) => {}
-            // It answers every press, so it is stuck right now. What it copies later must not be
-            // taken for the answer to another question.
-            None => {
-                press(VK_RIGHT, true);
-                return false;
-            }
+            // Nothing got selected, or the game is stuck for a moment and copies only later. The
+            // careful way, then, and a late copy isn't taken for the answer to the next one.
+            None => (quick, late) = (false, true),
         }
     }
     // One press each, however long the text is: back to the start of the line, then all of it.
     let shift = Held::new(VK_SHIFT);
     press(VK_HOME, quick);
     drop(shift);
+    if late {
+        copy_in_game(owner, false);
+    }
     let line = copy_in_game(owner, quick);
     if let Some(t) = line.as_deref().and_then(|t| put_back_at_end(t, converted, original)) {
         paste_in_game(owner, &t, quick);
