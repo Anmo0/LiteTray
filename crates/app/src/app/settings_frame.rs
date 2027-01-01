@@ -13,7 +13,7 @@
 //! window by itself: maximizing, minimizing), the window's own blur is back.
 
 use crate::*;
-use litetray::live_glass::{behind_window, clear_window, Pane};
+use litetray::live_glass::{behind_window, Pane};
 use litetray_core::glass::Lens;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -93,7 +93,7 @@ pub(super) fn open() {
         f.opened = true;
         if f.lay() {
             f.there = true;
-            clear_window(HWND(f.hwnd as _));
+            behind_window(HWND(f.hwnd as _), false);
         }
     });
 }
@@ -282,7 +282,7 @@ unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, 
         }
         WM_TIMER if wp.0 == FADED => {
             let _ = KillTimer(Some(h), FADED);
-            with(|f| f.there && clear_window(h));
+            with(|f| f.there.then(|| behind_window(h, false)));
             return LRESULT(0);
         }
         WM_NCDESTROY => end(),
