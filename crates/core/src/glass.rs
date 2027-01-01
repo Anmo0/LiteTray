@@ -91,7 +91,8 @@ impl Lens {
     pub fn colours(&self) -> [[f32; 4]; 3] {
         let grey = [0.2126, 0.7152, 0.0722].map(|v| v * (1.0 - self.colour));
         std::array::from_fn(|to| {
-            let own: [f32; 3] = std::array::from_fn(|from| (grey[from] + if from == to { self.colour } else { 0.0 }) * if self.dark { WARM[to] } else { 1.0 });
+            let hue = if self.dark { HUE[to] } else { [0.0; 3] };
+            let own: [f32; 3] = std::array::from_fn(|from| grey[from] + if from == to { self.colour } else { 0.0 } + hue[from]);
             if self.dark { [own[0], own[1], own[2], 0.0] } else { [-own[0], -own[1], -own[2], 1.0] }
         })
     }
@@ -106,9 +107,10 @@ impl Lens {
     }
 }
 
-/// What dark glass lets through of red, green and blue: a little less green, or the yellow of a lamp
-/// or a sun turns olive as it darkens, and white goes a dull grey.
-const WARM: [f32; 3] = [1.0, 0.90, 1.0];
+/// What dark glass adds to red, green and blue, from the red, green and blue behind it. Yellow has less
+/// green, or that of a lamp or a sun turns olive as it darkens; and a white page makes a cool grey, not
+/// a dull one.
+const HUE: [[f32; 3]; 3] = [[0.0, 0.0, -0.06], [-0.17, 0.0, 0.12], [0.0; 3]];
 
 /// What stands in for the screen where there is no blur.
 fn solid_ground(dark: bool) -> f32 {
@@ -146,7 +148,10 @@ impl Look {
         match self.tint {
             Some(c) => (dyed(black, c), dyed(white, c)),
             // A breath of blue in the dark, as in the app's cards.
-            None if self.dark => ([0.95, 1.0, 1.25].map(|t| (black * t).min(1.0)), [0.95, 1.0, 1.25].map(|t| white * (1.0 + (t - 1.0) * clear.less()))),
+            None if self.dark => {
+                let low = [0.85, 0.9, 1.35].map(|t| black * t);
+                (low, low.map(|v| v + white - black))
+            }
             // And the coolness of daylight in the light; both ends move together, as one see-through
             // colour can only do.
             None => {
@@ -324,8 +329,8 @@ impl Material {
             depth: 34.0 * scale,
             range: Default::default(),
             edge: if dark { 0.80 } else { 0.62 },
-            spark: if dark { 0.85 } else { 1.0 },
-            sky: if dark { 0.055 } else { 0.30 },
+            spark: if dark { 0.95 } else { 1.0 },
+            sky: if dark { 0.075 } else { 0.30 },
             pool: if dark { 0.30 } else { 0.34 },
             shadow: if dark { 0.40 } else { 0.22 },
             shadow_size: 20.0 * scale,
@@ -408,7 +413,7 @@ impl Material {
         (c0, c1) = (mix(c0, rim.0, clear), mix(c1, rim.1, clear));
         // The light from above catches it, strongest left of the middle, and comes out again below.
         let across = gauss((at.along + 0.30) / 0.80);
-        let spark = self.spark * gauss((depth - 0.5 * w) / (0.62 * w)) * (near * near * (0.25 + 0.75 * across) + 0.42 * far * far * (0.35 + 0.65 * gauss((at.along - 0.35) / 0.7)));
+        let spark = self.spark * gauss((depth - 0.5 * w) / (0.62 * w)) * (LINE + near * near * (0.25 + 0.75 * across) + 0.42 * far * far * (0.35 + 0.65 * gauss((at.along - 0.35) / 0.7)));
         (mix(c0, [1.0; 3], spark), mix(c1, [1.0; 3], spark))
     }
 
@@ -429,6 +434,8 @@ impl Material {
 
 /// The light comes from above, a little from the left.
 const LIGHT: (f32, f32) = (-0.34, -0.94);
+/// The line of light all around, so a pane has an edge over black too.
+const LINE: f32 = 0.13;
 /// How wide the rim is, at 100% scaling.
 const RIM: f32 = 12.0;
 /// How much of the light in the edge spreads into the pane beside it.
@@ -957,8 +964,7 @@ mod tests {
             for lens in [50, 100].map(|c| Clear::new(c).lens(dark).unwrap()) {
                 assert!(lens.through([0.0; 3]).iter().all(|v| v.abs() < 1e-5), "black stays black");
                 let white = lens.through([1.0; 3]);
-                // Dark glass takes a little of the green; never more light than there was.
-                assert!(white.iter().all(|v| *v <= 1.0 + 1e-5 && *v > if dark { 0.88 } else { 0.9999 }), "{white:?}");
+                assert!(white.iter().all(|v| *v <= 1.0 + 1e-5 && *v > 0.93), "white stays white: {white:?}");
             }
         }
     }

@@ -25,6 +25,8 @@ const BUTTON: i32 = 46;
 /// Windows' rounding of a window's corners.
 const ROUND: f32 = 8.0;
 const TIMER: usize = 0x4C54;
+/// What the taskbar sends a window to show its title bar's menu (not in the headers).
+const POPUP_SYSTEM_MENU: u32 = 0x313;
 /// How long Windows takes to move a window by itself.
 const SETTLE_MS: u32 = 280;
 
@@ -211,6 +213,11 @@ unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, 
             if with(|f| std::mem::take(&mut f.down)) == Some(button_of(wp.0)) {
                 press(button_of(wp.0));
             }
+            return LRESULT(0);
+        }
+        // Windows looks for a title bar of its own before it shows that one's menu.
+        WM_NCRBUTTONUP if wp.0 as u32 == HTCAPTION => {
+            let _ = PostMessageW(Some(h), POPUP_SYSTEM_MENU, WPARAM(0), lp);
             return LRESULT(0);
         }
         WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {

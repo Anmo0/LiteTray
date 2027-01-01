@@ -1,6 +1,6 @@
 // The small parts the Settings window is made of, shared by the board, the sidebar and the pages.
 //
-// One rule for colour: ink for content and levels, a white pill for the one that is chosen, the
+// One rule for colour: ink for content and levels, a full pill of it for the one that is chosen, the
 // accent for what is switched on, and green or red only for a state (charging, low, focus). What
 // colour there is besides comes through the glass. One size for each kind of text.
 import { Dir } from "dir.slint";
@@ -21,8 +21,8 @@ export global Tone {
     out property <brush> card: self.dark ? @linear-gradient(180deg, Glass.dark-top.with-alpha(0.085 - 0.035 * Glass.more) 0%, Glass.dark-bottom.with-alpha(0.05 - 0.02 * Glass.more) 100%) : @linear-gradient(180deg, Glass.light-top.with-alpha(0.66 - 0.34 * Glass.more) 0%, Glass.light-bottom.with-alpha(0.46 - 0.24 * Glass.more) 100%);
     out property <brush> line: self.dark ? #ffffff0d : #ffffff73;
     // The one that is chosen, and what stands on it.
-    out property <brush> pick: self.dark ? #ffffffeb : #fffffff5;
-    out property <brush> pick-ink: #101216;
+    out property <brush> pick: self.dark ? #ffffffeb : #15171ceb;
+    out property <brush> pick-ink: self.dark ? #101216 : #ffffff;
     // One that could be.
     out property <brush> spare: Palette.foreground.with-alpha(self.dark ? 0.08 : 0.055);
     out property <brush> spare-over: Palette.foreground.with-alpha(self.dark ? 0.15 : 0.10);
@@ -30,7 +30,7 @@ export global Tone {
     out property <brush> rule: self.dark ? #ffffff17 : #00000014;
     out property <brush> track: Palette.foreground.with-alpha(0.16);
     out property <brush> hover: Palette.foreground.with-alpha(0.06);
-    out property <brush> chosen: self.dark ? #ffffff26 : #ffffffa6;
+    out property <brush> chosen: self.dark ? #ffffff26 : #15171c24;
     // Each state in a shade that reads on that theme's glass.
     out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.5 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.5 * Glass.more);
     out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.5 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.5 * Glass.more);
