@@ -26,7 +26,7 @@ Settings → General → **Language**. Everything changes at once, with no resta
 ### The panel
 Click the tray icon for what you change during the day, in the same glass as Settings: the volume and where the sound goes, a slider for each app, brightness, batteries and Keep Awake. The apps that play now stand first, as many as fit, and *All apps* opens the rest. Press the name of a part (Sound, Display, Batteries) to open its page in Settings; `Esc` goes back or closes.
 
-<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries and Keep Awake" width="440"></p>
+<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries, Keep Awake, your own buttons and Close LiteTray" width="440"></p>
 
 ### Make it yours
 Settings → **Customise** decides what shows and in which order. Every list there has a small picture of the result beside it, and each part of the page has an *Original* button that puts it back as it came (and then *Undo*). An update never changes what you see: until you change something, everything looks as it always did.
