@@ -313,19 +313,20 @@ component Readout inherits HorizontalLayout {
 component BarPicture inherits Desk {
     height: 58px;
     property <length> counter: [12px, 15px, 18px][Prefs.counter-size];
+    property <bool> tight: Room.column < 580px;
     Rectangle {
         y: parent.height - self.height;
         height: 44px;
         background: Tone.dark ? #0b0d14b8 : #ffffffb0;
-        HorizontalLayout {
-            x: Dir.x(14px, self.width, parent.width);
+        readouts := HorizontalLayout {
+            x: Dir.x(root.tight ? 10px : 14px, self.width, parent.width);
             width: self.preferred-width;
-            spacing: 18px;
+            spacing: root.tight ? 14px : 18px;
             for p[i] in Custom.taskbar: HorizontalLayout {
                 layout-order: Dir.at(i);
                 spacing: 12px;
                 if p.shown && p.id == 0: HorizontalLayout {
-                    spacing: 12px;
+                    spacing: root.tight ? 8px : 12px;
                     for b[k] in Prefs.batteries: HorizontalLayout {
                         layout-order: Dir.at(k);
                         if b.in-tray && b.gauge.level >= 0: Readout { icon: b.gauge.device; text: b.gauge.level + "%"; }
@@ -335,8 +336,8 @@ component BarPicture inherits Desk {
                 if p.shown && p.id == 2: Readout { icon: p.icon; text: Prefs.pomodoro-time; tint: Tone.of(Prefs.pomodoro-tone); size: root.counter; }
             }
         }
-        // The clock's end.
-        VerticalLayout { x: Dir.x(parent.width - 52px, self.width, parent.width); width: 38px; alignment: center; spacing: 5px; Pale { height: 4px; strength: 0.5; } Pale { height: 4px; strength: 0.3; } }
+        // The clock's end, where there is room for it.
+        VerticalLayout { visible: readouts.preferred-width < parent.width - 84px; x: Dir.x(parent.width - 52px, self.width, parent.width); width: 38px; alignment: center; spacing: 5px; Pale { height: 4px; strength: 0.5; } Pale { height: 4px; strength: 0.3; } }
     }
 }
 
