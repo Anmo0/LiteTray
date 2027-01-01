@@ -19,21 +19,3 @@ sub("app/settings_glass.rs",("    pub(crate) fn tile_placed(&mut self, n: usize,
  ("        let _ = g.tx.send(Ask {","        crate::app::demo::note(format!(\"ask {gen} page {} panes {}\", p.get_page(), panes.len()));\n        let _ = g.tx.send(Ask {"),
  ("            g.shown_gen = gen;\n","            g.shown_gen = gen;\n            crate::app::demo::note(format!(\"shown {gen}\"));\n"))
 
-if sys.argv[1:]!=["old"] and os.path.exists(a+"app/settings_frame.rs"):
-    # An experiment: the ways to a window that is clear where its picture is.
-    sub("live_glass.rs",("    accent(hwnd, SEE_THROUGH, 2)\n","""    match std::env::var("LITETRAY_CLEAR").unwrap_or_default().as_str() {
-        "b" | "e" => unsafe {
-            use windows::Win32::Graphics::{Dwm::*, Gdi::*};
-            let r = CreateRectRgn(0, 0, -1, -1);
-            let b = DWM_BLURBEHIND { dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION, fEnable: true.into(), hRgnBlur: r, fTransitionOnMaximized: false.into() };
-            let ok = DwmEnableBlurBehindWindow(hwnd, &b).is_ok();
-            let _ = DeleteObject(r.into());
-            crate::paths::log(&format!("clear by region {ok}"));
-            accent(hwnd, 0, 0)
-        },
-        "c" => accent_in(hwnd, SEE_THROUGH, 2, 0x0100_0000),
-        "d" => accent(hwnd, 0, 0),
-        _ => accent(hwnd, SEE_THROUGH, 2),
-    }
-"""),("fn accent(hwnd: HWND, state: u32, flags: u32) -> bool {","fn accent(hwnd: HWND, state: u32, flags: u32) -> bool { accent_in(hwnd, state, flags, 0) }\nfn accent_in(hwnd: HWND, state: u32, flags: u32, colour: u32) -> bool {"),
-    ("let mut policy = Policy { state, flags, colour: 0, animation: 0 };","let mut policy = Policy { state, flags, colour, animation: 0 };"))

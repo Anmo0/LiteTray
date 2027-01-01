@@ -318,7 +318,7 @@ def look():
         for w in ("dusk","bright","dark","busy","white"):
             ground(w); a.menu(f"{exe}-{what}-{w}-menu"); a.shut()
             a.key(0x11,0x12,0x26); time.sleep(.8); shot(f"{exe}-{what}-{w}-notice",(560,760,1360,1031)); time.sleep(1.5)
-        a.post(STRIP,a.strip() or 0,0); time.sleep(2); w=a.win("LiteTray Batteries"); w and shot(f"{exe}-{what}-card",[w[3][0]-20,w[3][1]-20,w[3][2]+20,w[3][3]+20]); a.post(STRIP,a.strip() or 0,0); time.sleep(1)
+        ground("bright" if light else "dusk"); a.post(STRIP,a.strip() or 0,0); time.sleep(2); w=a.win("LiteTray Batteries"); w and shot(f"{exe}-{what}-card",[w[3][0]-20,w[3][1]-20,w[3][2]+20,w[3][3]+20]); a.post(STRIP,a.strip() or 0,0); time.sleep(1)
         ground("dusk"); a.settings(980,760,x=300,y=120,page=1)
         for w in ("dusk","bright","dark","busy"):
             ground(w); u.SetForegroundWindow(a.sw[0]); time.sleep(.5); a.pic(f"{exe}-{what}-{w}-settings")
@@ -410,9 +410,9 @@ def cost():
     k.OpenProcess.restype=W.HANDLE; k.GetProcessTimes.argtypes=[W.HANDLE]+[C.c_void_p]*4; k.CloseHandle.argtypes=[W.HANDLE]
     def cpu(pid):
         h=k.OpenProcess(0x1000,0,pid); t=[W.FILETIME() for _ in range(4)]; k.GetProcessTimes(h,*[C.byref(x) for x in t]); k.CloseHandle(h); return sum((x.dwHighDateTime<<32|x.dwLowDateTime) for x in t[2:])/1e4
-    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]; V=[("main",None),("new",None),("new","1")]; allo={}
+    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]; V=[("main",None),("new",None)]; allo={}
     for turn in range(3):
-        for exe,one in V[turn:]+V[:turn]:
+        for exe,one in V[turn%2:]+V[:turn%2]:
             n=exe+("-one" if one else ""); os.environ.pop("LITETRAY_ONE",None)
             if one: os.environ["LITETRAY_ONE"]="1"
             a=App(f"cost-{n}-{turn}",conf("en"),exe,wait=6); ms=[]; mv=[]; op=[]
