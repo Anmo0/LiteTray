@@ -50,6 +50,21 @@ pub fn beside_taskbar(size: (i32, i32), at: (i32, i32), monitor: Rect, work: Rec
     }
 }
 
+/// Whether a window with this `style` (GWL_STYLE) is a full-screen app, as games are: it has no
+/// title bar and covers its whole monitor.
+///
+/// A maximised window is not one. Apps that draw their own title bar may drop Windows' (ChatGPT
+/// does, only while maximised), and where the taskbar hides itself, or isn't on that monitor, a
+/// maximised window covers all of it too. It still has the border to drag its size with, which
+/// full-screen windows don't.
+pub fn is_fullscreen(style: u32, window: Rect, monitor: Rect) -> bool {
+    const CAPTION: u32 = 0x00C0_0000;
+    const MAXIMIZED: u32 = 0x0100_0000;
+    const SIZING_BORDER: u32 = 0x0004_0000;
+    let maximized_app = style & MAXIMIZED != 0 && style & SIZING_BORDER != 0;
+    style & CAPTION != CAPTION && !maximized_app && window.0 <= monitor.0 && window.1 <= monitor.1 && window.2 >= monitor.2 && window.3 >= monitor.3
+}
+
 /// Where a popup may really go when it is about to move or change its size: never past an edge of
 /// `work` (its bottom as from `popup_bottom`), so never behind the taskbar. `was` is where it
 /// stands, `to` what is asked for: x, y, width, height. One that only changes its size keeps the
@@ -110,6 +125,25 @@ pub fn flyout_x(anchor: Rect, width: i32, work: Rect, gap: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_screen_is_a_game_and_not_a_maximised_app() {
+        const SCREEN: Rect = (0, 0, 2560, 1440);
+        // A game without a border (WS_POPUP), on the main and on a side screen.
+        assert!(is_fullscreen(0x9400_0000, SCREEN, SCREEN));
+        assert!(is_fullscreen(0x9400_0000, (-1920, 200, 0, 1280), (-1920, 200, 0, 1280)));
+        // A game that is maximised as well, and a browser after F11: no sizing border either way.
+        assert!(is_fullscreen(0x9500_0000, SCREEN, SCREEN));
+        assert!(is_fullscreen(0x1603_0000, SCREEN, SCREEN));
+        // ChatGPT as its window was measured: with a title bar, and maximised without one. The
+        // taskbar hides itself, so maximised is the whole monitor.
+        assert!(!is_fullscreen(0x14C7_0000, (308, 129, 1398, 902), SCREEN));
+        assert!(!is_fullscreen(0x1507_0000, SCREEN, SCREEN));
+        // Maximised with the frame past the edges, as most apps are.
+        assert!(!is_fullscreen(0x15CF_0000, (-8, -8, 2568, 1448), SCREEN));
+        // The taskbar is there, so not all of the monitor is covered.
+        assert!(!is_fullscreen(0x9400_0000, (0, 0, 2560, 1392), SCREEN));
+    }
 
     #[test]
     fn arabic_hidden_icon_bug_falls_back_to_click_side() {
