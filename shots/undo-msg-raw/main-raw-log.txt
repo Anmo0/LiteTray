@@ -1,0 +1,13 @@
+start: tray
+start: hotkeys
+start: monitors
+start: audio refresh
+start: event loop
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+on_audio
+layout fix: converted ToArabic
+layout fix: undone
+layout fix: converted ToArabic
+on_batteries [Status { key: "viper", name: "Viper V3 Pro", kind: Mouse, level: Unknown }, Status { key: "nova7", name: "Arctis Nova 7", kind: Headset, level: Unknown }]
+layout fix: undone
