@@ -368,12 +368,12 @@ def taking():
     says(a,"Ctrl+Alt+J (new)",CTRL,ALT,0x4A); says(a,"Ctrl+Alt+S (old)",CTRL,ALT,0x53)
     u.SetForegroundWindow(a.sw[0])
     a.click(*S("mute")); time.sleep(.4); old=a.read(); a.key(CTRL,ALT,0x4A); time.sleep(.8); a.say("the same for Mute:",[l for l in a.read() if l not in old]); a.pic("4-own-clash")
-    a.ctl("Use it here instead",380,ROW["mute"]+23); a.pic("5-moved"); says(a,"Ctrl+Alt+J mutes",CTRL,ALT,0x4A)
+    a.ctl("Use it here instead",380,ROW["mute"]+35); a.pic("5-moved"); says(a,"Ctrl+Alt+J mutes",CTRL,ALT,0x4A)
     a.ctl("Mute: original",OX,ROW["mute"]); a.ctl("Next setup: original",OX,ROW["cycle"]); a.pic("6-originals"); says(a,"Ctrl+Alt+S again",CTRL,ALT,0x53)
     a.ctl("clear Undo",CX,ROW["undo"]); a.pic("7-cleared"); a.ctl("Undo: original",OX,ROW["undo"])
     for what,keys in [("Ctrl+V",(CTRL,0x56)),("K alone",(0x4B,)),("Shift+K",(SHIFT,0x4B)),("volume key",(0xAF,))]:
         u.SetForegroundWindow(a.sw[0]); a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(*keys); time.sleep(.5); a.say(what,[l for l in a.read() if l not in old]); a.pic("8-"+what.replace(" ","-").replace("+","-")); a.key(0x1B); time.sleep(.4)
-    a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(CTRL,0x47); time.sleep(.7); a.say("Ctrl+G",[l for l in a.read() if l not in old]); a.pic("9-common")
+    a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(CTRL,0x47); time.sleep(.7); a.say("Ctrl+G",[l for l in a.read() if l not in old]); a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(CTRL,0x53); time.sleep(.7); a.say("Ctrl+S",[l for l in a.read() if l not in old]); a.pic("9-common")
     a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(0x7C); time.sleep(.7); a.say("F13",[l for l in a.read() if l not in old])
     a.click(*S("mic")); time.sleep(.4); a.key(0x1B); time.sleep(.4); a.pic("10-esc"); says(a,"Ctrl+Alt+S after Esc",CTRL,ALT,0x53)
     # Away while it listens: another window, closing, the end of the process.
@@ -395,7 +395,7 @@ def taken():
         says(a,"Ctrl+Alt+S, the other program's",CTRL,ALT,0x53)
         h.kill(); time.sleep(3); a.pic(m+"-4-freed"); says(a,"Ctrl+Alt+S once it closed",CTRL,ALT,0x53); u.SetForegroundWindow(a.sw[0])
         # And with Settings shut: a change of window in front is enough.
-        h=holder("3:86"); a.stop(); a=App("later-"+lang,conf(lang),wait=6); says(a,"Ctrl+Alt+V, taken",CTRL,ALT,0x56); h.kill(); a.click(1700,300); time.sleep(.5); p=subprocess.Popen(["notepad.exe"]); time.sleep(3); says(a,"Ctrl+Alt+V once free",CTRL,ALT,0x56); p.kill(); a.stop()
+        h=holder("3:77"); a.stop(); a=App("later-"+lang,conf(lang),wait=6); says(a,"Ctrl+Alt+M, taken",CTRL,ALT,0x4D); h.kill(); a.click(1700,300); time.sleep(.5); p=subprocess.Popen(["notepad.exe"]); time.sleep(3); says(a,"Ctrl+Alt+M once free",CTRL,ALT,0x4D); p.kill(); a.stop()
 def tops():
     o=[]
     @C.WINFUNCTYPE(C.c_bool,H,W.LPARAM)
@@ -424,7 +424,7 @@ def add():
     a.click(*at(B["program"],y)); time.sleep(.25); a.pic("1-programs-at-once"); time.sleep(6); a.pic("2-programs"); kbd("regi"); time.sleep(1.5); a.pic("3-search"); kbd("xx"); time.sleep(.8); a.pic("3-none")
     for _ in range(2): a.key(8)
     time.sleep(.5); old=a.read(); a.key(13); time.sleep(1.2); a.say("first of the search:",[l for l in a.read() if l not in old]); a.pic("4-added")
-    y2=y+64; a.click(*at(B["website"],y2)); time.sleep(.6); a.pic("5-website"); kbd("not a site"); a.key(13); time.sleep(.6); a.pic("6-refused"); a.key(CTRL,0x41); kbd("github.com"); old=a.read(); a.key(13); time.sleep(5); a.say("website:",[l for l in a.read() if l not in old]); a.pic("7-website-added")
+    y2=y+109; a.click(*at(B["website"],y2)); time.sleep(.6); a.pic("5-website"); kbd("not a site"); a.key(13); time.sleep(.6); a.pic("6-refused"); a.key(CTRL,0x41); kbd("github.com"); old=a.read(); a.key(13); time.sleep(5); a.say("website:",[l for l in a.read() if l not in old]); a.pic("7-website-added")
     y3=y2+64; a.click(*at(B["folder"],y3)); time.sleep(3); a.say("dialog",[w for w in a.windows()]); shot("8-folder-dialog"); kbd("C:\\Windows"); a.key(13); time.sleep(1.5); shot("8-folder-dialog-2")
     for _ in range(3):
         if [w for w in a.windows() if w[1]=="#32770"]: a.key(13); time.sleep(1.2)
@@ -433,11 +433,11 @@ def add():
     json.dump(a.read(),open(out+"/add.json","w")); a.menu("12-menu"); a.stop()
 def press():
     """The buttons in the menu, pressed: both ways of opening."""
-    prepare(); theme(0); more="".join(btn(*b) for b in [("Notepad","program",W_+"System32\\notepad.exe"),("Fonts folder","folder","C:\\Windows\\Fonts"),("A site","site","https://example.com"),("Gone game","program","C:\\Games\\gone.exe")])
+    prepare(); theme(0); more="".join(btn(*b) for b in [("Notepad","program",W_+"System32\\notepad.exe"),("Fonts folder","folder","C:\\Windows\\Fonts"),("Gone game","program","C:\\Games\\gone.exe"),("A site","site","https://example.com")])
     for plain in (0,1):
         if plain: os.environ["LITETRAY_PLAIN"]="1"
         a=App(f"press-{plain}",conf("en")+more); 
-        for i,what in enumerate(["notepad","folder","site","gone"]):
+        for i,what in enumerate(["notepad","folder","gone","site"]):
             a.post(FLY); w=a.win("LiteTray"); time.sleep(1); r=a.win("LiteTray")[3]
             if i==0: shot(f"{plain}-menu",(r[0]-20,r[1]-20,SW,SH)); a.say("menu",r)
             x=r[0]+(r[2]-r[0])*(2*i+1)/8; y_=r[3]-50

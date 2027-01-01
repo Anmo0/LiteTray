@@ -1,3 +1,3 @@
-what=["taking","taken","add","press","arrange","board","idle"]
+what=["taking","taken","add","press","arrange","board","same"]
 reuse=
-test=0
+test=1
