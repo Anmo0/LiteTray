@@ -84,7 +84,7 @@ impl App {
         let sidebar = (p.get_style() == 0).then(lang::arabic);
         // The same places as in settings_board.slint.
         let panes = match (p.get_style(), p.get_page() < 0) {
-            (1, true) => self.board_tiles.iter().enumerate().filter(|(n, t)| t.2 > 0.0 && self.settings.custom.tile_shown(*n)).map(|(_, t)| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
+            (1, true) => self.board_tiles.iter().enumerate().filter(|(n, t)| t.2 > 0.0 && self.settings.custom.tile_shown(*n)).map(|(_, t)| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, glass::TILE_RADIUS * s)).collect(),
             _ => Vec::new(),
         };
         let gen = g.next_gen.get().wrapping_add(1);
