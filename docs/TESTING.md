@@ -259,7 +259,8 @@ On a Windows machine of GitHub's (1920×1080; made-up devices, no sound output o
 
 | Check | Result |
 |---|---|
-| No buttons, English and Arabic | The menu and the right-click menu: the same pixel for pixel as main's. |
+| No buttons and the closing line hidden, English and Arabic | The menu and the right-click menu: the same pixel for pixel as main's. |
+| *Close LiteTray*, by mouse and by keyboard | Both processes are gone within 0.1 s, exit code 0. With a Pomodoro running the first press only says that it stops, a second one in the same place does nothing, Esc takes it back with the menu still open, and the button at the other end closes. |
 | New keys pressed on a row | They work and the old ones are free again; the keys held so far show while they are held. |
 | Keys another of LiteTray's has | Refused with that one's name; *Use it here instead* moves them over and leaves the other *Not set*. |
 | Keys another program has, pressed for a row | Refused, the old ones go on working. |
