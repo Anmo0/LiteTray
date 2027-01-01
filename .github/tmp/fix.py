@@ -119,4 +119,8 @@ def settings():
                 front(h); ctl(a,"off again",T,545); front(g.h); g.ask(text="hgsghl",sel=True); key(0x11,0x4B); time.sleep(2); r=g.ask(); a.say(f"off: {r['text']!r}, the game got Ctrl+K {r['ctrlk']}x"); g.p.kill(); time.sleep(.5)
             elif style=="sidebar": ctl(a,"turn it on",T,545)
             a.stop()
+def idle():
+    apps=[]
+    for exe,name,conf in [("bin/base.exe","v2.4.0",OWNER),("bin/new.exe","new",OWNER),("bin/new.exe","new-on",OWNER+"fix_in_games = true\n")]:
+        a=App(exe,name,conf.replace("sonar = true\n","").replace("voicemeeter = true\nobs_sync = true\n",""),out); time.sleep(60); a.fp(60,"idle"); a.stop()
 globals()[what](); other.kill()
