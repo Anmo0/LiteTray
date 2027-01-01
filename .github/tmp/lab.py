@@ -507,16 +507,16 @@ def opened(a,what,go,wait=5):
 def add():
     """A program, a website and a folder by hand, then used from the menu."""
     prepare(); theme(0); a=App("add",conf("en")); a.stay=1; a.settings(940,960,x=300,y=10,page=8); at=lambda x,y:a.at(x,y)
-    B=dict(program=713,folder=786,website=857); y=582
+    B=dict(program=685,folder=769,website=853); y=644
     a.click(*at(B["program"],y)); time.sleep(.25); a.pic("1-programs-at-once"); time.sleep(6); a.pic("2-programs"); kbd("regi"); time.sleep(1.5); a.pic("3-search"); kbd("xx"); time.sleep(.8); a.pic("3-none")
     for _ in range(2): a.key(8)
     time.sleep(.5); old=a.read(); a.key(13); time.sleep(1.2); a.say("first of the search:",[l for l in a.read() if l not in old]); a.pic("4-added")
-    y2=y+109; a.click(*at(B["website"],y2)); time.sleep(.6); a.pic("5-website"); kbd("not a site"); a.key(13); time.sleep(.6); a.pic("6-refused"); a.key(CTRL,0x41); kbd("github.com"); old=a.read(); a.key(13); time.sleep(5); a.say("website:",[l for l in a.read() if l not in old]); a.pic("7-website-added")
-    y3=y2+64; a.click(*at(B["folder"],y3)); time.sleep(3); a.say("dialog",[w for w in a.windows()]); shot("8-folder-dialog"); kbd("C:\\Windows"); a.key(13); time.sleep(1.5); shot("8-folder-dialog-2")
+    y2=y+134; a.click(*at(B["website"],y2)); time.sleep(.6); a.pic("5-website"); kbd("not a site"); a.key(13); time.sleep(.6); a.pic("6-refused"); a.key(CTRL,0x41); kbd("github.com"); old=a.read(); a.key(13); time.sleep(5); a.say("website:",[l for l in a.read() if l not in old]); a.pic("7-website-added")
+    y3=y2+78; a.click(*at(B["folder"],y3)); time.sleep(3); a.say("dialog",[w for w in a.windows()]); shot("8-folder-dialog"); kbd("C:\\Windows"); a.key(13); time.sleep(1.5); shot("8-folder-dialog-2")
     for _ in range(3):
         if [w for w in a.windows() if w[1]=="#32770"]: a.key(13); time.sleep(1.2)
     time.sleep(1); a.say("folder:",a.read()[-16:]); a.pic("9-folder-added")
-    a.click(*at(B["program"],y3+64)); time.sleep(2.5); a.say("browse"); a.click(*at(778,y3+64)); time.sleep(3); shot("10-browse"); kbd("C:\\Windows\\System32\\notepad.exe"); a.key(13); time.sleep(2); a.pic("11-four"); a.say(a.read()[-21:])
+    a.click(*at(B["program"],y3+78)); time.sleep(2.5); a.say("browse"); a.click(*at(778,y3+78)); time.sleep(3); shot("10-browse"); kbd("C:\\Windows\\System32\\notepad.exe"); a.key(13); time.sleep(2); a.pic("11-four"); a.say(a.read()[-21:])
     json.dump(a.read(),open(out+"/add.json","w")); a.menu("12-menu"); a.stop()
 def press():
     """The buttons in the menu, pressed: both ways of opening."""
@@ -528,7 +528,7 @@ def press():
         for i,what in enumerate(["notepad","folder","gone","site"]):
             a.post(FLY); w=a.win("LiteTray"); time.sleep(1); r=a.win("LiteTray")[3]
             if i==0: shot(f"{plain}-menu",(r[0]-20,r[1]-20,SW,SH)); a.say("menu",r)
-            x=r[0]+(r[2]-r[0])*(2*i+1)/8; y_=r[3]-50
+            x=r[0]+(r[2]-r[0])*(2*i+1)/8; y_=r[3]-95
             new=opened(a,what,lambda: a.click(x,y_),12 if what=="site" else 5); time.sleep(3 if what=="site" else .6); shot(f"{plain}-{what}")
             a.say("  menu still there:",[w for w in a.windows() if w[2]=="LiteTray"],"notice:",bool(a.notice()))
             for w in new: u.PostMessageW(w[0],0x10,0,0)
@@ -536,7 +536,7 @@ def press():
         a.stop()
 def arrange():
     """Rename, move, hide, remove and undo; more than fit."""
-    prepare(); theme(0); a=App("arrange",conf("en")+own(5)); a.stay=1; a.settings(940,960,x=300,y=10,page=8); time.sleep(3); R=lambda i: 641+64*i
+    prepare(); theme(0); a=App("arrange",conf("en")+own(5)); a.stay=1; a.settings(940,960,x=300,y=10,page=8); time.sleep(3); R=lambda i: 710+78*i
     a.click(*a.at(600,R(0)-9)); time.sleep(.2); a.key(CTRL,0x41); kbd("My notes"); time.sleep(.6); a.say("renamed:",[l for l in a.read() if l.startswith("name")]); a.pic("1-renamed")
     a.drag(*a.at(315,R(0)),a.at(315,R(2))[1]+6); a.pic("2-held"); a.drop(); time.sleep(.6); a.say("moved:",[l for l in a.read() if l.startswith("name")]); a.pic("3-moved")
     a.ctl("hide the second",830,R(1)); a.ctl("remove the first",875,R(0)); a.pic("4-removed"); a.say([l for l in a.read() if l.startswith("name")]); a.menu("5-menu"); a.shut()
