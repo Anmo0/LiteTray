@@ -86,19 +86,23 @@ impl<const N: usize> Line<N> {
 
 // ---- The menu of the tray icon ----
 
-/// Its panes. The last one is the switches: Keep awake, and Apollo when that is on.
-pub const MENU: [&str; 4] = ["sound", "display", "batteries", "switches"];
+/// Its panes. The switches are Keep awake, and Apollo when that is on; the buttons are the user's
+/// own (`buttons`), and the pane is there only when there are any.
+pub const MENU: [&str; 5] = ["sound", "display", "batteries", "switches", "buttons"];
 pub const SOUND: usize = 0;
 pub const DISPLAY: usize = 1;
 pub const BATTERIES: usize = 2;
 pub const SWITCHES: usize = 3;
+pub const BUTTONS: usize = 4;
 /// What is in them and can be left out on its own (their order is fixed).
-pub const MENU_PARTS: [&str; 5] = ["setups", "outputs", "apps", "awake", "apollo"];
+pub const MENU_PARTS: [&str; 6] = ["setups", "outputs", "apps", "awake", "apollo", "close"];
 pub const SETUPS: usize = 0;
 pub const OUTPUTS: usize = 1;
 pub const APPS: usize = 2;
 pub const AWAKE: usize = 3;
 pub const APOLLO: usize = 4;
+/// The line that closes LiteTray, under all panes.
+pub const CLOSE: usize = 5;
 
 /// Items of the right-click menu that can be left out. Settings and Exit always stay, and so do
 /// the two that only come when they are needed (an update, Restart Explorer).
@@ -325,8 +329,8 @@ pub fn seconds(ms: u32) -> String {
 /// Everything that is arranged on Settings > Customise and isn't an older setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Custom {
-    pub menu: Line<4>,
-    pub menu_parts: Line<5>,
+    pub menu: Line<5>,
+    pub menu_parts: Line<6>,
     pub tray: Line<4>,
     pub strip: Line<3>,
     /// The readouts only on the taskbar of the main screen.
@@ -384,13 +388,13 @@ mod tests {
 
     #[test]
     fn an_order_is_kept_as_one_line() {
-        let mut l = Line::<4>::default();
-        assert_eq!(l.to_text(&MENU), "sound, display, batteries, switches");
+        let mut l = Line::<5>::default();
+        assert_eq!(l.to_text(&MENU), "sound, display, batteries, switches, buttons");
         l.show(DISPLAY, false);
         l.step(SWITCHES, -2);
-        assert_eq!(l.to_text(&MENU), "sound, switches, -display, batteries");
+        assert_eq!(l.to_text(&MENU), "sound, switches, -display, batteries, buttons");
         assert_eq!(Line::from_text(&l.to_text(&MENU), &MENU), l);
-        assert_eq!(l.shown().collect::<Vec<_>>(), [SOUND, SWITCHES, BATTERIES]);
+        assert_eq!(l.shown().collect::<Vec<_>>(), [SOUND, SWITCHES, BATTERIES, BUTTONS]);
         l.step(SOUND, 9);
         assert_eq!(l.all().last(), Some(SOUND));
         l.step(SOUND, -9);
@@ -401,9 +405,9 @@ mod tests {
     fn a_line_edited_by_hand_still_has_everything_once() {
         // Unknown and doubled names go; what is missing comes back shown, in its usual company.
         let l = Line::from_text("switches, nonsense, -Sound, switches,, display", &MENU);
-        assert_eq!(l.to_text(&MENU), "switches, -sound, display, batteries");
+        assert_eq!(l.to_text(&MENU), "switches, buttons, -sound, display, batteries");
         assert_eq!(Line::from_text("", &MENU), Line::default());
-        assert_eq!(Line::from_text("- apps", &MENU_PARTS).to_text(&MENU_PARTS), "setups, outputs, -apps, awake, apollo");
+        assert_eq!(Line::from_text("- apps", &MENU_PARTS).to_text(&MENU_PARTS), "setups, outputs, -apps, awake, apollo, close");
     }
 
     #[test]

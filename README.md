@@ -26,21 +26,29 @@ Settings → General → **Language**. Everything changes at once, with no resta
 ### The panel
 Click the tray icon for what you change during the day, in the same glass as Settings: the volume and where the sound goes, a slider for each app, brightness, batteries and Keep Awake. The apps that play now stand first, as many as fit, and *All apps* opens the rest. Press the name of a part (Sound, Display, Batteries) to open its page in Settings; `Esc` goes back or closes.
 
-<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries and Keep Awake" width="440"></p>
+<p align="center"><img src="docs/images/panel.png" alt="The panel above the tray icon: volume and setups, apps, brightness, batteries, Keep Awake, your own buttons and Close LiteTray" width="440"></p>
 
 ### Make it yours
 Settings → **Customise** decides what shows and in which order. Every list there has a small picture of the result beside it, and each part of the page has an *Original* button that puts it back as it came (and then *Undo*). An update never changes what you see: until you change something, everything looks as it always did.
-- **The menu:** drag Sound, Display, Batteries and Keep Awake into your order, or hide any of them. Sound's setups, Sonar outputs and apps can be left out one by one, and so can the items of the right-click menu (Settings and Exit always stay).
+- **The menu:** drag Sound, Display, Batteries, Keep Awake and your own buttons into your order, or hide any of them. Sound's setups, Sonar outputs and apps can be left out one by one, and so can the items of the right-click menu (Settings and Exit always stay).
+- **Your buttons:** up to 12 buttons in the menu for what you open every day. Pick a program from the ones on your PC (or browse for its file), pick a folder, or type a website's address. Each gets its own icon; give it another name, drag it into place, hide it or take it off. They open with your usual rights even when LiteTray runs as administrator, and one whose program or folder is gone says so. With no buttons the menu is as it always was.
+- **Close LiteTray:** the menu's last line ends LiteTray altogether, like *Exit* in the right-click menu. With a Pomodoro or Keep Awake going, it asks once first. It can be hidden too.
 - **The taskbar:** which readouts stand there and in which order, their size, and whether only the main screen's taskbar has them.
 - **Messages:** which kinds show, how long each stays (1 to 20 seconds; the Pomodoro's, which waits for an answer, 5 to 120), on which of six places of which screen, and in which look.
 - **Settings itself:** the glass, sidebar or board, and which pages it lists in which order. General and Customise are always there.
 
 Hiding is not turning off: a hidden Pomodoro goes on counting, a hidden prayer time is still announced, a hidden battery still warns you when it is low. Keep Awake is the one that won't stay hidden: while it is on it shows itself in the menu, so the PC never stays awake without you knowing. All of it is plain text in `settings.ini` too.
 
+### Shortcuts
+Settings → **Shortcuts** has all nine in one place: the next sound setup, mute for the sound and for the microphone, brighter and darker, and the four of the layout fix. Click a shortcut's keys and press the new ones. Each can be cleared, or put back as it came.
+- **Two with the same keys:** LiteTray says which of its shortcuts has them already, and can move them over in one click.
+- **Keys another program has:** the row turns red instead of failing quietly, and LiteTray says so once when it starts. Windows doesn't tell which program it is; close programs one at a time, and the row clears as soon as the keys are free. New keys another program has are refused, and the old ones stay.
+- **Keys that would get in your way:** a plain letter, or `Ctrl+C`, `Ctrl+X` and `Ctrl+V`, aren't taken. Others that programs commonly use are, with a note.
+
 ### Sound
 - **Sound Setups.** A setup is where the sound goes: a default output and a communications output (plus the per-app output pins). `Ctrl+Alt+S` (or F13-F24) cycles through your setups in order, with a small on-screen notice. On first run LiteTray makes a setup for each of your real outputs (up to four, when there are at least two), so the hotkey switches between your speakers and headphones straight away; Settings can add a setup from whatever is active now. Settings → Sound lists each setup on one line with its name and output; a separate calls output and Pin Release are under **More options for each setup**, which stays on by itself when a setup uses them.
 - **Pin Release** (under *More options for each setup*). A setup can save every per-app output pin to disk and clear them so all apps follow the default. Switching back restores them exactly.
-- **System sound mute** (hotkey + click-to-mute). Click the speaker icon or percentage (`100%`) beside the master volume slider in the panel or Settings to mute or unmute Windows sound immediately (dragging above `0%` unmutes automatically). Turn on **System sound → Mute it with a hotkey** in Settings → Sound to set any global hotkey (e.g. `Ctrl+Alt+V` or `F14`, works inside full-screen games with an on-screen notice and tray menu switch). When SteelSeries Sonar is the active output, it mutes Sonar's own classic master directly.
+- **System sound mute** (hotkey + click-to-mute). Click the speaker icon or percentage (`100%`) beside the master volume slider in the panel or Settings to mute or unmute Windows sound immediately (dragging above `0%` unmutes automatically). Turn on **System sound → Mute it with a hotkey** in Settings → Sound and pick its keys in Settings → Shortcuts (e.g. `Ctrl+Alt+V` or `F14`, works inside full-screen games with an on-screen notice and tray menu switch). When SteelSeries Sonar is the active output, it mutes Sonar's own classic master directly.
 - **Microphone mute hotkey** (off until you turn it on in Settings > Sound). `Ctrl+Alt+M` mutes and unmutes the default microphones, the communications one Discord and Teams use included, and works inside full-screen games. While the mic is muted the tray icon turns into a red crossed-out microphone, so it's never left muted by mistake. Once it's on, the tray menu has the same switch.
 - **Follow the headset** (optional: Settings → Sound → *Follow the headset*, off until you turn it on). Pick a headset from the devices with a battery, a setup for when it turns on and one for when it turns off. Turn the headset on and the sound moves to it; turn it off or let the battery run out and it moves back. It works for headsets whose dongle stays plugged in, like the Arctis Nova 7, because it goes by the headset answering, not by the dongle. Dongles LiteTray asks directly (SteelSeries, HyperX, Corsair, Razer and those in `batteries.ini`) get one small request every 2 seconds, so the switch takes about 2 to 3 seconds; Bluetooth and Logitech headsets are looked at less often and take longer. Starting LiteTray never switches by itself.
   - **With SteelSeries Sonar** (the Sonar integration on, and Sonar lists the headset): LiteTray moves Sonar's output instead, since Windows plays to Sonar and Sonar picks the real device. On: Sonar goes to the headset. Off: Sonar goes back to where it played before, or to your speakers or monitor, never to another headset or dongle that isn't worn, and outputs that play in another room (like Steam's streaming speakers) come last. No setups are needed then, so Settings hides the two setup pickers.
@@ -91,7 +99,7 @@ Hiding is not turning off: a hidden Pomodoro goes on counting, a hidden prayer t
 <p align="center"><img src="docs/images/pomodoro.png" alt="The Pomodoro on the taskbar, its controls, and the notice when a focus ends" width="100%"></p>
 
 ### Typing
-- **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front. Turn on **Work in games too** (Settings > Keyboard) to use them there as well: it works in games whose chat can select, copy and paste. LiteTray presses `Ctrl+C` and `Ctrl+V` for you, which some online games don't allow, so check your game's rules first.
+- **Layout fix** (on by default when an Arabic keyboard layout is installed). Typed Arabic with the English layout on, or the reverse? Select it and press `Ctrl+K`: the text is converted to the other layout and the window switches to that layout. `Ctrl+Alt+A` / `Ctrl+Alt+E` force Arabic / English, and `Ctrl+Shift+Z` undoes it. Your clipboard is restored afterwards, terminals are left alone, and the hotkeys are released while a full-screen game is in front. Turn on **Work in games too** (Settings > Shortcuts) to use them there as well: it works in games whose chat can select, copy and paste. LiteTray presses `Ctrl+C` and `Ctrl+V` for you, which some online games don't allow, so check your game's rules first.
 
 ### Looks
 - **On-screen notices:** LiteTray (the default, a pane like those of Settings), Clear glass, Colour glass (fills up to the brightness or battery level, in a colour for what happened), Ring, or Capsule, in Settings → Customise → Messages. The glass is live: Windows blurs what is behind the notice and it changes as that changes. *Use it for every message* shows the battery and update messages this way too (the Pomodoro's and the prayer times' always are), instead of Windows notifications. *Show them on* picks the monitor.
@@ -202,7 +210,7 @@ On first run LiteTray opens Windows' taskbar settings so you can keep its icon v
 
 ## Settings
 
-Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. The layout fix hotkeys and the OBS rules are changed only in the file:
+Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. The OBS rules are changed only in the file:
 
 ```ini
 [obs Sonar]                 ; when the "Sonar" setup is applied:
@@ -234,12 +242,13 @@ If LiteTray closes by itself, it writes what happened to `%APPDATA%\LiteTray\cra
 
 ## Privacy
 
-LiteTray has no account, no telemetry and no ads. It goes online for two things only:
+LiteTray has no account, no telemetry and no ads. It goes online for three things only:
 
 - **Updates:** every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. You can turn the check off in Settings → General → *Check automatically*.
 - **Finding a city for prayer times:** when you press *Search*, the name you typed goes to `open-meteo.com`. Cities in the list, and the prayer times themselves, need no internet.
+- **The icon of a website you made a button for:** it is asked of that website itself, or of the address its own page gives for the icon, and then kept. No other service learns which sites you have buttons for.
 
-Neither says anything about you or your PC beyond what any web request carries. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server. Its settings stay in `%APPDATA%\LiteTray`.
+None of them says anything about you or your PC beyond what any web request carries. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server. Its settings stay in `%APPDATA%\LiteTray`.
 
 ## Uninstall
 

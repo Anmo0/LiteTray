@@ -19,6 +19,8 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
     f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
     f.on_settings(|page| with_app(move |a| a.settings_from_menu(page)));
+    f.on_quit(|| with_app(|a| a.exit()));
+    f.on_own_clicked(|id| with_app(move |a| a.open_button(id)));
     f.on_list(|on| with_app(move |a| {
         a.flyout.set_listing(on);
         a.shape_menu();
@@ -103,12 +105,6 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
             a.update_flyout();
         }
     }));
-    w.on_apply_hotkey(|t| with_app(move |a| {
-        a.settings.cycle_hotkey = t.trim().to_string();
-        a.register_hotkeys();
-        save_settings(&a.settings);
-        a.update_settings_window();
-    }));
     w.on_mic_mute_toggled(|on| with_app(move |a| {
         a.settings.mic_mute = on;
         a.register_hotkeys();
@@ -166,24 +162,6 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.update_settings_window();
     }));
     w.on_sonar_keep_save(|| with_app(|a| a.save_sonar_arrangement()));
-    w.on_apply_mic_hotkey(|t| with_app(move |a| {
-        let t = t.trim().to_string();
-        if !t.is_empty() {
-            a.settings.mic_hotkey = t;
-        }
-        a.register_hotkeys();
-        save_settings(&a.settings);
-        a.update_settings_window();
-    }));
-    w.on_apply_sound_mute_hotkey(|t| with_app(move |a| {
-        let t = t.trim().to_string();
-        if !t.is_empty() {
-            a.settings.sound_mute_hotkey = t;
-        }
-        a.register_hotkeys();
-        save_settings(&a.settings);
-        a.update_settings_window();
-    }));
     w.on_calibration_changed(|i, min, max| with_app(move |a| {
         if let Some(m) = a.monitors.get(i as usize) {
             let edid = m.edid.clone();

@@ -30,6 +30,86 @@ pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// A picture file's pixels (PNG, ICO, JPEG, ...: what Windows reads), at `size` physical pixels:
+/// premultiplied RGBA, the picture in the middle when it isn't square. Of the several sizes an ICO
+/// holds the one that fits best is taken.
+pub fn picture(data: &[u8], size: i32) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    let target = size.max(1) as u32;
+    let sound = |f: &IWICBitmapFrameDecode| unsafe {
+        let (mut w, mut h) = (0, 0);
+        f.GetSize(&mut w, &mut h).ok()?;
+        ((1..=2048).contains(&w) && (1..=2048).contains(&h)).then_some((w, h))
+    };
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = wic.CreateStream().ok()?;
+        stream.InitializeFromMemory(data).ok()?;
+        let decoder = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frames = (0..decoder.GetFrameCount().ok()?.min(32)).filter_map(|i| decoder.GetFrame(i).ok()).filter_map(|f| Some((sound(&f)?, f)));
+        // The smallest that is large enough, or else the largest.
+        let ((w, h), frame) = frames.min_by_key(|((w, _), _)| if *w >= target { *w } else { 1 << 20 | (4096 - *w) })?;
+        let plain = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPRGBA, &frame).ok()?;
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        plain.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
+        let side = w.max(h);
+        if w != h {
+            let mut square = vec![0u8; (side * side * 4) as usize];
+            let (x, y) = ((side - w) / 2, (side - h) / 2);
+            for row in 0..h {
+                let (from, to) = ((row * w * 4) as usize, (((y + row) * side + x) * 4) as usize);
+                square[to..to + (w * 4) as usize].copy_from_slice(&px[from..from + (w * 4) as usize]);
+            }
+            px = square;
+        }
+        Some((target, target, if side == target { px } else { resize_premul(&px, side, side, target, target) }))
+    }
+}
+
+/// An icon in black or in white alone, made for a page of the other colour, gets that page's colour
+/// behind it, or it couldn't be seen on dark or on light glass. Others stay as they are.
+pub fn on_a_plate(px: Vec<u8>, side: u32) -> Vec<u8> {
+    let (mut solid, mut dark, mut light) = (0u32, 0u32, 0u32);
+    for p in px.as_chunks::<4>().0.iter().filter(|p| p[3] > 127) {
+        let (most, least) = (p[0].max(p[1]).max(p[2]) as u32 * 255 / p[3] as u32, p[0].min(p[1]).min(p[2]) as u32 * 255 / p[3] as u32);
+        solid += 1;
+        dark += (most < 70) as u32;
+        light += (least > 210) as u32;
+    }
+    let all = side * side;
+    // A full square brings its own colour to stand on.
+    if solid == 0 || solid > all * 19 / 20 || (dark.max(light) < solid * 9 / 10) {
+        return px;
+    }
+    let back: [u32; 3] = if dark > light { [244, 245, 247] } else { [44, 46, 52] };
+    let inner = (side * 3 / 4).max(1);
+    let small = resize_premul(&px, side, side, inner, inner);
+    let (from, s, r) = ((side - inner) / 2, side as f32, side as f32 * 0.24);
+    let mut out = vec![0u8; px.len()];
+    for y in 0..side {
+        for x in 0..side {
+            // How much of this pixel the rounded square covers.
+            let out_by = |v: u32| ((v as f32 + 0.5 - s / 2.0).abs() - (s / 2.0 - r)).max(0.0);
+            let cover = (r + 0.5 - (out_by(x).powi(2) + out_by(y).powi(2)).sqrt()).clamp(0.0, 1.0);
+            let plate = (cover * 255.0).round() as u32;
+            let over = if (from..from + inner).contains(&x) && (from..from + inner).contains(&y) {
+                let i = (((y - from) * inner + x - from) * 4) as usize;
+                [small[i], small[i + 1], small[i + 2], small[i + 3]]
+            } else {
+                [0; 4]
+            };
+            let i = ((y * side + x) * 4) as usize;
+            let rest = 255 - over[3] as u32;
+            for c in 0..3 {
+                out[i + c] = (over[c] as u32 + back[c] * plate / 255 * rest / 255).min(255) as u8;
+            }
+            out[i + 3] = (over[3] as u32 + plate * rest / 255).min(255) as u8;
+        }
+    }
+    out
+}
+
 /// The name an exe gives itself (its FileDescription, what Task Manager shows).
 pub fn exe_description(path: &str) -> Option<String> {
     use windows::core::w;
@@ -212,6 +292,43 @@ mod tests {
         let root = std::env::var("SystemRoot").unwrap();
         assert_eq!(super::exe_description(&format!(r"{root}\explorer.exe")).as_deref(), Some("Windows Explorer"));
         assert_eq!(super::exe_description(r"C:\not\there.exe"), None);
+    }
+
+    #[test]
+    fn a_picture_file_is_read_at_any_size() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let logo = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/litetray_64.png")).unwrap();
+        for target in [20, 64, 90] {
+            let (w, h, px) = super::picture(&logo, target).unwrap();
+            assert_eq!((w, h, px.len()), (target as u32, target as u32, (target * target * 4) as usize));
+            assert!(px.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
+            assert!(px.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+        }
+        assert!(super::picture(b"<html>not found</html>", 32).is_none());
+        assert!(super::picture(&logo[..40], 32).is_none());
+    }
+
+    #[test]
+    fn a_black_icon_gets_a_white_plate() {
+        let side = 24u32;
+        // A disc of one colour.
+        let disc = |c: [u8; 3]| -> Vec<u8> {
+            (0..side * side).flat_map(|i| if (i % side).abs_diff(12).pow(2) + (i / side).abs_diff(12).pow(2) < 100 { [c[0], c[1], c[2], 255] } else { [0; 4] }).collect()
+        };
+        let at = |px: &[u8], x: u32, y: u32| -> [u8; 4] { px[((y * side + x) * 4) as usize..][..4].try_into().unwrap() };
+        let black = super::on_a_plate(disc([20, 22, 24]), side);
+        assert_eq!(at(&black, 12, 12), [20, 22, 24, 255]);
+        assert_eq!(at(&black, 1, 12), [244, 245, 247, 255]);
+        assert_eq!(at(&black, 0, 0)[3], 0);
+        assert!(black.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
+        let white = super::on_a_plate(disc([255, 255, 255]), side);
+        assert_eq!(at(&white, 1, 12), [44, 46, 52, 255]);
+        let red = disc([230, 30, 30]);
+        assert_eq!(super::on_a_plate(red.clone(), side), red);
+        let square = vec![255u8; (side * side * 4) as usize];
+        assert_eq!(super::on_a_plate(square.clone(), side), square);
     }
 
     #[test]

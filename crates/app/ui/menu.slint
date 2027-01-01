@@ -9,6 +9,8 @@ import { AppRow, MonitorRow, BoardBattery } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Press, Toggle, Rule, Follow, SliderLine, Gauge, Ring, IconButton } from "settings_parts.slint";
 
 export struct Choice { name: string, active: bool }
+/// A button of the user's own: a program, a folder or a website.
+export struct OwnButton { id: int, name: string, icon: image, has-icon: bool, symbol: string, gone: bool }
 /// Where a pane lies in the window.
 export struct Spot { x: length, y: length, w: length, h: length }
 
@@ -197,6 +199,88 @@ component BatteryCell inherits Rectangle {
     Text { y: 75px; width: 100%; height: 17px; text: root.note; font-size: 11px; color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
 }
 
+// The user's own buttons: one or two with their names beside them, more with the names under them.
+component Own inherits Pane {
+    in property <[OwnButton]> all;
+    in property <int> cols;
+    in property <length> line;
+    callback picked(int);
+    property <bool> beside: root.line < 60px;
+    property <length> w: (root.width - 8px) / root.cols;
+    for b[i] in root.all: Press {
+        x: Dir.x(4px + mod(i, root.cols) * root.w, self.width, root.width);
+        y: 4px + floor(i / root.cols) * root.line;
+        width: root.w;
+        height: root.line;
+        ring: 18px;
+        border-radius: 18px;
+        label: b.gone ? @tr("{}, not there any more", b.name) : b.name;
+        background: self.has-hover ? Tone.hover : transparent;
+        opacity: b.gone ? 0.45 : 1;
+        clicked => { root.picked(b.id); }
+        property <length> icon: root.beside ? 20px : 28px;
+        property <length> icon-x: root.beside ? Dir.x(12px, self.icon, self.width) : (self.width - self.icon) / 2;
+        property <length> icon-y: root.beside ? (self.height - self.icon) / 2 : 9px;
+        if b.has-icon: Image { x: icon-x; y: icon-y; width: icon; height: icon; source: b.icon; }
+        if !b.has-icon: Glyph { x: icon-x; y: icon-y; width: icon; height: icon; text: b.symbol; font-size: root.beside ? 16px : 22px; color: Tone.dim; }
+        Text {
+            x: root.beside ? Dir.x(42px, self.width, parent.width) : 4px;
+            y: root.beside ? 0px : 42px;
+            width: parent.width - (root.beside ? 50px : 8px);
+            height: root.beside ? parent.height : 17px;
+            text: b.name;
+            font-size: root.beside ? 13px : 11.5px;
+            horizontal-alignment: root.beside ? Dir.start : TextHorizontalAlignment.center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The last line: closes LiteTray. While something would be lost with it, the first press only says
+// so, and the button that does it comes up at the other end, away from a second click.
+component Foot inherits Pane {
+    in property <string> stops;
+    in-out property <bool> asking;
+    callback quit();
+    if !root.asking: Press {
+        x: Dir.x(8px, self.width, root.width);
+        y: 4px;
+        width: way.preferred-width;
+        height: parent.height - 8px;
+        ring: 16px;
+        border-radius: 16px;
+        label: @tr("Close LiteTray");
+        background: self.has-hover ? Tone.hover : transparent;
+        clicked => { if root.stops == "" { root.quit(); } else { root.asking = true; } }
+        way := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 10px;
+            Glyph { text: "\u{E7E8}"; font-size: 15px; width: 18px; color: Tone.dim; }
+            Text { layout-order: Dir.at(1); text: @tr("Close LiteTray"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+        }
+    }
+    if root.asking: Text { x: Dir.x(Fit.pad, self.width, root.width); width: root.width - sure.width - 2 * Fit.pad - 4px; height: 100%; horizontal-alignment: Dir.start; text: root.stops; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    sure := Rectangle {
+        x: Dir.x(root.width - self.width - 8px, self.width, root.width);
+        y: 4px;
+        width: 84px;
+        height: root.height - 8px;
+        if root.asking: Press {
+            width: 100%;
+            height: 100%;
+            ring: 16px;
+            border-radius: 16px;
+            label: @tr("Close LiteTray");
+            background: Tone.red.with-alpha(self.has-hover ? 0.30 : 0.18);
+            clicked => { root.quit(); }
+            init => { self.focus(); }
+            Text { text: @tr("Close"); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+}
+
 export component Flyout inherits Window {
     title: "LiteTray";
     no-frame: true;
@@ -224,10 +308,16 @@ export component Flyout inherits Window {
     in-out property <bool> apollo;
     in property <[BoardBattery]> batteries;
     in property <string> status;
+    in property <[OwnButton]> own;
     /// Its panes from the top down, those left out missing: 0 sound, 1 display, 2 batteries, 3 the
-    /// switches (Settings > Customise). What is left out of a pane comes as an empty list.
+    /// switches, 4 the user's own buttons (Settings > Customise). What is left out of a pane comes as
+    /// an empty list.
     in property <[int]> order: [0, 1, 2, 3];
     in property <bool> awake-shown: true;
+    /// The line under the panes that closes LiteTray, and what would stop with it, if anything.
+    in property <bool> close-shown: true;
+    in property <string> stops;
+    in-out property <bool> asking;
 
     callback setup-clicked(int);
     callback sonar-output-clicked(int);
@@ -239,6 +329,8 @@ export component Flyout inherits Window {
     callback link-toggled(bool);
     callback keep-awake-toggled(bool);
     callback apollo-toggled(bool);
+    callback own-clicked(int);
+    callback quit();
     /// Opens a page of Settings (numbers as in Prefs.page).
     callback settings(int);
     /// All apps (true) or back to the menu.
@@ -269,13 +361,14 @@ export component Flyout inherits Window {
     property <length> display-h: Fit.head + (root.one-level ? 34px : max(1, root.monitors.length) * Fit.line) + 10px;
     // Which place each pane has; -1 for one that isn't there.
     pure function place(pane: int) -> int {
-        return root.order.length > 0 && root.order[0] == pane ? 0 : (root.order.length > 1 && root.order[1] == pane ? 1 : (root.order.length > 2 && root.order[2] == pane ? 2 : (root.order.length > 3 && root.order[3] == pane ? 3 : -1)));
+        return root.order.length > 0 && root.order[0] == pane ? 0 : (root.order.length > 1 && root.order[1] == pane ? 1 : (root.order.length > 2 && root.order[2] == pane ? 2 : (root.order.length > 3 && root.order[3] == pane ? 3 : (root.order.length > 4 && root.order[4] == pane ? 4 : -1))));
     }
     property <int> sound-place: root.place(0);
     property <int> display-place: root.place(1);
     property <int> batteries-place: root.batteries.length > 0 ? root.place(2) : -1;
     property <int> quick-place: root.awake-shown || root.apollo-shown ? root.place(3) : -1;
-    property <bool> empty: root.sound-place < 0 && root.display-place < 0 && root.batteries-place < 0 && root.quick-place < 0;
+    property <int> own-place: root.own.length > 0 ? root.place(4) : -1;
+    property <bool> empty: root.own-place < 0 && root.sound-place < 0 && root.display-place < 0 && root.batteries-place < 0 && root.quick-place < 0;
     // Up to three batteries share a line with the switches when they stand next to each other.
     property <int> cells: root.batteries-place < 0 ? 0 : root.batteries.length;
     property <bool> beside: root.cells > 0 && root.cells < 4 && root.quick-place >= 0 && abs(root.batteries-place - root.quick-place) == 1;
@@ -285,24 +378,29 @@ export component Flyout inherits Window {
     property <bool> both: root.awake-shown && root.apollo-shown;
     property <length> quick-w: root.beside ? 128px : (root.both ? (root.inner - Fit.gap) / 2 : root.inner);
     property <length> quick-h: root.beside ? (root.both ? (root.batteries-h - Fit.gap) / 2 : root.batteries-h) : 46px;
+    property <int> own-cols: root.own.length < 6 ? max(1, root.own.length) : (root.own.length == 6 ? 3 : (root.own.length == 9 || root.own.length == 10 ? 5 : 4));
+    property <length> own-line: root.own.length < 3 ? 38px : 66px;
+    property <length> own-h: root.own-place < 0 ? 0px : ceil(root.own.length / root.own-cols) * root.own-line + 8px;
     // What the pane in place `k` takes, with the gap under it. Sound comes last: it gets what's left.
     pure function takes(k: int) -> length {
         return k == root.display-place ? root.display-h + Fit.gap
             : (k == root.batteries-place ? (root.beside && root.quick-first ? 0px : root.batteries-h + Fit.gap)
-            : (k == root.quick-place ? (root.beside ? (root.quick-first ? root.batteries-h + Fit.gap : 0px) : 46px + Fit.gap) : 0px));
+            : (k == root.quick-place ? (root.beside ? (root.quick-first ? root.batteries-h + Fit.gap : 0px) : 46px + Fit.gap)
+            : (k == root.own-place ? root.own-h + Fit.gap : 0px)));
     }
-    property <length> others: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3);
+    property <length> others: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3) + root.takes(4);
     pure function top(k: int) -> length {
-        return Fit.edge + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px) + (root.sound-place >= 0 && root.sound-place < k ? root.sound-h + Fit.gap : 0px);
+        return Fit.edge + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px) + (k > 3 ? root.takes(3) : 0px) + (root.sound-place >= 0 && root.sound-place < k ? root.sound-h + Fit.gap : 0px);
     }
     // The apps get what's left: all of them when they're few, otherwise the first four at most
     // and a way to the rest.
-    property <length> left-over: root.room - 2 * Fit.edge - root.sound-top - root.others - 15px;
+    property <length> foot-h: root.close-shown ? 40px + Fit.gap : 0px;
+    property <length> left-over: root.room - 2 * Fit.edge - root.sound-top - root.others - root.foot-h - 15px;
     property <int> fits: floor((root.left-over - 7px) / Fit.line);
     property <bool> all-shown: root.apps.length <= min(5, root.fits);
     property <int> shown: root.all-shown ? root.apps.length : clamp(floor((root.left-over - 38px) / Fit.line), 1, 4);
     property <length> sound-h: root.sound-top + (root.apps.length == 0 ? 14px : 15px + root.shown * Fit.line + (root.all-shown ? 7px : 38px));
-    property <length> content: root.empty ? 2 * Fit.edge + 104px : 2 * Fit.edge + (root.sound-place < 0 ? 0px : root.sound-h + Fit.gap) + root.others - Fit.gap;
+    property <length> content: root.foot-h + (root.empty ? 2 * Fit.edge + 104px : 2 * Fit.edge + (root.sound-place < 0 ? 0px : root.sound-h + Fit.gap) + root.others - Fit.gap);
     // Whole pixels at every scaling Windows offers, so the glass fits it exactly.
     out property <length> tall: ceil(min(root.content, root.room) / 4px) * 4px;
 
@@ -315,12 +413,14 @@ export component Flyout inherits Window {
     property <Spot> awake-at: root.awake-shown ? root.quick-at : root.nowhere;
     // Apollo's comes after it, under it or beside it, or has its place.
     property <Spot> apollo-at: !root.apollo-shown || root.quick-place < 0 ? root.nowhere : (!root.both ? root.quick-at : { x: root.beside ? root.quick-at.x : Dir.x(Fit.edge + root.quick-w + Fit.gap, root.quick-w, root.width), y: root.beside ? root.quick-at.y + root.quick-h + Fit.gap : root.quick-at.y, w: root.quick-w, h: root.quick-h });
-    property <Spot> empty-at: root.empty ? { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.tall - 2 * Fit.edge } : root.nowhere;
+    property <Spot> own-at: root.own-place < 0 ? root.nowhere : { x: Fit.edge, y: root.top(root.own-place), w: root.inner, h: root.own-h };
+    property <Spot> empty-at: root.empty ? { x: Fit.edge, y: Fit.edge, w: root.inner, h: 104px } : root.nowhere;
+    property <Spot> foot-at: root.close-shown ? { x: Fit.edge, y: root.content - Fit.edge - 40px, w: root.inner, h: 40px } : root.nowhere;
     property <Spot> list-at: { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.tall - 2 * Fit.edge };
     // For the painter; one without a width isn't there. A menu taller than the screen scrolls.
-    out property <[Spot]> spots: root.listing ? [root.list-at] : [root.sound-at, root.display-at, root.batteries-at, root.awake-at, root.apollo-at, root.empty-at];
+    out property <[Spot]> spots: root.listing ? [root.list-at] : [root.sound-at, root.display-at, root.batteries-at, root.awake-at, root.apollo-at, root.own-at, root.empty-at, root.foot-at];
     out property <length> scrolled: root.listing ? 0px : page.content-y;
-    property <length> shape: root.tall + 1.37 * root.sound-h + 3.1 * root.display-h + 5.3 * root.batteries-h + 7.7 * root.quick-w + 11.9 * root.quick-h + 13.1 * root.scrolled + 2.3 * root.sound-at.y + 4.3 * root.display-at.y + 6.1 * root.batteries-at.y + 8.9 * root.awake-at.y + 10.3 * root.apollo-at.y + 0.7 * root.batteries-at.x + (root.awake-shown ? 0.75px : 0px) + (root.apollo-shown ? 0.5px : 0px) + (Dir.rtl ? 0.25px : 0px);
+    property <length> shape: root.tall + 1.37 * root.sound-h + 3.1 * root.display-h + 5.3 * root.batteries-h + 7.7 * root.quick-w + 11.9 * root.quick-h + 13.1 * root.scrolled + 2.3 * root.sound-at.y + 4.3 * root.display-at.y + 6.1 * root.batteries-at.y + 8.9 * root.awake-at.y + 10.3 * root.apollo-at.y + 14.9 * root.own-h + 9.7 * root.own-at.y + 0.7 * root.batteries-at.x + 3.7 * root.foot-at.y + (root.awake-shown ? 0.75px : 0px) + (root.apollo-shown ? 0.5px : 0px) + (Dir.rtl ? 0.25px : 0px);
     changed shape => { root.shaped(); }
     changed dark => { root.shaped(); }
 
@@ -330,7 +430,7 @@ export component Flyout inherits Window {
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape) { if (root.listing) { root.list(false); } else { root.leave(); } return accept; }
+            if (e.text == Key.Escape) { if (root.listing) { root.list(false); } else if (root.asking) { root.asking = false; } else { root.leave(); } return accept; }
             return reject;
         }
     }
@@ -410,6 +510,8 @@ export component Flyout inherits Window {
         }
         if root.awake-shown && root.quick-place >= 0: Quick { at: root.awake-at; painted: root.painted; icon: "\u{EC32}"; text: @tr("Keep awake"); on <=> root.keep-awake; toggled(v) => { root.keep-awake-toggled(v); } }
         if root.apollo-shown && root.quick-place >= 0: Quick { at: root.apollo-at; painted: root.painted; icon: "\u{E7FC}"; text: "Apollo"; on <=> root.apollo; toggled(v) => { root.apollo-toggled(v); } }
+        if root.own-place >= 0: Own { at: root.own-at; painted: root.painted; all: root.own; cols: root.own-cols; line: root.own-line; picked(id) => { root.own-clicked(id); } }
+        if root.close-shown: Foot { at: root.foot-at; painted: root.painted; stops: root.stops; asking <=> root.asking; quit => { root.quit(); } }
         if root.empty: Pane {
             at: root.empty-at;
             painted: root.painted;
@@ -424,9 +526,9 @@ export component Flyout inherits Window {
                         label: choose.text;
                         width: choose.preferred-width + 28px;
                         height: 32px;
-                        ring: 7px;
-                        border-radius: 7px;
-                        background: Palette.foreground.with-alpha(self.has-hover ? 0.15 : 0.09);
+                        ring: 16px;
+                        border-radius: 16px;
+                        background: self.has-hover ? Tone.spare-over : Tone.spare;
                         clicked => { root.settings(8); }
                         choose := Text { text: @tr("Choose what shows"); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                     }

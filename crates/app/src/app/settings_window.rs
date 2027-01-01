@@ -76,14 +76,8 @@ impl App {
         // A setup with its own calls output or Pin Release keeps "More options" showing.
         p.set_sound_more_needed(setups.iter().any(|s| s.comms_index != s.default_index || s.release));
         p.set_setups(ModelRc::new(VecModel::from(setups)));
-        p.set_hotkey(self.settings.cycle_hotkey.as_str().into());
-        p.set_hotkey_status(self.hotkey_status.as_str().into());
         p.set_mic_mute(self.settings.mic_mute);
-        p.set_mic_hotkey(self.settings.mic_hotkey.as_str().into());
-        p.set_mic_status(self.mic_status.as_str().into());
         p.set_sound_mute(self.settings.sound_mute);
-        p.set_sound_mute_hotkey(self.settings.sound_mute_hotkey.as_str().into());
-        p.set_sound_mute_status(self.sound_mute_status.as_str().into());
         let cals: Vec<CalibrationEdit> = self
             .monitors
             .iter()
@@ -115,11 +109,7 @@ impl App {
         p.set_prayer_city(current as i32);
         p.set_city_results(ModelRc::new(VecModel::from(self.found_labels().into_iter().map(SharedString::from).collect::<Vec<_>>())));
         p.set_city_search_status(self.city_search_status.as_str().into());
-        p.set_fix_status(self.fix_status.as_str().into());
-        let keys = |hotkey: &str| ModelRc::new(VecModel::from(hotkey.split('+').map(|k| SharedString::from(k.trim())).collect::<Vec<_>>()));
-        let names = [tr("Fix the selected text"), tr("Always to Arabic"), tr("Always to English"), tr("Undo")];
-        let shortcuts: Vec<Shortcut> = names.iter().zip(&self.settings.fix_hotkeys).map(|(n, h)| Shortcut { name: (*n).into(), keys: keys(h) }).collect();
-        p.set_shortcuts(ModelRc::new(VecModel::from(shortcuts)));
+        self.fill_keys();
         let picks: Vec<BatteryPick> = self
             .present_batteries()
             .iter()
@@ -201,6 +191,8 @@ impl App {
             speak(lang::arabic());
             wire_settings(&w);
             wire_customise(&w);
+            wire_shortcuts(&w);
+            wire_buttons(&w);
             follow(&w);
             if let Some(page) = self.settings_left {
                 w.global::<Prefs>().set_page(page);
@@ -223,8 +215,14 @@ impl App {
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Settings));
+        self.icons.look_again();
+        if let Some(w) = self.settings_win.as_ref().filter(|_| !was_open) {
+            self.adding = Adding::default();
+            w.global::<Custom>().set_adding(0);
+        }
         // Always fill before showing (bypassing visibility gate) and refresh installation/startup probes.
         self.fill_settings_window(true);
+        self.fetch_icons();
         if let Some(w) = &self.settings_win {
             let _ = w.show();
         }
@@ -234,6 +232,8 @@ impl App {
     pub(crate) fn settings_closed(&mut self) {
         let Some(page) = self.settings_win.as_ref().map(|w| w.global::<Prefs>().get_page()) else { return };
         self.settings_left = Some(page);
+        self.stop_taking();
+        self.word = None;
         self.tell(Act::SettingsLeft(page));
         self.rest();
     }
@@ -395,7 +395,11 @@ impl App {
             battery,
             prayer,
             pomodoro,
-            plain(if s.layout_fix { &s.fix_hotkeys[0] } else { tr("Off") }),
+            match self.count_keys() {
+                (_, n) if n > 0 => info(&fill("{} not working", &[&n]), 2, -1.0),
+                (0, _) => plain(tr("Off")),
+                (n, _) => plain(&fill("{} in use", &[&n])),
+            },
             plain(&title),
             plain(if self.as_it_came() { tr("Original") } else { tr("Changed by you") }),
         ];

@@ -37,10 +37,17 @@ pub(crate) struct SettingsGlass {
     uncloaked: bool,
 }
 
+impl SettingsGlass {
+    pub(crate) fn hwnd(&self) -> isize {
+        self.hwnd
+    }
+}
+
 impl App {
     /// Settings has a (new) window: starts its glass. The window stays hidden from view until
     /// the first glass is in it, so it doesn't open empty.
     fn start_glass(&mut self, hwnd: isize) {
+        hear_keys(HWND(hwnd as _));
         attribute(hwnd, DWMWA_CLOAK, 1);
         after(Duration::from_millis(600), move || attribute(hwnd, DWMWA_CLOAK, 0));
         let (tx, rx) = channel();

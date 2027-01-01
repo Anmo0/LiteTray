@@ -1,0 +1,144 @@
+// Settings > Shortcuts: every shortcut LiteTray has, in one place.
+//
+// A shortcut is changed by pressing it: a click on its keys, then the new ones on the keyboard.
+// What is wrong with one stands in its own row, with the way out beside it.
+import { Dir } from "dir.slint";
+import { Palette } from "std-widgets.slint";
+import { Prefs, KeyRow } from "settings_state.slint";
+import { Tone, Button, Glyph, Press, Toggle, Keys, LayoutSample, Card, Divider, Row, Note, IconButton } from "settings_parts.slint";
+import { Columns, Stack, Group } from "settings_pages.slint";
+
+// The keys, as something to press; while it waits for new ones it shows those held down.
+component Field inherits Press {
+    in property <KeyRow> k;
+    width: max(172px, inside.preferred-width);
+    height: 36px;
+    ring: 18px;
+    border-radius: 18px;
+    enabled: k.allowed;
+    label: k.taking ? @tr("{}: press the new keys", k.name) : (k.on ? @tr("{0}: {1}. Change", k.name, k.said) : @tr("{}: not set. Set its keys", k.name));
+    background: k.taking ? transparent : (self.has-hover ? Tone.spare-over : Tone.spare);
+    border-width: k.taking ? 2px : 1px;
+    border-color: k.taking ? Tone.ink : (k.fails ? Tone.red : Palette.foreground.with-alpha(self.has-hover ? 0.30 : 0.16));
+    clicked => { Prefs.key-pressed(k.id); }
+    inside := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: center;
+        if k.keys.length > 0: Keys { keys: k.keys; }
+        if k.taking: Text { layout-order: Dir.at(1); text: k.keys.length > 0 ? "…" : @tr("Press the new keys"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+        if !k.taking && !k.on: Text { layout-order: Dir.at(1); text: @tr("Not set"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+    }
+}
+
+component KeyLine inherits Rectangle {
+    in property <KeyRow> k;
+    opacity: k.allowed ? 1 : 0.5;
+    min-height: 60px;
+    HorizontalLayout {
+        padding-left: Dir.rtl ? 12px : 18px;
+        padding-right: Dir.rtl ? 18px : 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 3px;
+            Text { horizontal-alignment: Dir.start; text: k.name; font-size: 14px; wrap: word-wrap; }
+            if k.taking && !k.bad: Text { horizontal-alignment: Dir.start; text: @tr("Esc leaves it as it is."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+            if k.note != "" && (!k.taking || k.bad): Text { horizontal-alignment: Dir.start; text: k.note; font-size: 12px; color: k.bad ? Tone.red : Tone.dim; wrap: word-wrap; }
+            if k.offer: HorizontalLayout {
+                alignment: Dir.lead;
+                padding-top: 3px;
+                Button { text: @tr("Use it here instead"); clicked => { Prefs.key-offer-taken(k.id); } }
+            }
+        }
+        VerticalLayout { layout-order: Dir.at(1); alignment: center; Field { k: k; } }
+        // Always as wide, so the keys of all rows stand under each other.
+        Rectangle {
+            layout-order: Dir.at(2);
+            width: 64px;
+            if k.changed && k.allowed && !k.taking: IconButton { x: Dir.x(0px, self.width, parent.width); width: 30px; height: 30px; y: (parent.height - self.height) / 2; label: @tr("{}: back to the original", k.name); icon: "\u{E7A7}"; clicked => { Prefs.key-original(k.id); } }
+            if (k.on || k.taking) && k.allowed: IconButton { x: Dir.x(34px, self.width, parent.width); width: 30px; height: 30px; y: (parent.height - self.height) / 2; label: k.taking ? @tr("Cancel") : @tr("{}: take its keys away", k.name); icon: "\u{E711}"; clicked => { if k.taking { Prefs.key-left(); } else { Prefs.key-cleared(k.id); } } }
+        }
+    }
+}
+
+// Some of them, one under the other.
+component Lines inherits VerticalLayout {
+    in property <int> from;
+    in property <int> count;
+    for i in root.count: VerticalLayout {
+        if i > 0: Divider { }
+        if root.from + i < Prefs.keys.length: KeyLine { k: Prefs.keys[root.from + i]; }
+    }
+}
+
+export component ShortcutsPage inherits VerticalLayout {
+    spacing: 18px;
+    init => { Prefs.keys-looked-at(); }
+    Note { text: @tr("Click a shortcut's keys, then press the new ones. They work from any program."); }
+    if Prefs.keys-taken: Card {
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 14px;
+            Glyph { text: "\u{E7BA}"; font-size: 18px; width: 20px; color: Tone.red; }
+            VerticalLayout {
+                layout-order: Dir.at(1);
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 2px;
+                Text { horizontal-alignment: Dir.start; text: @tr("Another program has some of these keys"); font-size: 14px; wrap: word-wrap; }
+                Text { horizontal-alignment: Dir.start; text: @tr("Windows doesn't say which one. Close your programs one at a time: the red line here goes as soon as the keys are free."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+            }
+        }
+    }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: @tr("Sound");
+                Card { Lines { from: 0; count: 3; } }
+            }
+            Group {
+                title: @tr("Brightness");
+                Card { Lines { from: 3; count: 2; } }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            Group {
+                title: @tr("Text typed in the wrong layout");
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        padding-top: 12px;
+                        padding-bottom: 8px;
+                        LayoutSample { }
+                    }
+                    Row {
+                        title: @tr("Fix text typed in the wrong layout");
+                        description: @tr("Select the text and press a shortcut. It is retyped, and the keyboard switches too.");
+                        Toggle { label: @tr("Fix text typed in the wrong layout"); checked <=> Prefs.layout-fix; toggled => { Prefs.layout-fix-toggled(self.checked); } }
+                    }
+                    Divider { }
+                    Lines { from: 5; count: 4; }
+                    if Prefs.layout-fix: Divider { }
+                    if Prefs.layout-fix: Row {
+                        title: @tr("Work in games too");
+                        description: @tr("When off, the game gets the shortcuts. When on, they fix text in games that can copy and paste.");
+                        Toggle { label: @tr("Work in games too"); checked <=> Prefs.fix-in-games; toggled => { Prefs.fix-in-games-toggled(self.checked); } }
+                    }
+                }
+                if Prefs.layout-fix && Prefs.fix-in-games: Note { text: @tr("LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules."); }
+            }
+        }
+    }
+}

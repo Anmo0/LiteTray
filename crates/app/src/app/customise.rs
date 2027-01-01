@@ -78,17 +78,6 @@ fn sample(k: About) -> Notice {
     }
 }
 
-/// Ctrl+Alt+Up and Ctrl+Alt+Down as one row of keys: Ctrl, Alt, ↑ ↓.
-fn both_keys(up: &str, down: &str) -> Vec<String> {
-    let split = |s: &str| s.split('+').map(|k| k.trim().to_string()).collect::<Vec<_>>();
-    let (up, down) = (split(up), split(down));
-    let same = up.iter().zip(&down).take_while(|(a, b)| a == b).count().min(up.len() - 1).min(down.len() - 1);
-    let rest = |k: &[String]| k[same..].join("+").replace("Up", "↑").replace("Down", "↓");
-    let mut keys = up[..same].to_vec();
-    keys.push(format!("{} {}", rest(&up), rest(&down)));
-    keys
-}
-
 impl App {
     // ---- What shows now ----
 
@@ -119,7 +108,7 @@ impl App {
     pub(crate) fn menu_order(&self) -> Vec<i32> {
         let menu = &self.settings.custom.menu;
         let switches = self.awake_shown() || self.apollo_shown();
-        menu.all().filter(|p| if *p == SWITCHES { switches } else { menu.is_shown(*p) }).map(|p| p as i32).collect()
+        menu.all().filter(|p| if *p == SWITCHES { switches } else { menu.is_shown(*p) && (*p != custom::BUTTONS || self.has_buttons()) }).map(|p| p as i32).collect()
     }
 
     /// A readout is on the taskbar when its tool is on and it isn't hidden there.
@@ -171,12 +160,14 @@ impl App {
         let menu = cu
             .menu
             .all()
+            .filter(|i| *i != custom::BUTTONS || !s.buttons.is_empty())
             .map(|i| {
                 let shown = cu.menu.is_shown(i);
                 match i {
                     custom::SOUND => part(i, '\u{E767}', tr("Sound"), "", shown),
                     custom::DISPLAY => part(i, '\u{E706}', tr("Display"), "", shown),
                     custom::BATTERIES => part(i, '\u{E83F}', tr("Batteries"), "", shown),
+                    custom::BUTTONS => part(i, '\u{E71D}', tr("Your buttons"), "", shown),
                     _ => {
                         let on = shown && (awake || (s.apollo && cu.menu_parts.is_shown(APOLLO)));
                         let why = if shown && awake { "" } else { tr("Still shows while it's on, so you know.") };
@@ -201,6 +192,8 @@ impl App {
         let order = self.menu_order().into_iter().filter(|p| *p != custom::BATTERIES as i32 || !self.shown_batteries().is_empty()).collect();
         sync(c.get_menu_order(), order, |m| c.set_menu_order(m));
         c.set_awake_shown(self.awake_shown());
+        c.set_close_shown(self.in_menu(custom::CLOSE));
+        self.fill_buttons();
 
         // The right-click menu. What belongs to a tool that is off comes with it.
         let tray = cu
@@ -284,7 +277,7 @@ impl App {
                     ('\u{E83F}', tr("Batteries")),
                     ('\u{E787}', tr("Prayer times")),
                     ('\u{E916}', tr("Pomodoro")),
-                    ('\u{E765}', tr("Keyboard")),
+                    ('\u{E765}', tr("Shortcuts")),
                     ('\u{E71B}', tr("Integrations")),
                 ][i];
                 part(i, icon, title, "", cu.pages.is_shown(i))
@@ -304,10 +297,6 @@ impl App {
 
         // What moved here from being fixed: the brightness keys, and the time to each iqama.
         p.set_bright_keys(s.bright_keys);
-        p.set_bright_up(s.bright_up.as_str().into());
-        p.set_bright_down(s.bright_down.as_str().into());
-        p.set_bright_status(self.bright_status.as_str().into());
-        sync(p.get_bright_shown(), both_keys(&s.bright_up, &s.bright_down).into_iter().map(SharedString::from).collect(), |m| p.set_bright_shown(m));
         sync(p.get_bright_steps(), BRIGHT_STEPS.iter().map(|n| SharedString::from(format!("{n}%"))).collect(), |m| p.set_bright_steps(m));
         p.set_bright_step(BRIGHT_STEPS.iter().position(|n| *n == s.bright_step).unwrap_or(1) as i32);
         let speech = if lang::arabic() { litetray_core::prayer::Lang::Ar } else { litetray_core::prayer::Lang::En };
@@ -316,9 +305,10 @@ impl App {
     }
 
     /// Something was arranged: saved, and seen everywhere at once.
-    fn arranged(&mut self) {
+    pub(crate) fn arranged(&mut self) {
         save_settings(&self.settings);
         self.fill_customise();
+        self.fetch_icons();
         self.update_flyout();
     }
 
@@ -385,14 +375,29 @@ pub(crate) fn wire_customise(win: &SettingsWindow) {
                 }
             }
             LIST_PAGES => s.custom.pages.show(id, on),
+            LIST_BUTTONS => {
+                if let Some(b) = s.buttons.iter_mut().find(|b| b.id() == id as i32) {
+                    b.hidden = !on;
+                }
+            }
             _ => return,
         }
         a.arranged();
     }));
     c.on_move(|list, id, by| with_app(move |a| {
+        if list == LIST_BUTTONS {
+            litetray_core::buttons::step(&mut a.settings.buttons, id, by);
+            return a.arranged();
+        }
         let (id, c) = (id.max(0) as usize, &mut a.settings.custom);
         match list {
-            LIST_MENU => c.menu.step(id, by),
+            LIST_MENU => {
+                if a.settings.buttons.is_empty() {
+                    // Not in the list now, so not in the way either.
+                    c.menu.step(custom::BUTTONS, custom::MENU.len() as i32);
+                }
+                c.menu.step(id, by)
+            }
             LIST_TASKBAR => c.strip.step(id, by),
             LIST_PAGES => c.pages.step(id, by),
             _ => return,
@@ -440,17 +445,10 @@ pub(crate) fn wire_customise(win: &SettingsWindow) {
     }));
     let w = win.global::<Prefs>();
     w.on_bright_keys_toggled(|on| with_app(move |a| {
-        a.settings.bright_keys = on;
+        a.settings.show_bright_keys(on);
         a.register_hotkeys();
         a.arranged();
-    }));
-    w.on_apply_bright_keys(|up, down| with_app(move |a| {
-        let (up, down) = (up.trim(), down.trim());
-        if !up.is_empty() && !down.is_empty() {
-            (a.settings.bright_up, a.settings.bright_down) = (up.to_string(), down.to_string());
-        }
-        a.register_hotkeys();
-        a.arranged();
+        a.fill_keys();
     }));
     w.on_bright_step_changed(|i| with_app(move |a| {
         a.settings.bright_step = BRIGHT_STEPS[(i.max(0) as usize).min(BRIGHT_STEPS.len() - 1)];

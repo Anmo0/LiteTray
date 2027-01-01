@@ -25,7 +25,7 @@ impl App {
             .collect()
     }
 
-    fn menu_scale(&self) -> f32 {
+    pub(crate) fn menu_scale(&self) -> f32 {
         self.menu.as_ref().map(|m| m.scale).unwrap_or_else(|| self.flyout.made().map_or(1.0, |f| f.window().scale_factor().max(1.0)))
     }
 
@@ -77,6 +77,9 @@ impl App {
         }
         if self.flyout.is_open() || self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
             self.update_sliders();
+            self.fill_menu_buttons();
+            self.fill_buttons();
+            self.fill_programs();
         }
     }
 
@@ -138,6 +141,17 @@ impl App {
     fn fill_menu(&self, f: &Flyout) {
         sync(f.get_order(), self.menu_order(), |m| f.set_order(m));
         f.set_awake_shown(self.awake_shown());
+        f.set_close_shown(self.in_menu(custom::CLOSE));
+        // Everything else is as it was the next time LiteTray starts.
+        f.set_stops(
+            match (self.pomodoro.phase().is_some(), self.keep_awake) {
+                (true, true) => tr("The Pomodoro and Keep awake stop."),
+                (true, false) => tr("The Pomodoro stops."),
+                (false, true) => tr("Keep awake turns off."),
+                _ => "",
+            }
+            .into(),
+        );
         let setups = self.settings.setups.iter().filter(|_| self.in_menu(custom::SETUPS)).enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
         sync(f.get_setups(), setups, |m| f.set_setups(m));
         let outputs = self
@@ -151,6 +165,7 @@ impl App {
         let short = if self.master_is_sonar() { tr("Sonar master").to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
         self.update_sliders();
+        self.fill_menu_buttons();
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
         f.set_apollo_shown(self.apollo_shown());
@@ -174,6 +189,8 @@ impl App {
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Menu));
         self.awake_seen.set(false);
+        self.icons.look_again();
+        self.flyout.set_asking(false);
         self.fill_menu(&self.flyout);
         self.show_menu(click);
     }

@@ -31,9 +31,6 @@ msgstr "مواقيت الصلاة"
 msgid "Pomodoro"
 msgstr "بومودورو"
 
-msgid "Keyboard"
-msgstr "لوحة المفاتيح"
-
 msgid "Integrations"
 msgstr "التكامل مع البرامج"
 
@@ -300,6 +297,9 @@ msgstr "يحرر التطبيقات المثبتة على مخرج واحد، ف
 msgid "No setups yet"
 msgstr "لا توجد أوضاع بعد"
 
+msgid "Add another button"
+msgstr "إضافة زر آخر"
+
 msgid "Add another"
 msgstr "إضافة وضع آخر"
 
@@ -314,12 +314,6 @@ msgstr "إضافة"
 
 msgid "Hotkey for the next setup"
 msgstr "اختصار الانتقال للوضع التالي"
-
-msgid "For example Ctrl+Alt+S or F13."
-msgstr "مثل Ctrl+Alt+S أو F13."
-
-msgid "Apply"
-msgstr "تطبيق"
 
 msgid "More options for each setup"
 msgstr "خيارات أكثر لكل وضع"
@@ -851,24 +845,6 @@ msgstr "الاختصارات"
 msgid "Fix text typed in the wrong layout"
 msgstr "تصحيح النص المكتوب باللغة الخطأ"
 
-msgid "What it does"
-msgstr "ماذا يفعل"
-
-msgid "Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."
-msgstr "كتبت واللوحة على لغة أخرى؟ حدد النص واضغط الاختصار، فيُعاد كتابته وتتبدل لغة اللوحة أيضًا."
-
-msgid "Select the text, then press"
-msgstr "حدد النص ثم اضغط"
-
-msgid "Select the text, then press one of these."
-msgstr "حدد النص ثم اضغط أحد هذه الاختصارات."
-
-msgid "Off. Fixes text typed in the wrong layout."
-msgstr "متوقف. يصحح النص المكتوب باللغة الخطأ."
-
-msgid "In games"
-msgstr "في الألعاب"
-
 msgid "Work in games too"
 msgstr "يعمل داخل الألعاب أيضًا"
 
@@ -890,12 +866,6 @@ msgstr "تحويل إلى الإنجليزية دائمًا"
 msgid "Undo"
 msgstr "تراجع"
 
-msgid "In use by another app (radd?): {}"
-msgstr "يستخدمه برنامج آخر (ربما radd): {}"
-
-msgid "{} is used by another app (radd?). Close it and LiteTray's layout fix takes over."
-msgstr "الاختصار {} يستخدمه برنامج آخر (ربما radd). أغلقه ليعمل تصحيح اللغة في LiteTray."
-
 msgid "Layout fix: select the text first, then press the shortcut."
 msgstr "تصحيح اللغة: حدد النص أولًا ثم اضغط الاختصار."
 
@@ -907,12 +877,6 @@ msgstr "تصحيح اللغة: الحافظة مشغولة، حاول مرة أ�
 
 msgid "Layout fix: couldn't find the fixed text to undo it."
 msgstr "تصحيح اللغة: لم نجد النص المصحح للتراجع عنه."
-
-msgid "Can't read hotkey \"{}\"."
-msgstr "الاختصار \"{}\" غير مفهوم."
-
-msgid "{} is already used by another app."
-msgstr "الاختصار {} يستخدمه برنامج آخر."
 
 # ---- Integrations ----
 msgid "On this PC"
@@ -972,6 +936,24 @@ msgstr "التحديث إلى {}"
 
 msgid "Restart Explorer (clear the taskbar again)"
 msgstr "إعادة تشغيل المستكشف (لإعادة شفافية شريط المهام)"
+
+msgid "Close LiteTray"
+msgstr "إغلاق LiteTray"
+
+msgid "Close"
+msgstr "إغلاق"
+
+msgid "The Pomodoro and Keep awake stop."
+msgstr "سيتوقف بومودورو وإبقاء الجهاز مستيقظًا."
+
+msgid "The Pomodoro stops."
+msgstr "سيتوقف مؤقّت بومودورو."
+
+msgid "Keep awake turns off."
+msgstr "سيتوقف إبقاء الجهاز مستيقظًا."
+
+msgid "Always the last line."
+msgstr "دائمًا في آخر القائمة."
 
 msgid "Exit"
 msgstr "خروج"
@@ -1205,9 +1187,6 @@ msgstr "صوت النظام"
 
 msgid "Mutes or unmutes Windows sound from anywhere, even in a game."
 msgstr "يكتم صوت ويندوز بالكامل أو يعيده من أي مكان، حتى داخل الألعاب."
-
-msgid "For example Ctrl+Alt+V or F14."
-msgstr "مثل Ctrl+Alt+V أو F14."
 
 msgid "Mute sound"
 msgstr "كتم الصوت"
@@ -1453,6 +1432,202 @@ msgstr "داخل قسم إبقاء مستيقظًا و Apollo"
 msgid "Changed by you"
 msgstr "معدّل على ذوقك"
 
+# ---- Shortcuts page, and the user's own buttons ----
+msgid "A button in the menu for a program, a folder or a website."
+msgstr "زر في القائمة لبرنامج أو مجلد أو موقع."
+
+msgid "Another program has some of these keys"
+msgstr "برنامج آخر يستخدم بعض هذه المفاتيح"
+
+msgid "Brighter"
+msgstr "زيادة السطوع"
+
+msgid "Browse"
+msgstr "تصفح"
+
+msgid "Can't read \"{}\". Press new keys."
+msgstr "الاختصار \"{}\" غير مفهوم. اضغط مفاتيح جديدة."
+
+msgid "Cancel"
+msgstr "إلغاء"
+
+msgid "Change"
+msgstr "تغيير"
+
+msgid "Click a shortcut's keys, then press the new ones. They work from any program."
+msgstr "انقر على مفاتيح الاختصار ثم اضغط الجديدة. وهي تعمل من أي برنامج."
+
+msgid "Darker"
+msgstr "خفض السطوع"
+
+msgid "Doesn't work: \"{}\" has the same keys."
+msgstr "لا يعمل: له مفاتيح \"{}\" نفسها."
+
+msgid "Doesn't work: another program has these keys."
+msgstr "لا يعمل: برنامج آخر يستخدم هذه المفاتيح."
+
+msgid "Esc leaves it as it is."
+msgstr "اضغط Esc ليبقى كما هو."
+
+msgid "Find a program"
+msgstr "ابحث عن برنامج"
+
+msgid "Folder"
+msgstr "مجلد"
+
+msgid "It has room for 12 buttons."
+msgstr "تتسع لـ 12 زرًا."
+
+msgid "Looking for the programs on this PC…"
+msgstr "جارٍ البحث عن البرامج في هذا الجهاز…"
+
+msgid "Mute the microphone"
+msgstr "كتم الميكروفون"
+
+msgid "Mute the sound"
+msgstr "كتم الصوت"
+
+msgid "Needs two setups on the Sound page."
+msgstr "يحتاج إلى وضعين في صفحة الصوت."
+
+msgid "Next sound setup"
+msgstr "وضع الصوت التالي"
+
+msgid "Not set"
+msgstr "بدون اختصار"
+
+msgid "Not there any more. Remove it, or put it back where it was."
+msgstr "لم يعد موجودًا. احذفه أو أعده إلى مكانه."
+
+msgid "Nothing by that name. Browse for its file instead."
+msgstr "لا يوجد برنامج بهذا الاسم. جرب اختيار ملفه بزر التصفح."
+
+msgid "Open what you use every day"
+msgstr "افتح ما تستخدمه كل يوم"
+
+msgid "Opens in your usual browser. LiteTray gets the icon from the website itself."
+msgstr "يفتح في متصفحك المعتاد. ويأخذ LiteTray الأيقونة من الموقع نفسه."
+
+msgid "Other programs no longer get {} while LiteTray runs."
+msgstr "لن يصل {} إلى البرامج الأخرى ما دام LiteTray يعمل."
+
+msgid "Pick a folder"
+msgstr "اختر مجلدًا"
+
+msgid "Pick a program or a shortcut"
+msgstr "اختر برنامجًا أو اختصارًا"
+
+msgid "Press the new keys"
+msgstr "اضغط المفاتيح الجديدة"
+
+msgid "Program"
+msgstr "برنامج"
+
+msgid "Programs and shortcuts"
+msgstr "البرامج والاختصارات"
+
+msgid "Remove {}"
+msgstr "حذف {}"
+
+msgid "Select the text and press a shortcut. It is retyped, and the keyboard switches too."
+msgstr "حدد النص واضغط الاختصار، فيُعاد كتابته وتتبدل لغة اللوحة أيضًا."
+
+msgid "Text typed in the wrong layout"
+msgstr "النص المكتوب بلغة أخرى"
+
+msgid "That can't be opened with a button."
+msgstr "لا يمكن فتح هذا بزر."
+
+msgid "That isn't a web address. Write it like youtube.com, or paste it from the browser."
+msgstr "هذا ليس عنوان موقع. اكتبه مثل youtube.com أو الصقه من المتصفح."
+
+msgid "That key can't be part of a shortcut. Try another."
+msgstr "لا يصلح هذا المفتاح للاختصارات. جرب غيره."
+
+msgid "That press went to another program or to Windows. Try other keys."
+msgstr "ذهبت هذه الضغطة إلى برنامج آخر أو إلى ويندوز. جرب مفاتيح أخرى."
+
+msgid "The menu has room for 12."
+msgstr "تتسع القائمة لـ 12 زرًا."
+
+msgid "The menu is full"
+msgstr "القائمة ممتلئة"
+
+msgid "There is a button for that already."
+msgstr "يوجد زر لهذا من قبل."
+
+msgid "They work from anywhere."
+msgstr "تعمل من أي مكان."
+
+msgid "To Arabic or to English, whichever was meant."
+msgstr "إلى العربية أو الإنجليزية، حسب المقصود."
+
+msgid "Use it here instead"
+msgstr "استخدمه هنا بدلًا منه"
+
+msgid "Website"
+msgstr "موقع"
+
+msgid "Windows couldn't open {}."
+msgstr "لم يتمكن ويندوز من فتح {}."
+
+msgid "Windows doesn't say which one. Close your programs one at a time: the red line here goes as soon as the keys are free."
+msgstr "لا يخبرنا ويندوز باسم البرنامج. أغلق برامجك واحدًا بعد الآخر، وسيختفي السطر الأحمر هنا فور تحرر المفاتيح."
+
+msgid "Windows sound, from anywhere, even in a game."
+msgstr "صوت ويندوز، من أي مكان وحتى داخل اللعبة."
+
+msgid "Your buttons"
+msgstr "أزرارك"
+
+msgid "{0} is already \"{1}\"."
+msgstr "الاختصار {0} مستخدم من قبل في \"{1}\"."
+
+msgid "{0}: {1}. Change"
+msgstr "{0}: {1}. تغيير"
+
+msgid "{} copies, cuts or pastes in every program. Press something else."
+msgstr "الاختصار {} للنسخ أو القص أو اللصق في كل البرامج. اضغط مفاتيح أخرى."
+
+msgid "{} in use"
+msgstr "المستخدم: {}"
+
+msgid "{} is off the menu"
+msgstr "حُذف {} من القائمة"
+
+msgid "{} is used by another program or by Windows, so it stays as it was."
+msgstr "الاختصار {} يستخدمه برنامج آخر أو ويندوز، فبقي السابق كما كان."
+
+msgid "{} is used by another program. Close it, or choose other keys in Settings > Shortcuts."
+msgstr "برنامج آخر يستخدم {}. أغلقه أو اختر مفاتيح أخرى من الإعدادات > الاختصارات."
+
+msgid "{} isn't there any more."
+msgstr "لم يعد {} موجودًا."
+
+msgid "{} needs Ctrl, Alt or Win with it, or it stops working everywhere else."
+msgstr "أضف Ctrl أو Alt أو Win إلى {}، وإلا توقف عن العمل في بقية البرامج."
+
+msgid "{} not working"
+msgstr "لا يعمل: {}"
+
+msgid "{} not working. Open to see why."
+msgstr "لا يعمل: {}. افتحها لمعرفة السبب."
+
+msgid "{}, not there any more"
+msgstr "{}، لم يعد موجودًا"
+
+msgid "{}: back to the original"
+msgstr "{}: إرجاعه للأصلي"
+
+msgid "{}: not set. Set its keys"
+msgstr "{}: بدون اختصار. تعيين مفاتيحه"
+
+msgid "{}: press the new keys"
+msgstr "{}: اضغط المفاتيح الجديدة"
+
+msgid "{}: take its keys away"
+msgstr "{}: إزالة مفاتيحه"
+
 # The Settings window's own title bar buttons.
 msgid "Minimize"
 msgstr "تصغير"
@@ -1462,6 +1637,3 @@ msgstr "تكبير"
 
 msgid "Restore"
 msgstr "استعادة"
-
-msgid "Close"
-msgstr "إغلاق"

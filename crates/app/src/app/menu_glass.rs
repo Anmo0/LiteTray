@@ -106,6 +106,7 @@ impl App {
         self.menu = Some(MenuGlass { under, solid, work, anchor, scale, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: fresh_snap, shown: false });
         // Ensure app icons match the target monitor's exact physical DPI before first draw.
         self.update_sliders();
+        self.fill_menu_buttons();
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         if let Some(m) = &mut self.menu {
@@ -214,6 +215,7 @@ impl App {
         });
         if rescaled {
             self.update_sliders();
+            self.fill_menu_buttons();
         }
         let r = self.menu_place(scale);
         self.paint_menu(scale);
@@ -234,7 +236,7 @@ impl App {
         let r = self.menu_place(scale);
         let f = &self.flyout;
         let (w, h, dark, down) = (r.right - r.left, r.bottom - r.top, f.get_dark(), f.get_scrolled());
-        let panes: Vec<Spot> = f.get_spots().iter().filter(|p| p.w > 0.0 && p.h > 0.0).map(|p| (p.x * scale, (p.y + down) * scale, p.w * scale, p.h * scale, RADIUS * scale)).collect();
+        let panes: Vec<Spot> = f.get_spots().iter().filter(|p| p.w > 0.0 && p.h > 0.0).map(|p| (p.x * scale, (p.y + down) * scale, p.w * scale, p.h * scale, RADIUS.min(p.h / 2.0) * scale)).collect();
         let look = self.look(dark, self.menu.as_ref().is_some_and(|m| m.solid), scale);
         let now = (w, h, look, panes);
         let Some(m) = &mut self.menu else { return };

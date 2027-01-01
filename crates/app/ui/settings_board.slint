@@ -5,8 +5,8 @@
 // today's prayers, every monitor) rather than the same few words in bigger boxes.
 import { Dir } from "dir.slint";
 import { Slider, Switch, Palette } from "std-widgets.slint";
-import { Prefs, Custom, BoardPlan, BoardBattery, PrayerTime } from "settings_state.slint";
-import { Tone, Button, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
+import { Prefs, Custom, KeyRow, BoardPlan, BoardBattery, PrayerTime } from "settings_state.slint";
+import { Tone, Button, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, Minutes, Level } from "settings_parts.slint";
 
 // Where the board's tiles lie. LiteTray paints them into the glass behind the window, as panes
 // that bend it; the tiles themselves then draw only what's on them.
@@ -254,40 +254,46 @@ component DisplayTile inherits Rectangle {
     }
 }
 
-export component ShortcutList inherits VerticalLayout {
-    in property <length> pad;
-    in property <length> line: 44px;
-    padding-left: root.pad;
-    padding-right: root.pad;
-    for s in Prefs.shortcuts: HorizontalLayout {
-        height: root.line;
-        spacing: 8px;
-        opacity: Prefs.layout-fix ? 1 : 0.5;
-        Text { horizontal-alignment: Dir.start; text: s.name; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-        Keys { layout-order: Dir.at(1); keys: s.keys; }
-    }
-}
-
-// ---------- Keyboard ----------
-component KeyboardTile inherits Rectangle {
+// ---------- Shortcuts ----------
+// One that doesn't work stands out by its colour and says so on its page.
+component ShortcutsTile inherits Rectangle {
     in property <bool> big;
+    property <string> value: Prefs.keys-on == 0 ? @tr("Off") : @tr("{} in use", Prefs.keys-on);
+    property <string> detail: Prefs.keys-failing > 0 ? @tr("{} not working. Open to see why.", Prefs.keys-failing) : @tr("They work from anywhere.");
     if !root.big: VerticalLayout {
-        LayoutSample { }
-        Small { text: Prefs.layout-fix ? @tr("Select the text, then press") : @tr("Off. Fixes text typed in the wrong layout."); height: 17px; }
+        Value { text: root.value; }
+        Small { text: root.detail; height: 17px; color: Prefs.keys-failing > 0 ? Tone.red : Tone.dim; }
         Rectangle { vertical-stretch: 1; }
-        if Prefs.layout-fix && Prefs.shortcuts.length > 0: Keys { height: 28px; keys: Prefs.shortcuts[0].keys; }
+        if Prefs.keys.length > 5: HorizontalLayout {
+            property <KeyRow> k: Prefs.keys[5].on ? Prefs.keys[5] : Prefs.keys[0];
+            height: 28px;
+            spacing: 8px;
+            Text { horizontal-alignment: Dir.start; text: self.visible ? k.name : ""; visible: k.on; font-size: 12px; color: Tone.dim; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            Keys { layout-order: Dir.at(1); keys: k.keys; }
+        }
     }
     if root.big: VerticalLayout {
-        LayoutSample { }
-        Small { text: Prefs.layout-fix ? @tr("Select the text, then press one of these.") : @tr("Off. Fixes text typed in the wrong layout."); height: 17px; }
+        Value { text: root.value; }
+        Small { text: root.detail; height: 17px; color: Prefs.keys-failing > 0 ? Tone.red : Tone.dim; }
         Rectangle { height: 14px; }
         Rule { }
         Rectangle { height: 6px; }
-        ShortcutList { line: clamp((root.height - 74px) / 4, 40px, 58px); }
-        Rectangle { vertical-stretch: 1; }
+        list := Rectangle {
+            vertical-stretch: 1;
+            property <length> pitch: clamp(self.height / max(1, Prefs.keys.length), 27px, 46px);
+            for k[i] in Prefs.keys: HorizontalLayout {
+                visible: (i + 1) * list.pitch <= list.height + 4px;
+                y: i * list.pitch;
+                height: list.pitch;
+                width: 100%;
+                spacing: 8px;
+                Text { horizontal-alignment: Dir.start; text: k.name; font-size: 13px; color: k.fails ? Tone.red : (k.on ? Tone.ink : Tone.dim); vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                if k.on: Keys { layout-order: Dir.at(1); keys: k.keys; }
+                if !k.on: Text { layout-order: Dir.at(1); text: @tr("Not set"); font-size: 12px; color: Tone.dim; vertical-alignment: center; }
+            }
+        }
     }
 }
-
 
 // ---------- Integrations ----------
 component IntegrationsTile inherits Rectangle {
@@ -386,7 +392,7 @@ export component Board inherits Rectangle {
     pure function above(row: int) -> length { return row == 0 ? 0px : (row == 1 ? high(0) : (row == 2 ? high(0) + high(1) : root.all - (root.rows > 3 ? high(3) : 0px))); }
     property <length> left: (root.width - root.cols * root.cw - (root.cols - 1) * root.gap) / 2;
     property <length> top: (root.height - root.all - (root.rows - 1) * root.gap - (root.big ? 0px : root.line + root.gap)) / 2;
-    // Sound, Batteries, Prayer times, Pomodoro, Display, Keyboard, Integrations, General.
+    // Sound, Batteries, Prayer times, Pomodoro, Display, Shortcuts, Integrations, General.
     pure function on(n: int) -> bool { return root.plan.col[n] >= 0; }
     pure function ht(n: int) -> length { return high(root.plan.row[n]); }
     pure function wd(n: int) -> length { return root.plan.span[n] * root.cw + (root.plan.span[n] - 1) * root.gap; }
@@ -423,11 +429,9 @@ export component Board inherits Rectangle {
         DisplayTile { big: root.big; width: 100%; height: 100%; }
     }
     if root.on(5): Tile {
-        n: 5; target: 6; big: root.big; icon: "\u{E765}"; title: @tr("Keyboard"); switchable: true;
-        on <=> Prefs.layout-fix;
-        toggled(v) => { Prefs.layout-fix-toggled(v); }
+        n: 5; target: 6; big: root.big; icon: "\u{E765}"; title: @tr("Shortcuts");
         x: Dir.x(root.px(5), self.width, root.width); y: root.py(5); width: root.wd(5); height: root.ht(5);
-        KeyboardTile { big: root.big; width: 100%; height: 100%; }
+        ShortcutsTile { big: root.big; width: 100%; height: 100%; }
     }
     if root.on(6): Tile {
         n: 6; target: 7; big: root.big; icon: "\u{E71B}"; title: @tr("Integrations");

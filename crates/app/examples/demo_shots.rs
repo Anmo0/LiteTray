@@ -136,7 +136,6 @@ fn main() {
         SetupEdit { name: "Sonar".into(), default_index: 0, comms_index: 1, release: false },
         SetupEdit { name: "Voicemeeter".into(), default_index: 2, comms_index: 2, release: true },
     ]));
-    p.set_hotkey("Ctrl+Alt+S".into());
     p.set_calibrations(model(vec![
         CalibrationEdit { name: "Main monitor".into(), min: 0, max: 100 },
         CalibrationEdit { name: "Side monitor".into(), min: 10, max: 90 },
