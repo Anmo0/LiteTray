@@ -243,7 +243,7 @@ def say():
     up=lambda a: (lambda: a.key(0x11,0x12,0x26))
     a=App("say",conf("en")); stays(a,"brightness as it comes",up(a)); stays(a,"prayer as it comes",lambda: a.cmd("r","call=en",0)); stays(a,"mute as it comes",lambda: a.key(0x11,0x12,0x4D)); a.stop()
     for i,p in enumerate(["top-left","top","top-right","bottom-left","bottom","bottom-right"]):
-        st=["classic","clear","colour","ring","capsule"][i%5]
+        st=["classic","clear","fill","ring","capsule"][i%5]
         a=App(f"at-{p}",conf("ar" if i%2 else "en",more=f"message_place = {p}\nmessage_seconds = brightness 4, prayer 8\nnotice_style = {st}\n"),wait=4); a.key(0x11,0x12,0x26); time.sleep(.09); shot(f"at-{p}-coming",(0,0,SW,SH)); stays(a,f"full-{p}",lambda: None); a.stop()
     a=App("off",conf("en",more="messages_off = brightness\nbright_step = 25\n")); stays(a,"brightness off",up(a)); stays(a,"prayer still on",lambda: a.cmd("r","call=ar",0)); a.stop()
     a=App("keys",conf("en",more="bright_up = Ctrl+Alt+F7\nbright_down = Ctrl+Alt+F8\nbright_step = 25\n")); stays(a,"old key",up(a)); stays(a,"full-new-key",lambda: a.key(0x11,0x12,0x76)); a.stop()
