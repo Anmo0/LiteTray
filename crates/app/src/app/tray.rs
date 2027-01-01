@@ -186,7 +186,8 @@ impl App {
         });
     }
 
-    /// Layout fix hotkeys; released while a full-screen game is in front.
+    /// Layout fix hotkeys; released while a full-screen game is in front, unless Settings says
+    /// they work there too.
     pub(crate) fn register_fix_hotkeys(&mut self) {
         if in_windows() {
             return self.tell(Act::Hotkeys);
@@ -197,7 +198,7 @@ impl App {
             }
         }
         self.fix_status.clear();
-        if !self.settings.layout_fix || self.fix_suspended {
+        if !self.settings.layout_fix || (self.fix_suspended && !self.settings.fix_in_games) {
             return;
         }
         let mut taken = Vec::new();
@@ -263,13 +264,15 @@ impl App {
         let full = layout_fix::foreground_is_fullscreen();
         if full != self.fix_suspended {
             self.fix_suspended = full;
-            paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
-            self.register_fix_hotkeys();
+            if !self.settings.fix_in_games {
+                paths::log(&format!("layout fix hotkeys {}", if full { "released (full-screen app)" } else { "back" }));
+                self.register_fix_hotkeys();
+            }
             // The Pomodoro counts by the second only while its counter can be seen.
             if self.pomodoro.is_running() {
                 self.tick_pomodoro();
             }
-        } else if self.settings.layout_fix && !self.fix_status.is_empty() && !full {
+        } else if self.settings.layout_fix && !self.fix_status.is_empty() && (!full || self.settings.fix_in_games) {
             // A shortcut was taken (radd running): claim it once the other app lets go.
             self.register_fix_hotkeys();
         }

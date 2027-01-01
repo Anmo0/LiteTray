@@ -94,8 +94,12 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     }
 }
 
-/// Presses `mods`+`vk` `times` times as one batch.
-fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize) {
+/// How long a key stays down, and up, in a game: many look at the keyboard once a frame, and a
+/// press that is over sooner is never seen. Two frames at 60 a second.
+const GAME_KEY: Duration = Duration::from_millis(34);
+
+/// Presses `mods`+`vk` `times` times: as one batch, or for a game one key after the other.
+fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize, game: bool) {
     let mut v = Vec::new();
     for m in mods {
         v.push(key(*m, false));
@@ -107,8 +111,13 @@ fn combo(mods: &[VIRTUAL_KEY], vk: VIRTUAL_KEY, times: usize) {
     for m in mods.iter().rev() {
         v.push(key(*m, true));
     }
-    unsafe {
-        SendInput(&v, std::mem::size_of::<INPUT>() as i32);
+    for (i, keys) in v.chunks(if game { 1 } else { v.len() }).enumerate() {
+        if i > 0 {
+            pump_sleep(GAME_KEY);
+        }
+        unsafe {
+            SendInput(keys, std::mem::size_of::<INPUT>() as i32);
+        }
     }
 }
 
@@ -307,9 +316,9 @@ fn line_copy(owner: HWND) -> bool {
 }
 
 /// Ctrl+C, then waits for the clipboard to change. None if nothing was copied.
-fn copy_selection(owner: HWND) -> Option<String> {
+fn copy_selection(owner: HWND, game: bool) -> Option<String> {
     let seq = unsafe { GetClipboardSequenceNumber() };
-    combo(&[VK_CONTROL], VIRTUAL_KEY(b'C' as u16), 1);
+    combo(&[VK_CONTROL], VIRTUAL_KEY(b'C' as u16), 1, game);
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(400) {
         if unsafe { GetClipboardSequenceNumber() } != seq {
@@ -321,9 +330,9 @@ fn copy_selection(owner: HWND) -> Option<String> {
     None
 }
 
-fn paste(owner: HWND, text: &str) {
+fn paste(owner: HWND, text: &str, game: bool) {
     if set_text(owner, text) {
-        combo(&[VK_CONTROL], VIRTUAL_KEY(b'V' as u16), 1);
+        combo(&[VK_CONTROL], VIRTUAL_KEY(b'V' as u16), 1, game);
         // The target app reads the clipboard asynchronously; give it time before restoring.
         pump_sleep(Duration::from_millis(350));
     }
@@ -411,7 +420,8 @@ impl Worker {
         }
         let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
         // Only selected text is converted (the owner selects first, then presses the shortcut).
-        let Some(text) = copy_selection(self.owner).filter(|_| !line_copy(self.owner)) else {
+        let game = foreground_is_fullscreen();
+        let Some(text) = copy_selection(self.owner, game).filter(|_| !line_copy(self.owner)) else {
             restore_clipboard(self.owner, &saved);
             return Outcome::Skipped("nothing selected");
         };
@@ -435,7 +445,7 @@ impl Worker {
             restore_clipboard(self.owner, &saved);
             return Outcome::Skipped("nothing to change");
         }
-        paste(self.owner, &out);
+        paste(self.owner, &out, game);
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, hkl);
         self.last = Some(Last { window: fg.0 as isize, original: text, converted_chars: out.chars().count(), back_to: back });
@@ -455,9 +465,10 @@ impl Worker {
             self.last = Some(last);
             return Outcome::Skipped("clipboard busy");
         };
-        combo(&[VK_SHIFT], VK_LEFT, last.converted_chars);
+        let game = foreground_is_fullscreen();
+        combo(&[VK_SHIFT], VK_LEFT, last.converted_chars, game);
         pump_sleep(Duration::from_millis(30));
-        paste(self.owner, &last.original);
+        paste(self.owner, &last.original, game);
         restore_clipboard(self.owner, &saved);
         switch_layout(fg, last.back_to);
         Outcome::Undone
@@ -554,26 +565,22 @@ fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
     }
 }
 
-/// A full-screen app (a game) is in front: the fix hotkeys are released so Ctrl+K and
-/// friends reach the game.
+/// A full-screen app (a game) is in front: the fix hotkeys are released so Ctrl+K and friends
+/// reach the game, unless they are to work there too.
 pub fn foreground_is_fullscreen() -> bool {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_invalid() || matches!(class_of(fg).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
             return false;
         }
         let mut r = RECT::default();
-        if GetWindowRect(fg, &mut r).is_err() {
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetWindowRect(fg, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
             return false;
         }
-        let m = windows::Win32::Graphics::Gdi::MonitorFromWindow(fg, windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST);
-        let mut mi = windows::Win32::Graphics::Gdi::MONITORINFO { cbSize: std::mem::size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32, ..Default::default() };
-        if !windows::Win32::Graphics::Gdi::GetMonitorInfoW(m, &mut mi).as_bool() {
-            return false;
-        }
-        let style = GetWindowLongW(fg, GWL_STYLE) as u32;
-        let captionless = style & WS_CAPTION.0 != WS_CAPTION.0;
-        captionless && r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom
+        let rect = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        litetray_core::placement::is_fullscreen(GetWindowLongW(fg, GWL_STYLE) as u32, rect(r), rect(mi.rcMonitor))
     }
 }
 

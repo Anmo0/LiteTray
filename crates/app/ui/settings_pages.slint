@@ -768,6 +768,17 @@ export component KeyboardPage inherits Columns {
             }
             if Prefs.fix-status != "": Note { text: Prefs.fix-status; color: Tone.red; }
         }
+        if Prefs.layout-fix: Group {
+            title: @tr("In games");
+            Card {
+                Row {
+                    title: @tr("Work in games too");
+                    description: @tr("When off, the game gets the shortcuts. When on, they fix text in games that can copy and paste.");
+                    Toggle { label: @tr("Work in games too"); checked <=> Prefs.fix-in-games; toggled => { Prefs.fix-in-games-toggled(self.checked); } }
+                }
+            }
+            if Prefs.fix-in-games: Note { text: @tr("LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules first."); }
+        }
     }
 }
 
