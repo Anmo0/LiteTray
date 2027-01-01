@@ -37,7 +37,7 @@ jobs:
       - if: matrix.which == 'main'
         shell: bash
         run: |
-          cp -r .github/tmp /tmp/lab; git fetch -q origin 948f33d1fadd35829024355aa046922a8034b7c7; git checkout -q -f FETCH_HEAD; mkdir -p .github/tmp; cp /tmp/lab/* .github/tmp/; python .github/tmp/apply.py
+          cp -r .github/tmp /tmp/lab; git fetch -q origin 948f33d1fadd35829024355aa046922a8034b7c7; git checkout -q -f FETCH_HEAD; mkdir -p .github/tmp; cp -r /tmp/lab/* .github/tmp/; python .github/tmp/apply.py
       - if: matrix.which == 'new'
         run: python .github/tmp/apply.py
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -63,13 +63,16 @@ jobs:
         run: |
           r='${{ needs.plan.outputs.reuse }}'; r=${r:-${{ github.run_id }}}
           for n in new main; do gh run download $r -n bin-$n -D bin; done; ls -la bin
-      - run: python -m pip install -q pillow
-      - run: python .github/tmp/lab.py ${{ matrix.what }}
+      - run: python -m pip install -q pillow pygame-ce
+      - if: startsWith(matrix.what, 'undo')
+        run: cp bin/main.exe bin/base.exe; python .github/tmp/fix.py '${{ matrix.what }}' out
+      - if: "!startsWith(matrix.what, 'undo')"
+        run: python .github/tmp/lab.py ${{ matrix.what }}
       - name: Keep the pictures
         if: always()
         shell: bash
         run: |
           git config user.name ci; git config user.email ci@localhost
-          rm -rf "shots/${{ matrix.what }}"; mkdir -p shots; cp -r out "shots/${{ matrix.what }}"
+          rm -rf "shots/${{ matrix.what }}"; D=$(echo "${{ matrix.what }}" | tr ":, " "---"); mkdir -p shots; rm -rf "shots/$D"; cp -r out "shots/$D"
           git add -f shots; git commit -qm "shots ${{ matrix.what }} [skip ci]"
           for i in 1 2 3 4 5 6; do git pull -q --rebase origin tmp/shortcuts-lab && git push -q origin HEAD:tmp/shortcuts-lab && break; sleep $((RANDOM % 7 + 2)); done

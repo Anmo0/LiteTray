@@ -29,11 +29,13 @@ def person(**kv):
     r=C.c_void_p(); u.SendMessageTimeoutW(H(0xffff),0x1A,0,C.c_wchar_p("ImmersiveColorSet"),2,2000,C.byref(r)); time.sleep(1.3)
 def theme(light): person(AppsUseLightTheme=light,SystemUsesLightTheme=light)
 back=None
-def ground():
+def ground(n="dusk"):
+    """A wallpaper of that name over the whole screen but the taskbar."""
     global back
-    if back: back.kill()
-    Image.open(here+"/wall.png").convert("RGB").resize((SW,SH-48)).save(here+"/ground.png")
-    back=subprocess.Popen([sys.executable,"-c","import tkinter as t,ctypes;ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4));r=t.Tk();r.overrideredirect(1);r.geometry('%dx%d+0+0');i=t.PhotoImage(file=%r);t.Label(r,image=i,bd=0).pack();r.mainloop()"%(SW,SH-48,here+"/ground.png")]); time.sleep(2.5)
+    old=back; f=[here+"/walls/"+x for x in os.listdir(here+"/walls") if x.startswith(n+".")][0]
+    g=here+f"/ground-{n}.png"; Image.open(f).convert("RGB").resize((SW,SH-48)).save(g)
+    back=subprocess.Popen([sys.executable,"-c","import tkinter as t,ctypes;ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4));r=t.Tk();r.overrideredirect(1);r.geometry('%dx%d+0+0');i=t.PhotoImage(file=%r);t.Label(r,image=i,bd=0).pack();r.mainloop()"%(SW,SH-48,g)]); time.sleep(2)
+    if old: old.kill(); time.sleep(.3)
 atexit.register(lambda: back and back.kill())
 def prepare(w=1920,h=1080):
     p=winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE,r"SOFTWARE\Microsoft\Windows\DWM"); winreg.SetValueEx(p,"ForceEffectMode",0,winreg.REG_DWORD,2)
@@ -143,7 +145,7 @@ class App:
         time.sleep(1.2); s.go(page,tab); u.SetForegroundWindow(h_); return h_
     def go(s,page,tab=None): s.cmd("w",f"page={page}"+("" if tab is None else f" tab={tab}"),.9)
     def at(s,x,y):
-        p=W.POINT(0,0); u.ClientToScreen(s.sw[0],C.byref(p)); return p.x+x,p.y+y
+        p=W.POINT(0,0); u.ClientToScreen(s.sw[0],C.byref(p)); return p.x+x,p.y+y+20
     def read(s): return open(s.ini,encoding="utf-8").read().splitlines()
     def ctl(s,what,x,y,wait=.9):
         old=s.read(); s.click(*s.at(x,y)); time.sleep(wait); new=s.read(); s.say(what+":",[l for l in old if l not in new],"->",[l for l in new if l not in old])
@@ -210,7 +212,7 @@ def huge(a,name,w=2560,h=1400):
         for f in os.listdir(a.dir+"/demo"):
             if f.endswith(".rgba"):
                 size=tuple(int(v) for v in f[2:-5].split("x")); p=a.dir+"/demo/"+f; im=Image.frombuffer("RGBA",size,open(p,"rb").read(),"raw","RGBA",0,1); os.remove(p)
-                print(n,size,"alpha",im.getchannel("A").getextrema()); g=Image.open(here+"/wall.png").convert("RGB").resize(size).filter(ImageFilter.GaussianBlur(40)); g.paste(im.convert("RGB"),(0,0),im.getchannel("A")) if im.getchannel("A").getextrema()[0]<255 else g.paste(im.convert("RGB")); g.save(f"{out}/{n}.png")
+                print(n,size,"alpha",im.getchannel("A").getextrema()); g=Image.open(here+"/walls/dusk.png").convert("RGB").resize(size).filter(ImageFilter.GaussianBlur(40)); g.paste(im.convert("RGB"),(0,0),im.getchannel("A")) if im.getchannel("A").getextrema()[0]<255 else g.paste(im.convert("RGB")); g.save(f"{out}/{n}.png")
     return take
 def wide():
     """Maximised on 1920x1080 and as large as 2560x1440; the board with pages hidden."""
@@ -316,6 +318,90 @@ def btn(name,kind,target,hidden="false"): return f"\n[button]\nname = {name}\nki
 W_="C:\\Windows\\"
 TWELVE=[("Notepad","program",W_+"System32\\notepad.exe"),("Downloads","folder","C:\\Users"),("Youtube","site","https://youtube.com"),("Registry Editor","program",W_+"regedit.exe"),("Github","site","https://github.com"),("Task Manager","program",W_+"System32\\Taskmgr.exe"),("Calculator","program",W_+"System32\\calc.exe"),("Gone game","program","C:\\Games\\gone.exe"),("Wikipedia","site","https://wikipedia.org"),("Explorer","program",W_+"explorer.exe"),("Windows","folder","C:\\Windows"),("Control Panel","program",W_+"System32\\control.exe")]
 def own(n): return "".join(btn(*b) for b in TWELVE[:n])
+def title_drag(a,dx,dy,steps=40,every=0):
+    """Drags Settings by its title bar; now and then a picture, to see whether its glass keeps up."""
+    r=a.win("Settings")[3]; x,y=r[0]+300,r[1]+16; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0); time.sleep(.1); got=[]
+    for i in range(1,steps+1):
+        a.move(x+dx*i/steps,y+dy*i/steps); time.sleep(.012)
+        if every and i%every==0: got.append((ImageGrab.grab(include_layered_windows=True,all_screens=True).convert("RGB"),a.win("Settings")[3]))
+    u.mouse_event(4,0,0,0,0); time.sleep(.5); return got
+def frame():
+    """The title bar by hand: its buttons, moving, sizing, maximizing, snapping; and the glass under it."""
+    prepare(); theme(0); ground("busy"); a=App("frame",conf("en")); a.settings(980,700,x=100,y=60,page=1); a.pic("0-there")
+    r0=a.win("Settings")[3]
+    for i,(im,r) in enumerate(title_drag(a,700,200,60,12)): im.save(f"{out}/1-moving-{i}.png")
+    r1=a.win("Settings")[3]; a.say("moved by",r1[0]-r0[0],r1[1]-r0[1]); a.pic("2-moved")
+    for n,dx in (("min",-115),("max",-69),("close",-23)):
+        r=a.win("Settings")[3]; a.move(r[2]-8+dx,r[1]+16); time.sleep(.5); shot(f"3-over-{n}",(r[2]-260,r[1],r[2]+10,r[1]+60))
+    a.move(5,5); time.sleep(.4); r=a.win("Settings")[3]; shot("3-over-none",(r[2]-260,r[1],r[2]+10,r[1]+60))
+    a.click(r[2]-8-69,r[1]+16); time.sleep(.12); shot("4-maximizing"); time.sleep(1.2); a.say("maximized",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); a.move(5,500); shot("4-maximized")
+    r=a.win("Settings")[3]; a.click(SW-69,12); time.sleep(.12); shot("5-restoring"); time.sleep(1.2); a.say("back",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); shot("5-restored")
+    r=a.win("Settings")[3]; a.click(r[0]+400,r[1]+16); time.sleep(.05); u.mouse_event(2,0,0,0,0); u.mouse_event(4,0,0,0,0); time.sleep(1.2); a.say("double click on the title:",bool(u.IsZoomed(a.sw[0]))); u.ShowWindow(a.sw[0],9); time.sleep(1)
+    u.SetWindowPos(a.sw[0],None,200,60,980,700,4); time.sleep(.8); r=a.win("Settings")[3]; x,y=r[2]-7,r[3]-7; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    for i in range(20): a.move(x-i*8,y-i*6); time.sleep(.02)
+    shot("6-sizing"); u.mouse_event(4,0,0,0,0); time.sleep(.6); r2=a.win("Settings")[3]; a.say("sized by",r2[2]-r[2],r2[3]-r[3]); shot("6-sized")
+    r=a.win("Settings")[3]; x,y=r[0]+500,r[1]+1; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    for i in range(10): a.move(x,y-i*4); time.sleep(.02)
+    u.mouse_event(4,0,0,0,0); time.sleep(.6); r2=a.win("Settings")[3]; a.say("top edge moved by",r2[1]-r[1],"bottom",r2[3]-r[3])
+    a.click(r2[0]+500,r2[1]+16,right=True); time.sleep(.8); shot("7-title-menu"); a.key(0x1B); time.sleep(.4)
+    u.SetForegroundWindow(a.sw[0]); a.key(0x5B,0x25); time.sleep(1.5); shot("8-snapped"); a.key(0x1B); time.sleep(.5); a.say("snapped",a.win("Settings")[3]); u.ShowWindow(a.sw[0],9); time.sleep(.8)
+    r=a.win("Settings")[3]; a.click(r[2]-8-115,r[1]+16); time.sleep(.1); shot("9-minimizing"); time.sleep(1); a.say("minimized",bool(u.IsIconic(a.sw[0]))); shot("9-minimized"); u.ShowWindow(a.sw[0],9); time.sleep(.1); shot("9-coming-back"); time.sleep(1); shot("9-back")
+    # Another window in front, then back.
+    p=subprocess.Popen(["notepad.exe"]); time.sleep(3); shot("10-behind"); u.SetForegroundWindow(a.sw[0]); time.sleep(.6); shot("10-front"); subprocess.run(["taskkill","/F","/IM","notepad.exe"],capture_output=True); time.sleep(.5)
+    person(EnableTransparency=0); time.sleep(.8); shot("11-solid"); person(EnableTransparency=1); time.sleep(1.2); shot("11-glass")
+    u.SetForegroundWindow(a.sw[0]); a.key(0x11,0x5B,0x44); time.sleep(2.5); shot("13-other-desktop"); a.key(0x11,0x5B,0x25); time.sleep(2.5); shot("13-back"); a.key(0x11,0x5B,0x27); time.sleep(2); a.key(0x11,0x5B,0x73); time.sleep(2); shot("13-alone")
+    a.say("left over windows before closing:",[w[1] for w in a.windows()]); r=a.win("Settings")[3]; a.click(r[2]-8-23,r[1]+16); time.sleep(1); a.say("after closing:",[w[1] for w in a.windows()]); shot("12-closed"); a.stop()
+def speed():
+    """How long the menu and Settings take to open, first and again; memory and the compositor's work."""
+    prepare(); theme(0); ground("dusk"); import re
+    def cpu(pid):
+        h=k.OpenProcess(0x1000,0,pid); t=[W.FILETIME() for _ in range(4)]; k.GetProcessTimes(h,*[C.byref(x) for x in t]); k.CloseHandle(h); return sum((x.dwHighDateTime<<32|x.dwLowDateTime) for x in t[2:])/1e4
+    k.OpenProcess.restype=W.HANDLE; k.GetProcessTimes.argtypes=[W.HANDLE]+[C.c_void_p]*4; k.CloseHandle.argtypes=[W.HANDLE]
+    class PM(C.Structure): _fields_=[("cb",W.DWORD),("pf",W.DWORD)]+[(f"x{i}",C.c_size_t) for i in range(8)]+[("priv",C.c_size_t),("pws",C.c_size_t),("shared",C.c_uint64)]
+    def mem(pid):
+        h=k.OpenProcess(0x1410,0,pid); m=PM(); m.cb=C.sizeof(PM); C.WinDLL("psapi").GetProcessMemoryInfo(W.HANDLE(h),C.byref(m),m.cb); k.CloseHandle(h); return round(m.priv/1048576,1),round(m.pws/1048576,1)
+    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]
+    for turn in range(3):
+        for exe in (EXES if turn%2==0 else EXES[::-1]):
+            a=App(f"speed-{exe}-{turn}",conf("en"),exe,wait=6); log=a.dir+"/LiteTray/log.txt"
+            for i in range(4): a.post(FLY); time.sleep(1.2); i==2 and a.say("menu open, memory (private, in use alone)",[mem(p) for p in a.kids()+[a.pid]]); a.shut()
+            a.say("menu",re.findall(r"menu: painted at (\d+) ms, open at (\d+)",open(log,encoding="utf-8",errors="replace").read()))
+            t0=time.time(); a.cmd("r","settings=1",0); w=a.win("Settings"); a.sw=w; t1=time.time(); c=W.DWORD(1)
+            while time.time()-t1<4:
+                C.WinDLL("dwmapi").DwmGetWindowAttribute(H(w[0]),14,C.byref(c),4)
+                if not c.value: break
+                time.sleep(.004)
+            a.say(f"settings on screen after {1000*(time.time()-t0):.0f} ms"); time.sleep(1.5); a.say("settings open, memory",[mem(p) for p in a.kids()+[a.pid]])
+            x=cpu(dwm); y=sum(cpu(p) for p in a.kids()+[a.pid]); time.sleep(5); a.say(f"settings open and still, 5 s: dwm {cpu(dwm)-x:.0f} ms, LiteTray {sum(cpu(p) for p in a.kids()+[a.pid])-y:.0f} ms")
+            x=cpu(dwm); title_drag(a,300,100,150); a.say(f"dragging it: dwm {cpu(dwm)-x:.0f} ms"); a.stop()
+def cost():
+    """What Settings costs, old and new and new with one blur: opening it 6 times, moving it 4 times with its picture."""
+    prepare(); theme(0); ground("dusk"); u.SystemParametersInfoW(37,1,None,2)
+    k.OpenProcess.restype=W.HANDLE; k.GetProcessTimes.argtypes=[W.HANDLE]+[C.c_void_p]*4; k.CloseHandle.argtypes=[W.HANDLE]
+    def cpu(pid):
+        h=k.OpenProcess(0x1000,0,pid); t=[W.FILETIME() for _ in range(4)]; k.GetProcessTimes(h,*[C.byref(x) for x in t]); k.CloseHandle(h); return sum((x.dwHighDateTime<<32|x.dwLowDateTime) for x in t[2:])/1e4
+    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]; V=[("main",None),("new",None)]; allo={}
+    for turn in range(3):
+        for exe,one in V[turn%2:]+V[:turn%2]:
+            n=exe+("-one" if one else ""); os.environ.pop("LITETRAY_ONE",None)
+            if one: os.environ["LITETRAY_ONE"]="1"
+            a=App(f"cost-{n}-{turn}",conf("en"),exe,wait=6); ms=[]; mv=[]; op=[]
+            for i in range(6):
+                x=cpu(dwm); t0=time.time(); a.cmd("r","settings=1",0); w=a.win("Settings"); c=W.DWORD(1)
+                while time.time()-t0<4:
+                    C.WinDLL("dwmapi").DwmGetWindowAttribute(H(w[0]),14,C.byref(c),4)
+                    if not c.value: break
+                    time.sleep(.002)
+                ms.append(round(1000*(time.time()-t0))); time.sleep(1.2); op.append(round(cpu(dwm)-x))
+                if i<5: u.PostMessageW(w[0],0x10,0,0); time.sleep(.8)
+            a.sw=w; u.SetWindowPos(w[0],None,200,80,980,700,4); time.sleep(1); a.pic(f"cost-{n}-{turn}")
+            for i in range(4):
+                x=cpu(dwm); t0=time.time(); got=title_drag(a,(500,-500)[i%2],(150,-150)[i%2],100,50 if i==3 and turn==0 else 0); mv.append(round((cpu(dwm)-x)/(time.time()-t0),0))
+                for j,(im,r) in enumerate(got): im.save(f"{out}/cost-{n}-move{j}.png")
+            time.sleep(.5); x=cpu(dwm); time.sleep(4); still=round(cpu(dwm)-x)
+            a.say("open ms",ms,"dwm ms to open",op,"dwm ms per second of moving",mv,"still 4 s",still); allo.setdefault(n,[]).append((sorted(ms)[3],sum(op)/6,sum(mv)/4)); a.stop()
+    for n,v in allo.items(): print("MEAN",n,[round(sum(x[i] for x in v)/3) for i in range(3)])
+EXES=['main','new']
 def look():
     """First pictures of the page and the menu."""
     prepare()
