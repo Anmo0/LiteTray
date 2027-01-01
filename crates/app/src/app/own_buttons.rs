@@ -127,8 +127,10 @@ impl App {
                 let name = p.0.to_lowercase();
                 words.iter().all(|w| name.contains(w.as_str()))
             })
-            .map(|(i, p)| {
-                let icon = self.icons.of_path(&p.1, 20.0, scale);
+            .enumerate()
+            .map(|(at, (i, p))| {
+                // Far down the list, past what is kept, they go without.
+                let icon = if at < ICONS_KEPT / 2 { self.icons.of_path(&p.1, 20.0, scale) } else { Icon::None };
                 let has_icon = matches!(icon, Icon::Here(_));
                 ProgramRow { n: i as i32, name: p.0.as_str().into(), icon: if let Icon::Here(i) = icon { i } else { Default::default() }, has_icon }
             })
@@ -196,7 +198,10 @@ impl App {
         self.show_adding(if folder { 0 } else { 1 });
         opener::thread(move || {
             let Some(path) = opener::ask(owner, folder).map(|p| p.display().to_string()) else { return };
-            post(move |a| a.add_button(if folder { Kind::Folder } else { Kind::Program }, buttons::path_name(&path, folder), path));
+            // "Notepad", not "notepad".
+            let own = if path.to_lowercase().ends_with(".exe") && !folder { litetray::appicon::exe_description(&path) } else { None };
+            let name = own.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| buttons::path_name(&path, folder));
+            post(move |a| a.add_button(if folder { Kind::Folder } else { Kind::Program }, name, path));
         });
     }
 

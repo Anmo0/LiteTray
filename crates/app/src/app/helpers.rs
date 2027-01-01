@@ -63,7 +63,7 @@ fn enqueue_icon(path: String, px: u32, priority: bool) {
             };
             let Some((path, px)) = next else { break };
             let read = match path.strip_prefix(FILE_ICON) {
-                Some(file) => std::fs::read(file).ok().and_then(|d| litetray::appicon::picture(&d, px as i32)),
+                Some(file) => std::fs::read(file).ok().and_then(|d| litetray::appicon::picture(&d, px as i32)).map(|(w, h, buf)| (w, h, litetray::appicon::on_a_plate(buf, w))),
                 None => litetray::appicon::exe_icon(&path, px as i32),
             };
             let loaded = read
@@ -88,6 +88,9 @@ pub(crate) enum Icon {
     /// There is none, or what it belongs to is gone.
     None,
 }
+
+/// Above this many it starts over. The list of programs shows hundreds at once, and must fit.
+pub(crate) const ICONS_KEPT: usize = 1000;
 
 /// App icons for the volume rows, cached by `(exe_path, physical_px)`.
 /// Executable paths and FileDescriptions are resolved on the audio thread (`AppSession`) so the
@@ -163,7 +166,7 @@ impl IconCache {
         self.pending.borrow_mut().remove(&key);
         let Some(buf) = buf else { return self.none.borrow_mut().insert(key) };
         let mut images = self.images.borrow_mut();
-        if images.len() > 256 {
+        if images.len() >= ICONS_KEPT {
             images.clear();
         }
         images.insert(key, slint::Image::from_rgba8_premultiplied(buf));

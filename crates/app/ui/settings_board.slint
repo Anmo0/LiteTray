@@ -280,14 +280,14 @@ component ShortcutsTile inherits Rectangle {
         Rectangle { height: 6px; }
         list := Rectangle {
             vertical-stretch: 1;
-            property <length> pitch: clamp(self.height / max(1, Prefs.keys.length), 30px, 46px);
+            property <length> pitch: clamp(self.height / max(1, Prefs.keys.length), 27px, 46px);
             for k[i] in Prefs.keys: HorizontalLayout {
                 visible: (i + 1) * list.pitch <= list.height + 4px;
                 y: i * list.pitch;
                 height: list.pitch;
                 width: 100%;
                 spacing: 8px;
-                Text { horizontal-alignment: Dir.start; text: k.name; font-size: 13px; color: k.bad ? Tone.red : (k.on ? Tone.ink : Tone.dim); vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Text { horizontal-alignment: Dir.start; text: k.name; font-size: 13px; color: k.fails ? Tone.red : (k.on ? Tone.ink : Tone.dim); vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                 if k.on: Keys { layout-order: Dir.at(1); keys: k.keys; }
                 if !k.on: Text { layout-order: Dir.at(1); text: @tr("Not set"); font-size: 12px; color: Tone.dim; vertical-alignment: center; }
             }

@@ -19,7 +19,7 @@ component Field inherits Press {
     label: k.taking ? @tr("{}: press the new keys", k.name) : (k.on ? @tr("{0}: {1}. Change", k.name, k.said) : @tr("{}: not set. Set its keys", k.name));
     background: Palette.foreground.with-alpha(k.taking ? 0.02 : (self.has-hover ? 0.12 : 0.05));
     border-width: k.taking ? 2px : 1px;
-    border-color: k.taking ? Tone.accent : (k.bad ? Tone.red : Palette.foreground.with-alpha(self.has-hover ? 0.30 : 0.16));
+    border-color: k.taking ? Tone.accent : (k.fails ? Tone.red : Palette.foreground.with-alpha(self.has-hover ? 0.30 : 0.16));
     clicked => { Prefs.key-pressed(k.id); }
     inside := HorizontalLayout {
         padding-left: 8px;

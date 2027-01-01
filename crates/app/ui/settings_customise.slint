@@ -28,6 +28,7 @@ component Grip inherits Rectangle {
     in property <string> label;
     in property <bool> lit;
     in property <bool> ring;
+    property <bool> by-hand;
     callback taken();
     callback let-go();
     // The pointer, from the grip's top.
@@ -41,13 +42,14 @@ component Grip inherits Rectangle {
     keys := FocusScope {
         x: 0; width: 0px;
         key-pressed(e) => {
+            root.by-hand = false;
             if e.text == Key.UpArrow { root.stepped(-1); return accept; }
             if e.text == Key.DownArrow { root.stepped(1); return accept; }
             return reject;
         }
-        changed has-focus => { if !self.has-focus { root.left(); } }
+        changed has-focus => { if !self.has-focus { root.by-hand = false; root.left(); } }
     }
-    if root.ring || keys.has-focus: Rectangle { width: 26px; height: 34px; border-radius: 7px; border-width: 2px; border-color: Tone.ink; }
+    if root.ring || (keys.has-focus && !root.by-hand): Rectangle { width: 26px; height: 34px; border-radius: 7px; border-width: 2px; border-color: Tone.ink; }
     for c in 2: Rectangle {
         x: root.width / 2 - 4px + c * 6px; width: 2px; height: 14px;
         for r in 3: Rectangle { y: r * 6px; width: 2px; height: 2px; border-radius: 1px; background: root.lit || ta.has-hover ? Tone.ink : Tone.faint; }
@@ -55,7 +57,7 @@ component Grip inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: self.pressed ? grabbing : grab;
         pointer-event(e) => {
-            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); root.taken(); }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.by-hand = true; keys.focus(); root.taken(); }
             if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.let-go(); }
         }
         moved => { root.pulled(self.mouse-y); }
@@ -264,7 +266,7 @@ component Own inherits Group {
         if Custom.own.length > 0: OwnList { }
         if Custom.own.length > 0: Divider { }
         if Custom.adding == 0: Row {
-            title: Custom.own-removed != "" ? @tr("{} is off the menu", Custom.own-removed) : (Custom.own-full ? @tr("The menu is full") : (Custom.own.length == 0 ? @tr("Open what you use every day") : @tr("Add another")));
+            title: Custom.own-removed != "" ? @tr("{} is off the menu", Custom.own-removed) : (Custom.own-full ? @tr("The menu is full") : (Custom.own.length == 0 ? @tr("Open what you use every day") : @tr("Add another button")));
             description: Custom.own-removed != "" ? "" : (Custom.own-full ? @tr("It has room for 12 buttons.") : (Custom.own.length == 0 ? @tr("A button in the menu for a program, a folder or a website.") : ""));
             if Custom.own-removed != "": Button { text: @tr("Undo"); clicked => { Custom.own-back(); } }
             if Custom.own-removed == "" && !Custom.own-full: Button { layout-order: Dir.at(1); text: @tr("Program"); clicked => { Custom.own-add(1); } }

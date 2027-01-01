@@ -301,6 +301,7 @@ impl App {
                 keys: ModelRc::new(VecModel::from(keys)),
                 note: note.into(),
                 bad,
+                fails: on && self.held[i].fails(),
                 on,
                 allowed: i < FIX || s.layout_fix,
                 changed: if on { s.keys(i) != Settings::original_keys(i) } else { i != MUTE && i != MIC || s.keys(i) != Settings::original_keys(i) },
@@ -482,5 +483,11 @@ pub(crate) fn wire_shortcuts(win: &SettingsWindow) {
             a.read_mic();
         }
     }));
-    w.on_keys_looked_at(|| with_app(|a| a.watch_taken()));
+    w.on_keys_looked_at(|| with_app(|a| {
+        // What was said about a press is old by now.
+        if a.word.take().is_some() {
+            a.fill_keys();
+        }
+        a.watch_taken();
+    }));
 }
