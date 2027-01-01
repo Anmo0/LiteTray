@@ -202,7 +202,7 @@ On first run LiteTray opens Windows' taskbar settings so you can keep its icon v
 
 ## Settings
 
-Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. The iqama waits, the layout fix hotkeys and the OBS rules are changed only in the file:
+Everything is in `%APPDATA%\LiteTray\settings.ini`, written by the settings window. The layout fix hotkeys and the OBS rules are changed only in the file:
 
 ```ini
 [obs Sonar]                 ; when the "Sonar" setup is applied:

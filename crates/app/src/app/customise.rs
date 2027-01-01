@@ -179,7 +179,7 @@ impl App {
                     custom::BATTERIES => part(i, '\u{E83F}', tr("Batteries"), "", shown),
                     _ => {
                         let on = shown && (awake || (s.apollo && cu.menu_parts.is_shown(APOLLO)));
-                        let why = if shown && awake { "" } else { tr("Shows itself while it's on, so the PC never stays awake unseen.") };
+                        let why = if shown && awake { "" } else { tr("Still shows while it's on, so you know.") };
                         part(i, '\u{EC32}', if s.apollo { tr("Keep awake and Apollo") } else { tr("Keep awake") }, why, on)
                     }
                 }

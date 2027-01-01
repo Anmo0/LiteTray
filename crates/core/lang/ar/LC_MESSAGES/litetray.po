@@ -1240,8 +1240,8 @@ msgstr "تُفتح من أيقونة LiteTray بجانب الساعة. اسحب 
 msgid "Keep awake and Apollo"
 msgstr "إبقاء مستيقظًا و Apollo"
 
-msgid "Shows itself while it's on, so the PC never stays awake unseen."
-msgstr "يظهر وحده ما دام مفعّلًا، حتى لا يبقى الجهاز مستيقظًا دون علمك."
+msgid "Still shows while it's on, so you know."
+msgstr "يظهر ما دام مفعّلًا، لتعرف ذلك."
 
 msgid "Sonar outputs"
 msgstr "مخارج Sonar"
