@@ -934,6 +934,24 @@ msgstr "التحديث إلى {}"
 msgid "Restart Explorer (clear the taskbar again)"
 msgstr "إعادة تشغيل المستكشف (لإعادة شفافية شريط المهام)"
 
+msgid "Close LiteTray"
+msgstr "إغلاق LiteTray"
+
+msgid "Close"
+msgstr "إغلاق"
+
+msgid "The Pomodoro and Keep awake stop."
+msgstr "سيتوقف بومودورو وإبقاء الجهاز مستيقظًا."
+
+msgid "The Pomodoro stops."
+msgstr "سيتوقف مؤقّت بومودورو."
+
+msgid "Keep awake turns off."
+msgstr "سيتوقف إبقاء الجهاز مستيقظًا."
+
+msgid "Always the last line."
+msgstr "دائمًا في آخر القائمة."
+
 msgid "Exit"
 msgstr "خروج"
 

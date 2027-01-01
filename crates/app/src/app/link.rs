@@ -64,6 +64,7 @@ pub(crate) enum Act {
     UpdateCheck,
     UpdateInstall,
     Measure,
+    Exit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -559,6 +560,7 @@ impl App {
             Act::UpdateCheck => self.check_updates(),
             Act::UpdateInstall => self.install_update(),
             Act::Measure => self.measure_usage(),
+            Act::Exit => return self.exit(),
         }
         self.show_below();
     }

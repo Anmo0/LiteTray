@@ -32,6 +32,7 @@ Click the tray icon for what you change during the day, in the same glass as Set
 Settings → **Customise** decides what shows and in which order. Every list there has a small picture of the result beside it, and each part of the page has an *Original* button that puts it back as it came (and then *Undo*). An update never changes what you see: until you change something, everything looks as it always did.
 - **The menu:** drag Sound, Display, Batteries, Keep Awake and your own buttons into your order, or hide any of them. Sound's setups, Sonar outputs and apps can be left out one by one, and so can the items of the right-click menu (Settings and Exit always stay).
 - **Your buttons:** up to 12 buttons in the menu for what you open every day. Pick a program from the ones on your PC (or browse for its file), pick a folder, or type a website's address. Each gets its own icon; give it another name, drag it into place, hide it or take it off. They open with your usual rights even when LiteTray runs as administrator, and one whose program or folder is gone says so. With no buttons the menu is as it always was.
+- **Close LiteTray:** the menu's last line ends LiteTray altogether, like *Exit* in the right-click menu. With a Pomodoro or Keep Awake going, it asks once first. It can be hidden too.
 - **The taskbar:** which readouts stand there and in which order, their size, and whether only the main screen's taskbar has them.
 - **Messages:** which kinds show, how long each stays (1 to 20 seconds; the Pomodoro's, which waits for an answer, 5 to 120), on which of six places of which screen, and in which look.
 - **Settings itself:** the glass, sidebar or board, and which pages it lists in which order. General and Customise are always there.
@@ -245,7 +246,7 @@ LiteTray has no account, no telemetry and no ads. It goes online for three thing
 
 - **Updates:** every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. You can turn the check off in Settings → General → *Check automatically*.
 - **Finding a city for prayer times:** when you press *Search*, the name you typed goes to `open-meteo.com`. Cities in the list, and the prayer times themselves, need no internet.
-- **The icon of a website you made a button for:** it is asked of that website itself, once, and kept. No other service learns which sites you have buttons for.
+- **The icon of a website you made a button for:** it is asked of that website itself, or of the address its own page gives for the icon, and then kept. No other service learns which sites you have buttons for.
 
 None of them says anything about you or your PC beyond what any web request carries. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server. Its settings stay in `%APPDATA%\LiteTray`.
 

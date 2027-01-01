@@ -141,6 +141,17 @@ impl App {
     fn fill_menu(&self, f: &Flyout) {
         sync(f.get_order(), self.menu_order(), |m| f.set_order(m));
         f.set_awake_shown(self.awake_shown());
+        f.set_close_shown(self.in_menu(custom::CLOSE));
+        // Everything else is as it was the next time LiteTray starts.
+        f.set_stops(
+            match (self.pomodoro.phase().is_some(), self.keep_awake) {
+                (true, true) => tr("The Pomodoro and Keep awake stop."),
+                (true, false) => tr("The Pomodoro stops."),
+                (false, true) => tr("Keep awake turns off."),
+                _ => "",
+            }
+            .into(),
+        );
         let setups = self.settings.setups.iter().filter(|_| self.in_menu(custom::SETUPS)).enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
         sync(f.get_setups(), setups, |m| f.set_setups(m));
         let outputs = self
@@ -179,6 +190,7 @@ impl App {
         self.tell(Act::Opened(Kind::Menu));
         self.awake_seen.set(false);
         self.icons.look_again();
+        self.flyout.set_asking(false);
         self.fill_menu(&self.flyout);
         self.show_menu(click);
     }

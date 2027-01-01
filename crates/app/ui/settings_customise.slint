@@ -377,7 +377,8 @@ component MenuPicture inherits Desk {
     }
     property <length> all: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3) + root.takes(4);
     // It stands on the taskbar, as the real one.
-    property <length> start: root.height - root.bar - 4px - root.all;
+    property <length> foot: Custom.close-shown ? 14px + root.gap : 0px;
+    property <length> start: root.height - root.bar - 4px - root.all - root.foot;
     pure function top(k: int) -> length { return root.start + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px) + (k > 3 ? root.takes(3) : 0px); }
 
     if root.sound >= 0: Mini {
@@ -431,6 +432,10 @@ component MenuPicture inherits Desk {
             width: 10px; height: 10px; border-radius: 3px;
             background: [#4cc2ff, #ffb454, #7bd88f, #ff7a90, #b48cff, #5ad1c8][mod(i, 6)];
         }
+    }
+    if Custom.close-shown: Mini {
+        x: root.left; y: root.height - root.bar - 4px - root.gap - 14px; width: root.inner; height: 14px;
+        Pale { x: Dir.x(9px, self.width, parent.width); y: 5px; width: 40px; height: 4px; strength: 0.35; }
     }
     if root.all == 0px: Text { x: 16px; y: 0; width: parent.width - 32px; height: root.height - root.bar; text: @tr("Everything here is hidden."); font-size: 12px; color: Tone.dim; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
 
@@ -534,6 +539,24 @@ component MenuTab inherits Columns {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     Arrange { list: 0; parts: Custom.menu; tall: 56px; }
+                    Divider { }
+                    HorizontalLayout {
+                        height: 56px;
+                        padding-left: Dir.rtl ? 18px : 48px;
+                        padding-right: Dir.rtl ? 48px : 18px;
+                        spacing: 10px;
+                        Glyph { text: "\u{E7E8}"; font-size: 16px; width: 20px; color: Custom.close-shown ? Tone.ink : Tone.faint; }
+                        VerticalLayout {
+                            layout-order: Dir.at(1);
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { horizontal-alignment: Dir.start; text: @tr("Close LiteTray"); font-size: 14px; overflow: elide; }
+                            Text { horizontal-alignment: Dir.start; text: @tr("Always the last line."); font-size: 12px; color: Tone.dim; overflow: elide; }
+                        }
+                        VerticalLayout { layout-order: Dir.at(2); alignment: center; Shown { label: @tr("Close LiteTray"); value: Custom.close-shown; set(on) => { Custom.chip-toggled(5, on); } } }
+                    }
                     Divider { }
                     Inside { part: 0; title: @tr("Inside Sound"); }
                     if Custom.chips.length > 3: Divider { }

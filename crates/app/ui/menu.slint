@@ -236,6 +236,50 @@ component Own inherits Pane {
     }
 }
 
+// The last line: closes LiteTray. While something would be lost with it, the first press only says
+// so, and the button that does it comes up at the other end, away from a second click.
+component Foot inherits Pane {
+    in property <string> stops;
+    in-out property <bool> asking;
+    callback quit();
+    if !root.asking: Press {
+        x: Dir.x(8px, self.width, root.width);
+        y: 4px;
+        width: way.preferred-width;
+        height: parent.height - 8px;
+        ring: 8px;
+        border-radius: 8px;
+        label: @tr("Close LiteTray");
+        background: self.has-hover ? Tone.hover : transparent;
+        clicked => { if root.stops == "" { root.quit(); } else { root.asking = true; } }
+        way := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 10px;
+            Glyph { text: "\u{E7E8}"; font-size: 15px; width: 18px; color: Tone.dim; }
+            Text { layout-order: Dir.at(1); text: @tr("Close LiteTray"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+        }
+    }
+    if root.asking: Text { x: Dir.x(Fit.pad, self.width, root.width); width: root.width - sure.width - 2 * Fit.pad - 4px; height: 100%; horizontal-alignment: Dir.start; text: root.stops; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    sure := Rectangle {
+        x: Dir.x(root.width - self.width - 8px, self.width, root.width);
+        y: 5px;
+        width: 84px;
+        height: root.height - 10px;
+        if root.asking: Press {
+            width: 100%;
+            height: 100%;
+            ring: 8px;
+            border-radius: 8px;
+            label: @tr("Close LiteTray");
+            background: Tone.red.with-alpha(self.has-hover ? 0.30 : 0.18);
+            clicked => { root.quit(); }
+            init => { self.focus(); }
+            Text { text: @tr("Close"); font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+}
+
 export component Flyout inherits Window {
     title: "LiteTray";
     no-frame: true;
@@ -269,6 +313,10 @@ export component Flyout inherits Window {
     /// an empty list.
     in property <[int]> order: [0, 1, 2, 3];
     in property <bool> awake-shown: true;
+    /// The line under the panes that closes LiteTray, and what would stop with it, if anything.
+    in property <bool> close-shown: true;
+    in property <string> stops;
+    in-out property <bool> asking;
 
     callback setup-clicked(int);
     callback sonar-output-clicked(int);
@@ -281,6 +329,7 @@ export component Flyout inherits Window {
     callback keep-awake-toggled(bool);
     callback apollo-toggled(bool);
     callback own-clicked(int);
+    callback quit();
     /// Opens a page of Settings (numbers as in Prefs.page).
     callback settings(int);
     /// All apps (true) or back to the menu.
@@ -344,12 +393,13 @@ export component Flyout inherits Window {
     }
     // The apps get what's left: all of them when they're few, otherwise the first four at most
     // and a way to the rest.
-    property <length> left-over: root.room - 2 * Fit.edge - root.sound-top - root.others - 15px;
+    property <length> foot-h: root.close-shown ? 40px + Fit.gap : 0px;
+    property <length> left-over: root.room - 2 * Fit.edge - root.sound-top - root.others - root.foot-h - 15px;
     property <int> fits: floor((root.left-over - 7px) / Fit.line);
     property <bool> all-shown: root.apps.length <= min(5, root.fits);
     property <int> shown: root.all-shown ? root.apps.length : clamp(floor((root.left-over - 38px) / Fit.line), 1, 4);
     property <length> sound-h: root.sound-top + (root.apps.length == 0 ? 14px : 15px + root.shown * Fit.line + (root.all-shown ? 7px : 38px));
-    property <length> content: root.empty ? 2 * Fit.edge + 104px : 2 * Fit.edge + (root.sound-place < 0 ? 0px : root.sound-h + Fit.gap) + root.others - Fit.gap;
+    property <length> content: root.foot-h + (root.empty ? 2 * Fit.edge + 104px : 2 * Fit.edge + (root.sound-place < 0 ? 0px : root.sound-h + Fit.gap) + root.others - Fit.gap);
     // Whole pixels at every scaling Windows offers, so the glass fits it exactly.
     out property <length> tall: ceil(min(root.content, root.room) / 4px) * 4px;
 
@@ -363,12 +413,13 @@ export component Flyout inherits Window {
     // Apollo's comes after it, under it or beside it, or has its place.
     property <Spot> apollo-at: !root.apollo-shown || root.quick-place < 0 ? root.nowhere : (!root.both ? root.quick-at : { x: root.beside ? root.quick-at.x : Dir.x(Fit.edge + root.quick-w + Fit.gap, root.quick-w, root.width), y: root.beside ? root.quick-at.y + root.quick-h + Fit.gap : root.quick-at.y, w: root.quick-w, h: root.quick-h });
     property <Spot> own-at: root.own-place < 0 ? root.nowhere : { x: Fit.edge, y: root.top(root.own-place), w: root.inner, h: root.own-h };
-    property <Spot> empty-at: root.empty ? { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.tall - 2 * Fit.edge } : root.nowhere;
+    property <Spot> empty-at: root.empty ? { x: Fit.edge, y: Fit.edge, w: root.inner, h: 104px } : root.nowhere;
+    property <Spot> foot-at: root.close-shown ? { x: Fit.edge, y: root.content - Fit.edge - 40px, w: root.inner, h: 40px } : root.nowhere;
     property <Spot> list-at: { x: Fit.edge, y: Fit.edge, w: root.inner, h: root.tall - 2 * Fit.edge };
     // For the painter; one without a width isn't there. A menu taller than the screen scrolls.
-    out property <[Spot]> spots: root.listing ? [root.list-at] : [root.sound-at, root.display-at, root.batteries-at, root.awake-at, root.apollo-at, root.own-at, root.empty-at];
+    out property <[Spot]> spots: root.listing ? [root.list-at] : [root.sound-at, root.display-at, root.batteries-at, root.awake-at, root.apollo-at, root.own-at, root.empty-at, root.foot-at];
     out property <length> scrolled: root.listing ? 0px : page.content-y;
-    property <length> shape: root.tall + 1.37 * root.sound-h + 3.1 * root.display-h + 5.3 * root.batteries-h + 7.7 * root.quick-w + 11.9 * root.quick-h + 13.1 * root.scrolled + 2.3 * root.sound-at.y + 4.3 * root.display-at.y + 6.1 * root.batteries-at.y + 8.9 * root.awake-at.y + 10.3 * root.apollo-at.y + 14.9 * root.own-h + 9.7 * root.own-at.y + 0.7 * root.batteries-at.x + (root.awake-shown ? 0.75px : 0px) + (root.apollo-shown ? 0.5px : 0px) + (Dir.rtl ? 0.25px : 0px);
+    property <length> shape: root.tall + 1.37 * root.sound-h + 3.1 * root.display-h + 5.3 * root.batteries-h + 7.7 * root.quick-w + 11.9 * root.quick-h + 13.1 * root.scrolled + 2.3 * root.sound-at.y + 4.3 * root.display-at.y + 6.1 * root.batteries-at.y + 8.9 * root.awake-at.y + 10.3 * root.apollo-at.y + 14.9 * root.own-h + 9.7 * root.own-at.y + 0.7 * root.batteries-at.x + 3.7 * root.foot-at.y + (root.awake-shown ? 0.75px : 0px) + (root.apollo-shown ? 0.5px : 0px) + (Dir.rtl ? 0.25px : 0px);
     changed shape => { root.shaped(); }
     changed dark => { root.shaped(); }
 
@@ -378,7 +429,7 @@ export component Flyout inherits Window {
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape) { if (root.listing) { root.list(false); } else { root.leave(); } return accept; }
+            if (e.text == Key.Escape) { if (root.listing) { root.list(false); } else if (root.asking) { root.asking = false; } else { root.leave(); } return accept; }
             return reject;
         }
     }
@@ -459,6 +510,7 @@ export component Flyout inherits Window {
         if root.awake-shown && root.quick-place >= 0: Quick { at: root.awake-at; painted: root.painted; icon: "\u{EC32}"; text: @tr("Keep awake"); on <=> root.keep-awake; toggled(v) => { root.keep-awake-toggled(v); } }
         if root.apollo-shown && root.quick-place >= 0: Quick { at: root.apollo-at; painted: root.painted; icon: "\u{E7FC}"; text: "Apollo"; on <=> root.apollo; toggled(v) => { root.apollo-toggled(v); } }
         if root.own-place >= 0: Own { at: root.own-at; painted: root.painted; all: root.own; cols: root.own-cols; line: root.own-line; picked(id) => { root.own-clicked(id); } }
+        if root.close-shown: Foot { at: root.foot-at; painted: root.painted; stops: root.stops; asking <=> root.asking; quit => { root.quit(); } }
         if root.empty: Pane {
             at: root.empty-at;
             painted: root.painted;

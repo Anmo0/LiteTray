@@ -254,6 +254,25 @@ Joined with the glass option (#40), beside main as it was with that option alone
 | Menu opened the first time | 76-81 ms (44-64 in main) at any glass; then 16-18. |
 | CPU of one core, five minutes from the fifth on | 0.0030% (v2.3.0: 0.0422%); 3.4 MB private memory (8.6). |
 
+## Shortcuts in one place, and own buttons (2027-01-01)
+On a Windows machine of GitHub's (1920×1080; made-up devices, no sound output of its own), the release build of main (`efd04f1`) with this beside main's. Keys and clicks were real ones, sent from outside. Not tried on the owner's PC, with real games, two monitors or 125-150% scaling; nor the sound mute's own effect, since that machine has nothing to mute.
+
+| Check | Result |
+|---|---|
+| No buttons, English and Arabic | The menu and the right-click menu: the same pixel for pixel as main's. |
+| New keys pressed on a row | They work and the old ones are free again; the keys held so far show while they are held. |
+| Keys another of LiteTray's has | Refused with that one's name; *Use it here instead* moves them over and leaves the other *Not set*. |
+| Keys another program has, pressed for a row | Refused, the old ones go on working. |
+| Keys another program had before LiteTray started | One message at the start, the row, the sidebar and the board's tile in red. That program closed: the row is clear within 3 s with the page open, and the shortcut works. With Settings shut it works again after the next change of window. |
+| `K`, `Shift+K`, `Ctrl+V`, a volume key | Not taken, and it goes on listening. `Ctrl+G` and `F13` are; `Ctrl+S` too, with a note that other programs lose it. |
+| Esc, a click elsewhere, Settings closed, or LiteTray's windows ended by force while it listens | All shortcuts work again. |
+| Clear, and back to the original | `settings.ini` says `none`, then the old keys. |
+| A program from the list, a website, a folder and a program through Windows' dialogs | Added with their names and icons. "not a site" is refused with an example. |
+| Pressed in the menu: a program, a folder, a website, one that is gone | Open in front after 0.1-0.4 s, the browser after 1.4 s the first time; the last says it isn't there any more. LiteTray as administrator: Explorer opens them, not LiteTray. |
+| Rename, drag, hide, remove, undo; 0, 1, 2, 3, 5, 7 and 12 buttons; the buttons alone | As they should, in the menu and in `settings.ini`. |
+| The pages in both languages, dark and light, at 780×520, 940×960, maximised and 2560×1400, sidebar and board | Looked at. |
+| Left alone for a minute, twice, in turns with main | 0.116-0.123% of one core and 2.6 MB private memory before, 0.120-0.132% and 2.6-2.7 MB now, with 12 buttons as without (most of that processor time is the check's own hook). |
+
 ## Customise: what shows, where, for how long (2027-01-01)
 On a Windows machine of GitHub's (1920×1080, no Sonar, monitors, batteries or headset of its own: made-up ones stood in), the release build beside v2.4.0's (`a6c9247`). Not tried on the owner's PC, nor with two taskbars, real devices or 125-150% scaling.
 
