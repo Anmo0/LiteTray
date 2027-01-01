@@ -431,6 +431,11 @@ def cost():
             time.sleep(.5); x=cpu(dwm); time.sleep(4); still=round(cpu(dwm)-x)
             a.say("open ms",ms,"dwm ms to open",op,"dwm ms per second of moving",mv,"still 4 s",still); allo.setdefault(n,[]).append((sorted(ms)[3],sum(op)/6,sum(mv)/4)); a.stop()
     for n,v in allo.items(): print("MEAN",n,[round(sum(x[i] for x in v)/3) for i in range(3)])
+def clear():
+    """Ways to a clear window over its pane."""
+    prepare(); theme(0); ground("dusk")
+    for v in "abcd":
+        os.environ["LITETRAY_CLEAR"]=v; a=App("clear-"+v,conf("en"),"new"); a.settings(980,700,x=300,y=120,page=1); a.pic(f"{v}-there"); u.ShowWindow(a.sw[0],3); time.sleep(.15); shot(f"{v}-maximizing"); time.sleep(1.5); shot(f"{v}-maximized"); u.ShowWindow(a.sw[0],9); time.sleep(1.5); a.pic(f"{v}-back"); a.stop()
 def idle2():
     prepare()
     for exe in EXES: a=App(f"idle-{exe}",conf("ar"),exe,wait=60); r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say(r.splitlines()[:3]); a.stop()
