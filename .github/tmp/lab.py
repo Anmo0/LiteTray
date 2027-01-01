@@ -503,4 +503,11 @@ def empty():
     a=App("one",conf("en",more=H_.replace("-display","display"))); a.menu("one"); a.stop()
     a=App("none",conf("en",more=H_+"menu_parts = setups, outputs, apps, awake, apollo, -close\n")); a.menu("none"); a.stop()
     mode(1024,768); ground(); a=App("low",conf("en")+own(12)); a.menu("low"); r=a.win("LiteTray")[3]; a.move((r[0]+r[2])//2,r[3]-120); u.mouse_event(0x800,0,0,-1200,0); time.sleep(1); shot("low-scrolled",(r[0]-20,0,SW,SH)); a.stop()
+def rows():
+    """The own buttons' rows, both languages; narrow, wide, one held, adding."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light); a=App("rows-"+lang,conf(lang)+own(5)); a.settings(940,960,page=8); time.sleep(4); a.pic(lang+"-1"); a.stay=1
+        a.move(*a.at(470,700)); u.mouse_event(0x800,0,0,C.c_uint(-1200 & 0xffffffff),0); time.sleep(1); a.pic(lang+"-2-bottom"); a.stay=0
+        u.ShowWindow(a.sw[0],3); time.sleep(1.5); a.pic(lang+"-3-wide"); u.ShowWindow(a.sw[0],9); u.SetWindowPos(a.sw[0],None,400,100,780,520,4); time.sleep(1.2); a.stay=1; a.move(*a.at(470 if lang=="en" else 300,350)); u.mouse_event(0x800,0,0,C.c_uint(-720 & 0xffffffff),0); time.sleep(1); a.pic(lang+"-4-small"); a.stop()
 globals()[sys.argv[1]]()
