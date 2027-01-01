@@ -284,3 +284,18 @@ Measured on the owner's PC (16 cores, dual monitors 2560×1440 + 1920×1080, Ste
 | `cargo test --workspace --locked` | 220 passed, 0 failed (including `optimized_glass_is_byte_identical_to_reference`, `optimized_notice_is_byte_identical_to_reference`, `slider_drags_coalesce_while_preserving_barriers`, `every_text_has_its_arabic`). |
 | Live hardware probes (`--release`) | `audio_probe`, `hid_list`, `device_report` read all 10 outputs, 7 sessions, 9 HID devices, Viper V3 Pro and Arctis Nova 7 cleanly. |
 | Visual check | `demo_shots` and `settings_shots` inspected in English (LTR) and Arabic (RTL) including the clickable master mute speaker/percentage button and Settings → Sound system mute hotkey section. |
+
+## Customise: what shows, where, for how long (2027-01-01)
+On a Windows machine of GitHub's (1920×1080, no Sonar, monitors, batteries or headset of its own: made-up ones stood in), the release build beside v2.4.0's (`a6c9247`). Not tried on the owner's PC, nor with two taskbars, real devices or 125-150% scaling.
+
+| Check | Result |
+|---|---|
+| Nothing customised, English and Arabic | The menu, a notice, the battery card, the right-click menu and the taskbar strip: the same pixel for pixel as v2.4.0. A notice stays 2.5 s as before, the prayer one 3 s. |
+| By mouse: hide Keep awake and Display, drag Batteries on top, apps out of Sound, Start with Windows out of the right-click menu | Each shows in the menu the next time it opens, and the menu shrinks to what is left. The grip follows the arrow keys too. |
+| Original, then Undo | `settings.ini` and the menu are back as they came, then back as they were. |
+| Keep awake on while hidden | It shows in the menu with its switch on. Turned off, it is gone again the next time. |
+| The strip: hide, reorder, hide all three, show one | Follows at once; with nothing on it there is no strip window. |
+| Messages in each of the six places, in all five styles, set to 4 s | In place, clear of the taskbar, 3.8 s on screen between two looks. Brightness off: none, and the prayer one still comes. Pomodoro off: none, its countdown goes on. Low battery in LiteTray's style: 6 s. |
+| Another brightness shortcut | The new one works and the old one is free. |
+| The page in both languages, dark and light, at 780×520, 940×900, maximised and 2560×1400 | Looked at in all four tabs; the board with pages hidden too. |
+| The home board as it opens | Its tiles are glass from the start. In v2.4.0 they had no glass until the window was resized. |
