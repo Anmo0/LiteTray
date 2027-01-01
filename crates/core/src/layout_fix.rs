@@ -98,6 +98,25 @@ pub fn convert(text: &str, from: &KeyMap, to: &KeyMap) -> String {
     out
 }
 
+/// Text as a text box gives it back: only its line ends may differ.
+pub fn same_text(a: &str, b: &str) -> bool {
+    a.replace('\r', "") == b.replace('\r', "")
+}
+
+/// `text` (up to the caret) with the `converted` at its end undone. None if that isn't what it ends with.
+pub fn put_back_at_end(text: &str, converted: &str, original: &str) -> Option<String> {
+    let (text, converted) = (text.replace('\r', ""), converted.replace('\r', ""));
+    text.strip_suffix(converted.as_str()).filter(|_| !converted.is_empty()).map(|before| format!("{before}{original}"))
+}
+
+/// `text` with the `converted` in it undone. None if it isn't there, or there more than once: which
+/// one to undo would be a guess.
+pub fn put_back_once(text: &str, converted: &str, original: &str) -> Option<String> {
+    let (text, converted) = (text.replace('\r', ""), converted.replace('\r', ""));
+    let at = text.find(&converted).filter(|at| !converted.is_empty() && text.rfind(&converted) == Some(*at))?;
+    Some(format!("{}{original}{}", &text[..at], &text[at + converted.len()..]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +226,21 @@ mod tests {
     #[test]
     fn arabic_to_english_keeps_shift() {
         assert_eq!(convert("\u{0650}]÷", &ar(), &us()), "ADI");
+    }
+
+    #[test]
+    fn undo_replaces_only_the_converted_text() {
+        assert_eq!(put_back_at_end("gg السلام", "السلام", "hgsghl").as_deref(), Some("gg hgsghl"));
+        assert_eq!(put_back_at_end("السلام السلام", "السلام", "hgsghl").as_deref(), Some("السلام hgsghl"));
+        assert_eq!(put_back_at_end("السلام gg", "السلام", "hgsghl"), None);
+        assert_eq!(put_back_once("gg السلام wp", "السلام", "hgsghl").as_deref(), Some("gg hgsghl wp"));
+        // Twice in it, also overlapping, or not at all: nothing is replaced.
+        assert_eq!(put_back_once("السلام السلام", "السلام", "hgsghl"), None);
+        assert_eq!(put_back_once("ههه", "هه", "ii"), None);
+        assert_eq!(put_back_once("gg", "السلام", "hgsghl"), None);
+        assert_eq!((put_back_once("gg", "", "x"), put_back_at_end("gg", "", "x")), (None, None));
+        // A text box may give line ends back its own way.
+        assert!(same_text("a\r\nb", "a\nb") && !same_text("ab", "a"));
+        assert_eq!(put_back_at_end("x\r\nأ\r\nب", "أ\nب", "H\nf").as_deref(), Some("x\nH\nf"));
     }
 }

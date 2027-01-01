@@ -905,6 +905,9 @@ msgstr "لا يستطيع تصحيح اللغة الكتابة في برنامج
 msgid "Layout fix: the clipboard is busy, try again."
 msgstr "تصحيح اللغة: الحافظة مشغولة، حاول مرة أخرى."
 
+msgid "Layout fix: couldn't find the fixed text to undo it."
+msgstr "تصحيح اللغة: لم نجد النص المصحح للتراجع عنه."
+
 msgid "Can't read hotkey \"{}\"."
 msgstr "الاختصار \"{}\" غير مفهوم."
 
