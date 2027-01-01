@@ -200,10 +200,12 @@ export global Prefs {
 
     // ---- Keyboard ----
     in-out property <bool> layout-fix;
+    in-out property <bool> fix-in-games;
     in property <[Shortcut]> shortcuts;
     // Why a shortcut isn't working; empty when all are.
     in property <string> fix-status;
     callback layout-fix-toggled(bool);
+    callback fix-in-games-toggled(bool);
 
     // ---- Integrations ----
     in property <[IntegrationRow]> integrations;
