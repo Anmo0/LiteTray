@@ -122,13 +122,9 @@ struct Held(VIRTUAL_KEY);
 
 impl Held {
     fn new(vk: VIRTUAL_KEY) -> Held {
-        Held::shortly(vk, GAME_KEY)
-    }
-
-    fn shortly(vk: VIRTUAL_KEY, before: Duration) -> Held {
         send(&[key(vk, false)]);
         let held = Held(vk);
-        pump_sleep(before);
+        pump_sleep(GAME_KEY);
         held
     }
 }
@@ -369,16 +365,16 @@ fn copy_selection(owner: HWND) -> Option<String> {
 }
 
 /// The same in a game.
-fn copy_in_game(owner: HWND, quick: bool) -> Option<String> {
+fn copy_in_game(owner: HWND, quick: bool, wait: Duration) -> Option<String> {
     let seq = unsafe { GetClipboardSequenceNumber() };
     let ctrl = Held::new(VK_CONTROL);
     if quick {
         tap(C, 1);
-        return copied(owner, seq, Duration::from_millis(400), Duration::from_millis(5));
+        return copied(owner, seq, wait, Duration::from_millis(5));
     }
     press(C, false);
     drop(ctrl);
-    copied(owner, seq, Duration::from_millis(800), Duration::from_millis(5))
+    copied(owner, seq, wait, Duration::from_millis(5))
 }
 
 /// The first copy in a game also shows which kind it is. One that is told of every key answers a
@@ -393,7 +389,7 @@ fn first_copy_in_game(owner: HWND) -> Option<(String, bool)> {
             return Some((t, true));
         }
     }
-    copy_in_game(owner, false).map(|t| (t, false))
+    copy_in_game(owner, false, Duration::from_millis(800)).map(|t| (t, false))
 }
 
 fn paste(owner: HWND, text: &str) {
@@ -416,37 +412,38 @@ fn paste_in_game(owner: HWND, text: &str, quick: bool) {
 /// Puts `original` back where `converted` stands in a game's text box. Taking the letters back one
 /// key at a time took 7 seconds for 100 of them, so they are selected in one go. What was selected
 /// is copied and compared first: only the converted text is ever replaced.
-fn undo_in_game(owner: HWND, converted: &str, original: &str, quick: bool) -> bool {
+fn undo_in_game(owner: HWND, converted: &str, original: &str, mut quick: bool) -> bool {
     let n = converted.chars().count();
+    let mut late = false;
+    let copy = |quick| copy_in_game(owner, quick, Duration::from_millis(400));
     if quick {
         {
-            // One frame is enough here: should Shift come too late, the copy shows it.
-            let _shift = Held::shortly(VK_SHIFT, GAME_KEY / 2);
+            let _shift = Held::new(VK_SHIFT);
             // A window's queue holds 10,000 messages.
             for part in (0..n).step_by(1000) {
                 tap(VK_LEFT, (n - part).min(1000));
-                pump_sleep(GAME_KEY / 2);
+                pump_sleep(GAME_KEY);
             }
         }
-        match copy_in_game(owner, true) {
+        match copy(true) {
             Some(t) if same_text(&t, converted) => {
                 paste_in_game(owner, original, true);
                 return true;
             }
             Some(_) => {}
-            // It answers every press, so it is stuck right now. What it copies later must not be
-            // taken for the answer to another question.
-            None => {
-                press(VK_RIGHT, true);
-                return false;
-            }
+            // Nothing got selected, or the game is stuck for a moment and copies only later. The
+            // careful way, then, and a late copy isn't taken for the answer to the next one.
+            None => (quick, late) = (false, true),
         }
     }
     // One press each, however long the text is: back to the start of the line, then all of it.
     let shift = Held::new(VK_SHIFT);
     press(VK_HOME, quick);
     drop(shift);
-    let line = copy_in_game(owner, quick);
+    if late {
+        copy(false);
+    }
+    let line = copy(quick);
     if let Some(t) = line.as_deref().and_then(|t| put_back_at_end(t, converted, original)) {
         paste_in_game(owner, &t, quick);
         return true;
@@ -454,12 +451,14 @@ fn undo_in_game(owner: HWND, converted: &str, original: &str, quick: bool) -> bo
     let ctrl = Held::new(VK_CONTROL);
     press(VIRTUAL_KEY(b'A' as u16), quick);
     drop(ctrl);
-    let all = copy_in_game(owner, quick);
+    let all = copy(quick);
     if let Some(t) = all.as_deref().and_then(|t| put_back_once(t, converted, original)) {
         paste_in_game(owner, &t, quick);
         return true;
     }
-    press(VK_RIGHT, quick); // nothing stays selected, and the caret is back at the end
+    if all.is_some() {
+        press(VK_RIGHT, quick); // nothing stays selected
+    }
     if quick || (all.is_some() && all != line) {
         return false; // all of it was seen, and the converted text isn't in it (any more)
     }
@@ -469,7 +468,7 @@ fn undo_in_game(owner: HWND, converted: &str, original: &str, quick: bool) -> bo
         press(VK_LEFT, false);
     }
     drop(shift);
-    let found = copy_in_game(owner, false).is_some_and(|t| same_text(&t, converted));
+    let found = copy(false).is_some_and(|t| same_text(&t, converted));
     if found {
         paste_in_game(owner, original, false);
     } else {
