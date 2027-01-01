@@ -127,8 +127,10 @@ impl App {
                 let name = p.0.to_lowercase();
                 words.iter().all(|w| name.contains(w.as_str()))
             })
-            .map(|(i, p)| {
-                let icon = self.icons.of_path(&p.1, 20.0, scale);
+            .enumerate()
+            .map(|(at, (i, p))| {
+                // Far down the list, past what is kept, they go without.
+                let icon = if at < ICONS_KEPT / 2 { self.icons.of_path(&p.1, 20.0, scale) } else { Icon::None };
                 let has_icon = matches!(icon, Icon::Here(_));
                 ProgramRow { n: i as i32, name: p.0.as_str().into(), icon: if let Icon::Here(i) = icon { i } else { Default::default() }, has_icon }
             })

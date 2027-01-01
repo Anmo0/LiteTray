@@ -89,6 +89,9 @@ pub(crate) enum Icon {
     None,
 }
 
+/// Above this many it starts over. The list of programs shows hundreds at once, and must fit.
+pub(crate) const ICONS_KEPT: usize = 1000;
+
 /// App icons for the volume rows, cached by `(exe_path, physical_px)`.
 /// Executable paths and FileDescriptions are resolved on the audio thread (`AppSession`) so the
 /// UI thread never runs `OpenProcess`, Toolhelp snapshots or `GetFileVersionInfoW`.
@@ -163,7 +166,7 @@ impl IconCache {
         self.pending.borrow_mut().remove(&key);
         let Some(buf) = buf else { return self.none.borrow_mut().insert(key) };
         let mut images = self.images.borrow_mut();
-        if images.len() > 256 {
+        if images.len() >= ICONS_KEPT {
             images.clear();
         }
         images.insert(key, slint::Image::from_rgba8_premultiplied(buf));
