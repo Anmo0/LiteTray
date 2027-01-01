@@ -50,25 +50,6 @@ pub fn beside_taskbar(size: (i32, i32), at: (i32, i32), monitor: Rect, work: Rec
     }
 }
 
-/// The top left corner of a notice of this size on the screen with this work area, in one of
-/// `custom::PLACES` (three at the top from left to right, three at the bottom).
-pub fn notice(size: (i32, i32), work: Rect, place: u8, scale: f32) -> (i32, i32) {
-    let px = |v: f32| (v * scale).round() as i32;
-    let edge = px(24.0);
-    let x = match place % 3 {
-        0 => work.0 + edge,
-        1 => work.0 + (work.2 - work.0 - size.0) / 2,
-        _ => work.2 - size.0 - edge,
-    };
-    let y = match place {
-        0..=2 => work.1 + edge,
-        // In the middle it keeps clear of what apps have at their lower edge, as it always did.
-        4 => work.3 - size.1 - px(96.0),
-        _ => work.3 - size.1 - edge,
-    };
-    (x, y)
-}
-
 /// Where a popup may really go when it is about to move or change its size: never past an edge of
 /// `work` (its bottom as from `popup_bottom`), so never behind the taskbar. `was` is where it
 /// stands, `to` what is asked for: x, y, width, height. One that only changes its size keeps the
@@ -124,6 +105,25 @@ pub fn flyout_x(anchor: Rect, width: i32, work: Rect, gap: i32) -> i32 {
     } else {
         (work.2 - width - gap).max(work.0 + gap)
     }
+}
+
+/// The top left corner of a notice of this size on the screen with this work area, in one of
+/// `custom::PLACES` (three at the top from left to right, three at the bottom).
+pub fn notice(size: (i32, i32), work: Rect, place: u8, scale: f32) -> (i32, i32) {
+    let px = |v: f32| (v * scale).round() as i32;
+    let edge = px(24.0);
+    let x = match place % 3 {
+        0 => work.0 + edge,
+        1 => work.0 + (work.2 - work.0 - size.0) / 2,
+        _ => work.2 - size.0 - edge,
+    };
+    let y = match place {
+        0..=2 => work.1 + edge,
+        // In the middle it keeps clear of what apps have at their lower edge, as it always did.
+        4 => work.3 - size.1 - px(96.0),
+        _ => work.3 - size.1 - edge,
+    };
+    (x, y)
 }
 
 #[cfg(test)]
