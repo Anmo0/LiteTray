@@ -1,34 +1,55 @@
-# Builds and tests every push and pull request on Windows, and keeps the exe as an artifact.
-name: CI
-
+name: Lab
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
+    branches: [tmp/fast-undo-lab]
 permissions:
   contents: read
-
+  actions: read
 jobs:
-  build:
-    runs-on: windows-latest
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { reuse: "${{ steps.p.outputs.reuse }}", what: "${{ steps.p.outputs.what }}" }
     steps:
       - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
+      - id: p
+        run: cat .github/tmp/plan >> $GITHUB_OUTPUT
+  build:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      - name: Build
-        run: cargo build --release --locked -p litetray
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: litetray-exe
-          path: target/release/litetray.exe
-          if-no-files-found: error
+        with: { cache-on-failure: true }
+      - run: cargo build --release --locked -p litetray --bin litetray --example footprint
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir bin
+          cp target/release/litetray.exe bin/new.exe
+          cp target/release/examples/footprint.exe bin/
+          gh run download 53118494836 -n litetray-exe -D base; cp base/litetray.exe bin/base.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: bin, path: bin, retention-days: 3 }
+  run:
+    needs: [plan, build]
+    if: always() && needs.build.result != 'failure'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ${{ fromJSON(needs.plan.outputs.what) }}
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: R='${{ needs.plan.outputs.reuse }}'; gh run download ${R:-${{ github.run_id }}} -n bin -D bin
+      - run: python -m pip install -q pillow pygame-ce
+      - run: npm install --no-audit --no-fund --silent && node node_modules/electron/install.js && ls node_modules/electron/dist
+        shell: bash
+        working-directory: .github/tmp/app
+        if: matrix.what == 'chatgpt'
+      - run: python .github/tmp/fix.py '${{ matrix.what }}' out
