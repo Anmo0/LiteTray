@@ -18,3 +18,10 @@ sub("main.rs",("    paths::log(\"start: event loop\");\n","    let demo = pump::
 sub("app/settings_glass.rs",("    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n","    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n        crate::app::demo::note(format!(\"tile {n} {at:?} glass {}\", self.glass.is_some()));\n"),
  ("        let _ = g.tx.send(Ask {","        crate::app::demo::note(format!(\"ask {gen} page {} panes {}\", p.get_page(), panes.len()));\n        let _ = g.tx.send(Ask {"),
  ("            g.shown_gen = gen;\n","            g.shown_gen = gen;\n            crate::app::demo::note(format!(\"shown {gen}\"));\n"))
+
+if sys.argv[1:]!=["old"] and os.path.exists(a+"app/settings_frame.rs"):
+    # An experiment: with the pane there, the window's own blur is off.
+    sub("app/settings_frame.rs",("                    f.there = true;\n","                    f.there = true;\n                    if std::env::var_os(\"LITETRAY_ONE\").is_some() { litetray::live_glass::behind_state(HWND(f.hwnd as _), 2); }\n"),
+     ("        if std::mem::take(&mut self.there) {\n","        if std::mem::take(&mut self.there) {\n            if std::env::var_os(\"LITETRAY_ONE\").is_some() { litetray::live_glass::behind_state(HWND(self.hwnd as _), 3); }\n"))
+    sub("live_glass.rs",("pub fn behind_window(hwnd: HWND, on: bool) -> bool {","pub fn behind_window(hwnd: HWND, on: bool) -> bool { behind_state(hwnd, on as u32 * 3) }\npub fn behind_state(hwnd: HWND, want: u32) -> bool {\n    let on = want > 0;"),
+     ("state: if on { BLUR_BEHIND } else { 0 }","state: if on { want.min(BLUR_BEHIND) } else { 0 }"))

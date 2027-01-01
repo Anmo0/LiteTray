@@ -347,7 +347,7 @@ def frame():
     a.click(r[2]-8-69,r[1]+16); time.sleep(.12); shot("4-maximizing"); time.sleep(1.2); a.say("maximized",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); a.move(5,500); shot("4-maximized")
     r=a.win("Settings")[3]; a.click(SW-69,12); time.sleep(.12); shot("5-restoring"); time.sleep(1.2); a.say("back",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); shot("5-restored")
     r=a.win("Settings")[3]; a.click(r[0]+400,r[1]+16); time.sleep(.05); u.mouse_event(2,0,0,0,0); u.mouse_event(4,0,0,0,0); time.sleep(1.2); a.say("double click on the title:",bool(u.IsZoomed(a.sw[0]))); u.ShowWindow(a.sw[0],9); time.sleep(1)
-    r=a.win("Settings")[3]; x,y=r[2]-8,r[3]-9; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    u.SetWindowPos(a.sw[0],None,200,60,980,700,4); time.sleep(.8); r=a.win("Settings")[3]; x,y=r[2]-7,r[3]-7; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
     for i in range(20): a.move(x-i*8,y-i*6); time.sleep(.02)
     shot("6-sizing"); u.mouse_event(4,0,0,0,0); time.sleep(.6); r2=a.win("Settings")[3]; a.say("sized by",r2[2]-r[2],r2[3]-r[3]); shot("6-sized")
     r=a.win("Settings")[3]; x,y=r[0]+500,r[1]+1; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
@@ -404,6 +404,33 @@ def speed():
             a.say(f"settings on screen after {1000*(time.time()-t0):.0f} ms"); time.sleep(1.5); a.say("settings open, memory",[mem(p) for p in a.kids()+[a.pid]])
             x=cpu(dwm); y=sum(cpu(p) for p in a.kids()+[a.pid]); time.sleep(5); a.say(f"settings open and still, 5 s: dwm {cpu(dwm)-x:.0f} ms, LiteTray {sum(cpu(p) for p in a.kids()+[a.pid])-y:.0f} ms")
             x=cpu(dwm); title_drag(a,300,100,150); a.say(f"dragging it: dwm {cpu(dwm)-x:.0f} ms"); a.stop()
+def cost():
+    """What Settings costs, old and new and new with one blur: opening it 6 times, moving it 4 times with its picture."""
+    prepare(); theme(0); ground("dusk"); u.SystemParametersInfoW(37,1,None,2)
+    k.OpenProcess.restype=W.HANDLE; k.GetProcessTimes.argtypes=[W.HANDLE]+[C.c_void_p]*4; k.CloseHandle.argtypes=[W.HANDLE]
+    def cpu(pid):
+        h=k.OpenProcess(0x1000,0,pid); t=[W.FILETIME() for _ in range(4)]; k.GetProcessTimes(h,*[C.byref(x) for x in t]); k.CloseHandle(h); return sum((x.dwHighDateTime<<32|x.dwLowDateTime) for x in t[2:])/1e4
+    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]; V=[("main",None),("new",None),("new","1")]; allo={}
+    for turn in range(3):
+        for exe,one in V[turn:]+V[:turn]:
+            n=exe+("-one" if one else ""); os.environ.pop("LITETRAY_ONE",None)
+            if one: os.environ["LITETRAY_ONE"]="1"
+            a=App(f"cost-{n}-{turn}",conf("en"),exe,wait=6); ms=[]; mv=[]; op=[]
+            for i in range(6):
+                x=cpu(dwm); t0=time.time(); a.cmd("r","settings=1",0); w=a.win("Settings"); c=W.DWORD(1)
+                while time.time()-t0<4:
+                    C.WinDLL("dwmapi").DwmGetWindowAttribute(H(w[0]),14,C.byref(c),4)
+                    if not c.value: break
+                    time.sleep(.002)
+                ms.append(round(1000*(time.time()-t0))); time.sleep(1.2); op.append(round(cpu(dwm)-x))
+                if i<5: u.PostMessageW(w[0],0x10,0,0); time.sleep(.8)
+            a.sw=w; u.SetWindowPos(w[0],None,200,80,980,700,4); time.sleep(1); a.pic(f"cost-{n}-{turn}")
+            for i in range(4):
+                x=cpu(dwm); t0=time.time(); got=title_drag(a,(500,-500)[i%2],(150,-150)[i%2],100,50 if i==3 and turn==0 else 0); mv.append(round((cpu(dwm)-x)/(time.time()-t0),0))
+                for j,(im,r) in enumerate(got): im.save(f"{out}/cost-{n}-move{j}.png")
+            time.sleep(.5); x=cpu(dwm); time.sleep(4); still=round(cpu(dwm)-x)
+            a.say("open ms",ms,"dwm ms to open",op,"dwm ms per second of moving",mv,"still 4 s",still); allo.setdefault(n,[]).append((sorted(ms)[3],sum(op)/6,sum(mv)/4)); a.stop()
+    for n,v in allo.items(): print("MEAN",n,[round(sum(x[i] for x in v)/3) for i in range(3)])
 def idle2():
     prepare()
     for exe in EXES: a=App(f"idle-{exe}",conf("ar"),exe,wait=60); r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say(r.splitlines()[:3]); a.stop()
