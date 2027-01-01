@@ -156,7 +156,7 @@ component Arrange inherits Movable {
 component OwnList inherits Movable {
     list: 4;
     count: Custom.own.length;
-    tall: 64px;
+    tall: 78px;
     for p[i] in Custom.own: Rectangle {
         property <bool> lifted: root.held == p.id || root.keyed == p.id;
         y: i * root.tall;
@@ -195,7 +195,9 @@ component OwnList inherits Movable {
                 horizontal-stretch: 1;
                 min-width: 0px;
                 alignment: center;
-                spacing: 3px;
+                // The line under the box has air of its own below it.
+                padding-top: 2px;
+                spacing: 4px;
                 box := LineEdit {
                     horizontal-alignment: Dir.start;
                     text: p.name;
