@@ -29,11 +29,13 @@ def person(**kv):
     r=C.c_void_p(); u.SendMessageTimeoutW(H(0xffff),0x1A,0,C.c_wchar_p("ImmersiveColorSet"),2,2000,C.byref(r)); time.sleep(1.3)
 def theme(light): person(AppsUseLightTheme=light,SystemUsesLightTheme=light)
 back=None
-def ground():
+def ground(n="dusk"):
+    """A wallpaper of that name over the whole screen but the taskbar."""
     global back
-    if back: back.kill()
-    Image.open(here+"/wall.png").convert("RGB").resize((SW,SH-48)).save(here+"/ground.png")
-    back=subprocess.Popen([sys.executable,"-c","import tkinter as t,ctypes;ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4));r=t.Tk();r.overrideredirect(1);r.geometry('%dx%d+0+0');i=t.PhotoImage(file=%r);t.Label(r,image=i,bd=0).pack();r.mainloop()"%(SW,SH-48,here+"/ground.png")]); time.sleep(2.5)
+    old=back; f=[here+"/walls/"+x for x in os.listdir(here+"/walls") if x.startswith(n+".")][0]
+    g=here+f"/ground-{n}.png"; Image.open(f).convert("RGB").resize((SW,SH-48)).save(g)
+    back=subprocess.Popen([sys.executable,"-c","import tkinter as t,ctypes;ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4));r=t.Tk();r.overrideredirect(1);r.geometry('%dx%d+0+0');i=t.PhotoImage(file=%r);t.Label(r,image=i,bd=0).pack();r.mainloop()"%(SW,SH-48,g)]); time.sleep(2)
+    if old: old.kill(); time.sleep(.3)
 atexit.register(lambda: back and back.kill())
 def prepare(w=1920,h=1080):
     p=winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE,r"SOFTWARE\Microsoft\Windows\DWM"); winreg.SetValueEx(p,"ForceEffectMode",0,winreg.REG_DWORD,2)
@@ -210,7 +212,7 @@ def huge(a,name,w=2560,h=1400):
         for f in os.listdir(a.dir+"/demo"):
             if f.endswith(".rgba"):
                 size=tuple(int(v) for v in f[2:-5].split("x")); p=a.dir+"/demo/"+f; im=Image.frombuffer("RGBA",size,open(p,"rb").read(),"raw","RGBA",0,1); os.remove(p)
-                print(n,size,"alpha",im.getchannel("A").getextrema()); g=Image.open(here+"/wall.png").convert("RGB").resize(size).filter(ImageFilter.GaussianBlur(40)); g.paste(im.convert("RGB"),(0,0),im.getchannel("A")) if im.getchannel("A").getextrema()[0]<255 else g.paste(im.convert("RGB")); g.save(f"{out}/{n}.png")
+                print(n,size,"alpha",im.getchannel("A").getextrema()); g=Image.open(here+"/walls/dusk.png").convert("RGB").resize(size).filter(ImageFilter.GaussianBlur(40)); g.paste(im.convert("RGB"),(0,0),im.getchannel("A")) if im.getchannel("A").getextrema()[0]<255 else g.paste(im.convert("RGB")); g.save(f"{out}/{n}.png")
     return take
 def wide():
     """Maximised on 1920x1080 and as large as 2560x1440; the board with pages hidden."""
