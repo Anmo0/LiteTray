@@ -1,0 +1,19 @@
+0 plain host: ok
+1 host, saturation 1.8 and 0.45 as bright: ok
+2 host moved 60 px: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+3 host shrunk to half about the middle: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+4 host mirrored: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+5 host, then own backdrop moved 60 px inside: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+6 host, then own backdrop blurred: Invalid argument to parameter CornerRadius. Value must be equal to or greater than 0. (0x80070057)
+7 own backdrop only: ok
+8 host blurred more: ok
+9 host displaced by itself: Unsupported effect type. (0x80070057)
+10 rings: brighter rim 2 px, 10 steps of glow, body: ok
+11 host at 0.6 over the sharp screen: ok
+12 gradient as mask over host: Invalid argument to parameter value. Unsupported source brush type. (0x80070057)
+13 light gradient drawn over host: ok
+14 edge strips mirrored outwards: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+15 host scaled visual: ok
+16 colour then own backdrop blurred and coloured: Invalid argument to parameter value. Backdrop brushes cannot be transformed. (0x80070057)
+17 drop shadow by a shape: ok
+ready
