@@ -12,7 +12,7 @@ use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccess
 use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE};
 
 /// The corners of its panes, as in menu.slint.
-const RADIUS: f32 = 14.0;
+const RADIUS: f32 = glass::MENU_RADIUS;
 /// Between the menu and the edges of the screen, in screen pixels.
 const GAP: i32 = 12;
 /// Longest wait for the first frame and for the list of apps that play now.
@@ -190,7 +190,7 @@ impl App {
     fn menu_place(&self, scale: f32) -> RECT {
         let Some(m) = &self.menu else { return RECT::default() };
         self.flyout.set_room((m.work.bottom - m.work.top - 2 * GAP) as f32 / scale);
-        let (w, h) = ((400.0 * scale).round() as i32, (self.flyout.get_tall() * scale).round() as i32);
+        let (w, h) = ((412.0 * scale).round() as i32, (self.flyout.get_tall() * scale).round() as i32);
         let x = litetray_core::placement::flyout_x(
             (m.anchor.left, m.anchor.top, m.anchor.right, m.anchor.bottom),
             w,

@@ -4,6 +4,7 @@
 //! see-through picture that lies over it (`litetray_core::glass`), again only when the window's
 //! size, theme or panes change. Moving the window or anything behind it costs LiteTray nothing.
 
+use super::settings_frame;
 use crate::*;
 use litetray::live_glass;
 use litetray_core::glass::{self, Look};
@@ -20,6 +21,8 @@ struct Ask {
     /// The sidebar's pane, and whether it stands on the right. Its place follows from the size the
     /// window has when it is painted: Slint still reports the old one while a resize comes in.
     sidebar: Option<bool>,
+    /// Where the parts of the window start: under its title bar.
+    under: i32,
     /// The board's: x, y, width, height, corner radius.
     panes: Vec<(f32, f32, f32, f32, f32)>,
 }
@@ -43,12 +46,14 @@ impl App {
         let (tx, rx) = channel();
         std::thread::spawn(move || work(rx));
         let solid = !live_glass::behind_window(HWND(hwnd as _), true);
+        settings_frame::start(hwnd);
         self.glass = Some(SettingsGlass { tx, hwnd, solid, next_gen: Cell::new(0), shown_gen: 0, uncloaked: false });
         self.ask_glass();
     }
 
     /// Settings was closed: ends its glass with it.
     pub(crate) fn end_glass(&mut self) {
+        settings_frame::end();
         self.glass = None;
         if let Some(w) = &self.settings_win {
             w.global::<Prefs>().set_glass(Default::default());
@@ -82,14 +87,19 @@ impl App {
         let s = scale;
         let p = w.global::<Prefs>();
         let sidebar = (p.get_style() == 0).then(lang::arabic);
+        let bar = settings_frame::bar(g.hwnd);
+        p.set_bar(bar as f32 / scale);
+        p.set_filled(unsafe { IsZoomed(HWND(g.hwnd as _)) }.as_bool());
+        let under = (bar as f32 - 6.0 * scale).max(0.0) as i32;
         // The same places as in settings_board.slint.
         let panes = match (p.get_style(), p.get_page() < 0) {
-            (1, true) => self.board_tiles.iter().enumerate().filter(|(n, t)| t.2 > 0.0 && self.settings.custom.tile_shown(*n)).map(|(_, t)| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
+            (1, true) => self.board_tiles.iter().enumerate().filter(|(n, t)| t.2 > 0.0 && self.settings.custom.tile_shown(*n)).map(|(_, t)| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, glass::TILE_RADIUS * s)).collect(),
             _ => Vec::new(),
         };
         let gen = g.next_gen.get().wrapping_add(1);
         g.next_gen.set(gen);
-        let _ = g.tx.send(Ask { gen, hwnd: g.hwnd, look: self.look(w.get_dark(), g.solid, scale), sidebar, panes });
+        let _ = g.tx.send(Ask { gen, hwnd: g.hwnd, look: self.look(w.get_dark(), g.solid, scale), sidebar, under, panes });
+        settings_frame::look_through(if g.solid { None } else { self.settings.glass.lens(w.get_dark()) });
     }
 
     /// The glass as picked in Settings.
@@ -265,17 +275,17 @@ fn inside(hwnd: HWND) -> Option<(i32, i32)> {
 }
 
 fn work(rx: Receiver<Ask>) {
-    let mut last: Option<(isize, Look, Option<bool>, Vec<(f32, f32, f32, f32, f32)>, i32, i32)> = None;
+    let mut last: Option<(isize, Look, Option<bool>, i32, Vec<(f32, f32, f32, f32, f32)>, i32, i32)> = None;
     while let Ok(ask) = rx.recv() {
         // Only the newest state counts.
         let ask = rx.try_iter().last().unwrap_or(ask);
         let Some((w, h)) = inside(HWND(ask.hwnd as _)) else { continue };
-        let key = (ask.hwnd, ask.look, ask.sidebar, ask.panes.clone(), w, h);
+        let key = (ask.hwnd, ask.look, ask.sidebar, ask.under, ask.panes.clone(), w, h);
         if last.as_ref() == Some(&key) {
             continue;
         }
         let mut panes = ask.panes.clone();
-        panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.look.scale, right)));
+        panes.extend(ask.sidebar.map(|right| glass::sidebar(w, h, ask.look.scale, right, ask.under as f32)));
         let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
         glass::window_into(w, h, &panes, ask.look, buf.make_mut_bytes());
         // The title bar can't be glass on every PC (Windows may colour it with the accent), so it
@@ -302,6 +312,7 @@ fn work(rx: Receiver<Ask>) {
             if !g.uncloaked {
                 g.uncloaked = true;
                 after(Duration::from_millis(60), move || attribute(id, DWMWA_CLOAK, 0));
+                settings_frame::soon(id);
             }
         });
     }

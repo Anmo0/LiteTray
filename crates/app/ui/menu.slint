@@ -13,7 +13,8 @@ export struct Choice { name: string, active: bool }
 export struct Spot { x: length, y: length, w: length, h: length }
 
 global Fit {
-    out property <length> edge: 10px;
+    // Room for the shadow of the panes around them.
+    out property <length> edge: 16px;
     out property <length> gap: 10px;
     out property <length> pad: 16px;
     out property <length> head: 38px;
@@ -32,7 +33,7 @@ component Pane inherits Rectangle {
     width: root.at.w;
     height: root.at.h;
     background: root.painted ? transparent : Tone.card;
-    border-radius: 14px;
+    border-radius: 22px;
     border-width: root.painted ? 0px : 1px;
     border-color: Tone.line;
 }
@@ -79,7 +80,7 @@ component Head inherits Rectangle {
     @children
 }
 
-// Buttons of one width in lines, the one in use marked. `loud` fills it with the accent.
+// Buttons of one width in lines, the one in use marked. `loud`: it is the one that matters most.
 component Choices inherits Rectangle {
     in property <[Choice]> all;
     in property <int> cols: 2;
@@ -93,19 +94,19 @@ component Choices inherits Rectangle {
         // A last one on its own takes what's left of its line.
         width: i == root.all.length - 1 ? root.width - self.along : root.w;
         height: 32px;
-        ring: 7px;
+        ring: 16px;
         label: c.name;
-        border-radius: 7px;
-        background: c.active && root.loud ? Tone.accent : Palette.foreground.with-alpha(c.active ? (Tone.dark ? 0.20 : 0.14) : (self.has-hover ? 0.11 : 0.055));
+        border-radius: 16px;
+        background: c.active ? (root.loud ? Tone.pick : Tone.chosen) : (self.has-hover ? Tone.spare-over : Tone.spare);
         clicked => { root.picked(i); }
-        property <brush> ink: c.active && root.loud ? Palette.accent-foreground : (c.active ? Tone.ink : Tone.dim);
+        property <brush> ink: c.active && root.loud ? Tone.pick-ink : (c.active ? Tone.ink : Tone.dim);
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
+            padding-left: 14px;
+            padding-right: 14px;
             spacing: 6px;
             alignment: root.loud ? center : stretch;
             Text { horizontal-alignment: Dir.start; text: c.name; font-size: 13px; font-weight: c.active ? 600 : 400; color: ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            if c.active && !root.loud: Glyph { layout-order: Dir.at(1); text: "\u{E73E}"; font-size: 12px; color: Tone.accent; }
+            if c.active && !root.loud: Glyph { layout-order: Dir.at(1); text: "\u{E73E}"; font-size: 12px; color: Tone.ink; }
         }
     }
 }
@@ -180,10 +181,10 @@ component Quick inherits Pane {
     property <bool> tall: self.height > 48px;
     callback toggled(bool);
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; root.toggled(root.on); } }
-    Rectangle { border-radius: 14px; background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent; }
+    Rectangle { border-radius: 22px; background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent; }
     Glyph { x: Dir.x(14px, self.width, root.width); y: root.tall ? 11px : 0px; width: 18px; height: root.tall ? 20px : root.height; text: root.icon; font-size: 16px; color: root.on ? Tone.accent : Tone.dim; }
     Text { horizontal-alignment: Dir.start; x: Dir.x(root.tall ? 14px : 42px, self.width, root.width); y: root.tall ? root.height - 29px : 0px; height: root.tall ? 18px : root.height; width: root.width - (root.tall ? 28px : 104px); text: root.text; font-size: 13px; vertical-alignment: center; overflow: elide; }
-    Toggle { x: Dir.x(root.width - self.width - 12px, self.width, root.width); y: root.tall ? 11px : (root.height - self.height) / 2; width: 40px; height: 20px; label: root.text; checked <=> root.on; toggled => { root.toggled(self.checked); } }
+    Toggle { x: Dir.x(root.width - self.width - 12px, self.width, root.width); y: root.tall ? 11px : (root.height - self.height) / 2; height: 24px; label: root.text; checked <=> root.on; toggled => { root.toggled(self.checked); } }
 }
 
 component BatteryCell inherits Rectangle {
@@ -200,7 +201,7 @@ export component Flyout inherits Window {
     title: "LiteTray";
     no-frame: true;
     always-on-top: true;
-    width: 400px;
+    width: 412px;
     background: root.painted ? transparent : Palette.background;
     default-font-family: "Segoe UI Variable Text";
 
@@ -359,8 +360,8 @@ export component Flyout inherits Window {
             if !root.all-shown: Press {
                 x: 8px; y: parent.height - 38px; width: parent.width - 16px; height: 32px;
                 label: @tr("All {} apps", root.apps.length);
-                ring: 7px;
-                border-radius: 7px;
+                ring: 16px;
+                border-radius: 16px;
                 background: self.has-hover ? Tone.hover : transparent;
                 clicked => { root.list(true); }
                 Text { horizontal-alignment: Dir.start; x: Dir.x(36px, self.width, parent.width); height: 100%; text: @tr("All {} apps", root.apps.length); font-size: 13px; color: Tone.dim; vertical-alignment: center; }

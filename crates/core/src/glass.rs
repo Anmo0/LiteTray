@@ -9,6 +9,10 @@
 
 pub type Rgb = [f32; 3];
 
+/// How round the panes of the menu and the tiles of the home board are (menu.slint, settings_board.slint).
+pub const MENU_RADIUS: f32 = 22.0;
+pub const TILE_RADIUS: f32 = 20.0;
+
 pub fn luma(c: Rgb) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
 }
@@ -16,11 +20,6 @@ pub fn luma(c: Rgb) -> f32 {
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-}
-
-fn vibrance(c: Rgb, s: f32) -> Rgb {
-    let l = luma(c);
-    c.map(|v| (l + (v - l) * s).clamp(0.0, 1.0))
 }
 
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -62,10 +61,12 @@ impl Clear {
         (self.0 as f32 / Clear::MIDDLE as f32 - 1.0).max(0.0)
     }
 
-    /// What Windows does to the live blur before the tone lies over it. None: the blur as it is.
+    /// What Windows does to the live blur before the tone lies over it: colours strong enough to
+    /// still be colours under the tone that text needs (a sunset under dark glass turned brown), and
+    /// past the middle more of them. None: there is nothing to see through solid glass.
     pub fn lens(self, dark: bool) -> Option<Lens> {
         let more = self.more();
-        (more > 0.0).then_some(Lens { colour: 1.0 + 0.5 * more, curve: 1.0 - 0.1 * more, dark })
+        (self.0 > 0).then_some(Lens { colour: 1.85 + 0.45 * more, curve: 1.0 - 0.12 * more, dark })
     }
 }
 
@@ -90,7 +91,7 @@ impl Lens {
     pub fn colours(&self) -> [[f32; 4]; 3] {
         let grey = [0.2126, 0.7152, 0.0722].map(|v| v * (1.0 - self.colour));
         std::array::from_fn(|to| {
-            let own: [f32; 3] = std::array::from_fn(|from| grey[from] + if from == to { self.colour } else { 0.0 });
+            let own: [f32; 3] = std::array::from_fn(|from| (grey[from] + if from == to { self.colour } else { 0.0 }) * if self.dark { WARM[to] } else { 1.0 });
             if self.dark { [own[0], own[1], own[2], 0.0] } else { [-own[0], -own[1], -own[2], 1.0] }
         })
     }
@@ -104,6 +105,10 @@ impl Lens {
         })
     }
 }
+
+/// What dark glass lets through of red, green and blue: a little less green, or the yellow of a lamp
+/// or a sun turns olive as it darkens, and white goes a dull grey.
+const WARM: [f32; 3] = [1.0, 0.90, 1.0];
 
 /// What stands in for the screen where there is no blur.
 fn solid_ground(dark: bool) -> f32 {
@@ -142,13 +147,14 @@ impl Look {
             Some(c) => (dyed(black, c), dyed(white, c)),
             // A breath of blue in the dark, as in the app's cards.
             None if self.dark => ([0.95, 1.0, 1.25].map(|t| (black * t).min(1.0)), [0.95, 1.0, 1.25].map(|t| white * (1.0 + (t - 1.0) * clear.less()))),
-            None => ([black; 3], [white; 3]),
+            // And the coolness of daylight in the light.
+            None => ([0.975, 0.985, 1.03].map(|t| (black * t).min(1.0)), [0.0, 0.01, 0.055].map(|t| (white - 0.055 * black + t * black).min(1.0))),
         }
     }
 
     /// The Settings window's ground between its panes.
     fn ground(&self) -> (Rgb, Rgb) {
-        if self.dark { self.range((0.045, 0.43), (0.035, 0.455)) } else { self.range((0.62, 1.0), (0.50, 1.0)) }
+        if self.dark { self.range((0.035, 0.32), (0.03, 0.40)) } else { self.range((0.64, 0.945), (0.50, 0.97)) }
     }
 
     /// That ground as one colour, for the title bar, which can't be glass.
@@ -190,9 +196,8 @@ pub fn dyed(grey: f32, colour: Rgb) -> Rgb {
 /// picked colour.
 pub fn card(dark: bool, tint: Option<Rgb>) -> [Rgb; 2] {
     match (tint, dark) {
-        (None, true) => [rgb(0x20222A), rgb(0x0C0D12)],
-        (None, false) => [[1.0; 3]; 2],
-        (Some(c), true) => [dyed(0.15, c), dyed(0.09, c)],
+        (None, _) => [[1.0; 3]; 2],
+        (Some(c), true) => [dyed(0.90, c), dyed(0.90, c)],
         (Some(c), false) => [dyed(0.965, c), dyed(0.955, c)],
     }
 }
@@ -268,17 +273,38 @@ pub fn cover(d: f32) -> f32 {
     smooth(0.72, -0.72, d)
 }
 
+/// A spot of a pane, for its light: the distance to its outline and the way outwards (`Shape::field`),
+/// how far along it lies (-1 left to 1 right), and how far under its top and over its bottom edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    pub field: (f32, f32, f32),
+    along: f32,
+    under: f32,
+    over: f32,
+}
+
+impl Spot {
+    #[inline]
+    pub fn new(shape: &Shape, x: f32, y: f32, field: (f32, f32, f32)) -> Spot {
+        Spot { field, along: (x - shape.cx) / shape.hw, under: y - (shape.cy - shape.hh), over: shape.cy + shape.hh - y }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Material {
-    /// How wide its curved edge is.
+    /// How far its light reaches in from the top and the bottom.
     pub depth: f32,
     /// What it makes of black and of white behind it, so the text reads over both.
     pub range: (Rgb, Rgb),
-    pub rim: f32,
-    pub glow: f32,
-    /// The light that gathers inside the far edge, below and to the right.
-    pub halo: f32,
-    pub shade: f32,
+    /// How clear its very edge is: there the tone thins out, and what is behind lights up the rim
+    /// in its own colour.
+    pub edge: f32,
+    /// The light from above on the rim, and its echo along the bottom.
+    pub spark: f32,
+    /// The soft light under the top edge.
+    pub sky: f32,
+    /// The colour from behind that gathers over the bottom edge.
+    pub pool: f32,
     pub shadow: f32,
     pub shadow_size: f32,
     pub shadow_y: f32,
@@ -290,15 +316,15 @@ impl Material {
     /// Small panes over anything: the light and shadow of the notices, which bring their own tone.
     pub fn notice(dark: bool, scale: f32) -> Material {
         Material {
-            depth: 20.0 * scale,
+            depth: 34.0 * scale,
             range: Default::default(),
-            rim: if dark { 0.80 } else { 0.95 },
-            glow: 0.20,
-            halo: 0.30,
-            shade: 0.10,
-            shadow: if dark { 0.42 } else { 0.24 },
-            shadow_size: 17.0 * scale,
-            shadow_y: 7.0 * scale,
+            edge: if dark { 0.80 } else { 0.62 },
+            spark: if dark { 0.85 } else { 1.0 },
+            sky: if dark { 0.055 } else { 0.30 },
+            pool: if dark { 0.30 } else { 0.34 },
+            shadow: if dark { 0.40 } else { 0.22 },
+            shadow_size: 20.0 * scale,
+            shadow_y: 9.0 * scale,
             dark,
             scale,
         }
@@ -308,12 +334,8 @@ impl Material {
     pub fn panel(look: &Look) -> Material {
         let Look { dark, scale, .. } = *look;
         Material {
-            depth: 24.0 * scale,
-            range: if dark { look.range((0.045, 0.30), (0.035, 0.42)) } else { look.range((0.76, 1.0), (0.55, 1.0)) },
-            shadow: if dark { 0.34 } else { 0.14 },
-            // Many panes side by side: a strong inner light would read as dirt along every edge.
-            glow: 0.05,
-            halo: 0.10,
+            range: if dark { look.range((0.06, 0.42), (0.04, 0.45)) } else { look.range((0.76, 1.0), (0.58, 1.0)) },
+            shadow: if dark { 0.30 } else { 0.13 },
             ..Material::notice(dark, scale)
         }
     }
@@ -323,80 +345,66 @@ impl Material {
     /// more through them). As clear as white text over a white page allows: past the middle of the
     /// slider it is `Clear::lens` that shows more.
     pub fn float(look: &Look) -> Material {
-        Material { range: if look.dark { look.range((0.07, 0.455), (0.03, 0.455)) } else { look.range((0.56, 1.0), (0.48, 1.0)) }, ..Material::panel(look) }
+        Material { range: if look.dark { look.range((0.05, 0.465), (0.03, 0.47)) } else { look.range((0.72, 1.0), (0.54, 1.0)) }, ..Material::notice(look.dark, look.scale) }
     }
 
-    /// The light on the pane, over whatever has been drawn on its body.
-    pub fn light(&self, mut c: Rgb, f: (f32, f32, f32), half: f32) -> Rgb {
-        let (d, nx, ny) = f;
-        let depth = (-d).max(0.0);
-        let facing = nx * LIGHT.0 + ny * LIGHT.1;
-        let (near, far) = (facing.max(0.0), (-facing).max(0.0));
-        let body = (half * 0.95).min(40.0 * self.scale).max(1.0);
+    /// The light on a solid pane, over whatever has been drawn on its body.
+    pub fn light(&self, c: Rgb, at: Spot, half: f32) -> Rgb {
+        let g = solid_ground(self.dark);
+        let (e0, e1) = self.rim_range();
+        let e = [e0 + (e1 - e0) * g; 3];
+        self.lit(c, c, (e, e), at, half).0
+    }
+
+    /// The same for live glass: what it makes of black and of white behind it, lit.
+    #[inline]
+    pub fn light_pair(&self, c0: Rgb, c1: Rgb, at: Spot, half: f32) -> (Rgb, Rgb) {
+        let (e0, e1) = self.rim_range();
+        self.lit(c0, c1, ([e0; 3], [e1; 3]), at, half)
+    }
+
+    /// The tone at the very edge, over black and over white behind.
+    fn rim_range(&self) -> (f32, f32) {
+        if self.dark { (0.10, 1.0) } else { (0.30, 1.0) }
+    }
+
+    fn lit(&self, mut c0: Rgb, mut c1: Rgb, rim: (Rgb, Rgb), at: Spot, half: f32) -> (Rgb, Rgb) {
+        let (d, nx, ny) = at.field;
+        let (s, depth) = (self.scale, (-d).max(0.0));
+        let reach = self.depth.min(half * 0.95).max(1.0);
         // The flat middle, most of a large pane: no light reaches it.
-        if depth >= body.max(self.depth * 0.55) {
-            return c;
+        if depth >= reach.max(RIM * s) {
+            return (c0, c1);
         }
-        let e = 1.0 - smooth(0.0, body, depth);
-        c = c.map(|v| v * (1.0 - self.shade * e * e * near));
-        c = mix(c, [1.0; 3], self.glow * e * e * far);
-        // Where the surface turns away it is a shade darker on light glass, lighter on dark.
-        let band = 1.0 - smooth(0.0, (self.depth * 0.55).max(2.0), depth);
-        c = mix(c, if self.dark { [1.0; 3] } else { [0.0; 3] }, band * band * if self.dark { 0.07 } else { 0.06 });
-        // The rim: a fine line that fades into the body, brightest towards the light and, a bit
-        // less, across from it.
-        let gauss = |x: f32| (-x * x).exp();
-        let rw = (0.85 * self.scale).max(0.9);
-        // Further in, nothing of the rim is left to see (under half a step of 255).
-        if depth > rw * 20.0 {
-            return c;
+        // From above: a soft light under the top edge.
+        let sky = 1.0 - smooth(0.0, reach, at.under);
+        if sky > 0.0 {
+            let t = self.sky * sky * sky;
+            (c0, c1) = (mix(c0, [1.0; 3], t), mix(c1, [1.0; 3], t));
         }
-        let line = gauss((depth - rw * 0.55) / (rw * 0.68));
-        let soft = (-depth / (rw * 3.2)).exp();
-        let dir = near.powf(1.6) + 0.85 * far.powf(1.2);
-        let key = 0.26 + 0.74 * dir.min(1.0);
-        let halo = (-depth / (2.4 * self.scale)).exp() * self.halo * smooth(0.0, 0.5, far);
-        let colour = mix([1.0; 3], vibrance(c, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
-        mix(c, colour, self.rim * (key * (0.62 * line + 0.38 * soft) + dir * halo))
-    }
-
-    /// Evaluates `light` for two base colours `(c0, c1)` at the same pixel, computing every
-    /// geometry-dependent `smooth`/`exp`/`powf` term once. Bit-identical to calling `light` twice.
-    pub fn light_pair(&self, mut c0: Rgb, mut c1: Rgb, f: (f32, f32, f32), half: f32) -> (Rgb, Rgb) {
-        let (d, nx, ny) = f;
-        let depth = (-d).max(0.0);
+        // Over the bottom edge the glass is clearer, and the colour from behind gathers there.
+        let pool = 1.0 - smooth(0.0, reach * 0.8, at.over);
+        if pool > 0.0 {
+            let t = self.pool * pool * pool;
+            (c0, c1) = (mix(c0, rim.0, t * 0.4), mix(c1, rim.1, t));
+        }
+        if depth >= RIM * s {
+            return (c0, c1);
+        }
         let facing = nx * LIGHT.0 + ny * LIGHT.1;
         let (near, far) = (facing.max(0.0), (-facing).max(0.0));
-        let body = (half * 0.95).min(40.0 * self.scale).max(1.0);
-        if depth >= body.max(self.depth * 0.55) {
-            return (c0, c1);
-        }
-        let e = 1.0 - smooth(0.0, body, depth);
-        let shade_k = 1.0 - self.shade * e * e * near;
-        let glow_t = self.glow * e * e * far;
-        let band = 1.0 - smooth(0.0, (self.depth * 0.55).max(2.0), depth);
-        let band_col = if self.dark { [1.0; 3] } else { [0.0; 3] };
-        let band_t = band * band * if self.dark { 0.07 } else { 0.06 };
-        c0 = c0.map(|v| v * shade_k);
-        c0 = mix(c0, [1.0; 3], glow_t);
-        c0 = mix(c0, band_col, band_t);
-        c1 = c1.map(|v| v * shade_k);
-        c1 = mix(c1, [1.0; 3], glow_t);
-        c1 = mix(c1, band_col, band_t);
-        let rw = (0.85 * self.scale).max(0.9);
-        if depth > rw * 20.0 {
-            return (c0, c1);
-        }
-        let gauss = |x: f32| (-x * x).exp();
-        let line = gauss((depth - rw * 0.55) / (rw * 0.68));
-        let soft = (-depth / (rw * 3.2)).exp();
-        let dir = near.powf(1.6) + 0.85 * far.powf(1.2);
-        let key = 0.26 + 0.74 * dir.min(1.0);
-        let halo = (-depth / (2.4 * self.scale)).exp() * self.halo * smooth(0.0, 0.5, far);
-        let rim_t = self.rim * (key * (0.62 * line + 0.38 * soft) + dir * halo);
-        let col0 = mix([1.0; 3], vibrance(c0, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
-        let col1 = mix([1.0; 3], vibrance(c1, 1.4).map(|v| (v * 1.5 + 0.15).min(1.0)), 0.25);
-        (mix(c0, col0, rim_t), mix(c1, col1, rim_t))
+        // Behind the bright edge the thick glass turns away and is a shade darker.
+        let turn = gauss((depth - 3.4 * s) / (1.7 * s)) * if self.dark { 0.20 } else { 0.05 };
+        (c0, c1) = (c0.map(|v| v * (1.0 - turn)), c1.map(|v| v * (1.0 - turn)));
+        // The edge itself is clear: what is behind shows in its own colour.
+        let w = s.max(1.0);
+        let way = 0.45 + 0.55 * (near + far);
+        let clear = self.edge * way * (gauss((depth - 0.45 * w) / (1.25 * w)) + GLOW * (-depth / (3.2 * s)).exp() * smooth(RIM * s, RIM * 0.5 * s, depth)).min(1.0);
+        (c0, c1) = (mix(c0, rim.0, clear), mix(c1, rim.1, clear));
+        // The light from above catches it, strongest left of the middle, and comes out again below.
+        let across = gauss((at.along + 0.30) / 0.80);
+        let spark = self.spark * gauss((depth - 0.5 * w) / (0.62 * w)) * (near * near * (0.25 + 0.75 * across) + 0.42 * far * far * (0.35 + 0.65 * gauss((at.along - 0.35) / 0.7)));
+        (mix(c0, [1.0; 3], spark), mix(c1, [1.0; 3], spark))
     }
 
     /// How dark the shadow is at a point, on the ground around the pane.
@@ -414,7 +422,16 @@ impl Material {
     }
 }
 
-const LIGHT: (f32, f32) = (-0.45, -0.893);
+/// The light comes from above, a little from the left.
+const LIGHT: (f32, f32) = (-0.34, -0.94);
+/// How wide the rim is, at 100% scaling.
+const RIM: f32 = 12.0;
+/// How much of the light in the edge spreads into the pane beside it.
+const GLOW: f32 = 0.26;
+
+fn gauss(x: f32) -> f32 {
+    (-x * x).exp()
+}
 
 /// Noise of under one step of 255, so soft gradients show no bands.
 pub fn grain(x: i32, y: i32) -> f32 {
@@ -567,8 +584,7 @@ fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, a
         .map(|p| {
             let shape = Shape::new(p.0, p.1, p.2, p.3, p.4);
             let half = shape.hw.min(shape.hh);
-            let body = (half * 0.95).min(40.0 * scale).max(1.0);
-            let flat_inset = body.max(m.depth * 0.55).max(shape.r) + 1.0;
+            let flat_inset = m.depth.min(half * 0.95).max(RIM * scale).max(shape.r) + 1.0;
             PaneInfo { shape, half, flat_inset }
         })
         .collect();
@@ -681,8 +697,9 @@ fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, a
 
         let mut flat_i = 0usize;
         let mut x = active_lo;
-        let mut on_buf: [((f32, f32, f32), f32, f32); 8] = [((0.0, 0.0, 0.0), 0.0, 0.0); 8];
-        let mut on_extra: Vec<((f32, f32, f32), f32, f32)> = Vec::new();
+        let none = Spot { field: (0.0, 0.0, 0.0), along: 0.0, under: 0.0, over: 0.0 };
+        let mut on_buf: [(Spot, f32, f32); 8] = [(none, 0.0, 0.0); 8];
+        let mut on_extra: Vec<(Spot, f32, f32)> = Vec::new();
         while x < active_hi {
             while flat_i < flats.len() && flats[flat_i].1 <= x {
                 flat_i += 1;
@@ -707,18 +724,18 @@ fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, a
                     if cov > 0.0 {
                         cov_sum += cov;
                         if on_len < on_buf.len() && on_extra.is_empty() {
-                            on_buf[on_len] = (f, p.half, cov);
+                            on_buf[on_len] = (Spot::new(&p.shape, px, py, f), p.half, cov);
                             on_len += 1;
                         } else {
                             if on_extra.is_empty() {
                                 on_extra.extend_from_slice(&on_buf[..on_len]);
                             }
-                            on_extra.push((f, p.half, cov));
+                            on_extra.push((Spot::new(&p.shape, px, py, f), p.half, cov));
                         }
                     }
                 }
             }
-            let on: &[((f32, f32, f32), f32, f32)] = if on_extra.is_empty() { &on_buf[..on_len] } else { &on_extra };
+            let on: &[(Spot, f32, f32)] = if on_extra.is_empty() { &on_buf[..on_len] } else { &on_extra };
             let open = 1.0 - cov_sum.min(1.0);
             // The panes' shadows, on what lies between them.
             let shade: f32 = if open > 0.0 {
@@ -786,10 +803,11 @@ fn paint_into(w: i32, h: i32, panes: &[(f32, f32, f32, f32, f32)], look: Look, a
 }
 
 /// The pane of the Settings window's sidebar (settings_nav.slint) in a window of this size: x, y,
-/// width, height, corner radius. On the right when the window reads from there.
-pub fn sidebar(w: i32, h: i32, scale: f32, right: bool) -> (f32, f32, f32, f32, f32) {
+/// width, height, corner radius. On the right when the window reads from there; `under` is where the
+/// window's parts start, below its title bar.
+pub fn sidebar(w: i32, h: i32, scale: f32, right: bool, under: f32) -> (f32, f32, f32, f32, f32) {
     let (gap, wide) = (8.0 * scale, 256.0 * scale);
-    (if right { w as f32 - gap - wide } else { gap }, gap, wide, h as f32 - 2.0 * gap, 20.0 * scale)
+    (if right { w as f32 - gap - wide } else { gap }, under + gap, wide, h as f32 - under - 2.0 * gap, 20.0 * scale)
 }
 
 #[cfg(test)]
@@ -799,9 +817,9 @@ mod tests {
     #[test]
     fn the_sidebars_glass_stays_at_its_edge_in_any_window() {
         for (w, scale) in [(780, 1.0), (940, 1.0), (1920, 1.15), (2560, 1.5)] {
-            let (x, y, wide, tall, _) = sidebar(w, 660, scale, true);
+            let (x, y, wide, tall, _) = sidebar(w, 660, scale, true, 26.0);
             assert!((w as f32 - (x + wide) - 8.0 * scale).abs() < 0.01 && y + tall < 660.0);
-            assert_eq!(sidebar(w, 660, scale, false).0, 8.0 * scale);
+            assert_eq!(sidebar(w, 660, scale, false, 26.0).0, 8.0 * scale);
         }
     }
 
@@ -850,7 +868,7 @@ mod tests {
                 let g = look.ground();
                 // The cards lie on the ground, thinnest at the clear end (Tone.card in settings_parts.slint).
                 let more = look.clear.more();
-                let thin = if dark { [0.50 - 0.44 * more, 0.58 - 0.48 * more] } else { [0.77 - 0.47 * more, 0.58 - 0.36 * more] };
+                let thin = if dark { [0.085 - 0.035 * more, 0.05 - 0.02 * more] } else { [0.66 - 0.34 * more, 0.46 - 0.24 * more] };
                 let cards = card(dark, tint).into_iter().zip(thin).map(|(c, a)| contrast(dark, mix(if dark { g.1 } else { g.0 }, c, a))).collect::<Vec<_>>();
                 for back in [g.0, g.1, look.bar(), Material::panel(&look).range.0, Material::panel(&look).range.1, Material::float(&look).range.0, Material::float(&look).range.1] {
                     assert!(contrast(dark, back) >= 4.5, "dark {dark}, {clear}, {tint:?}: {}", contrast(dark, back));
@@ -985,15 +1003,20 @@ mod tests {
             let row_out = &mut out[y as usize * line..][..line];
             for x in 0..w {
                 let px = x as f32 + 0.5;
-                let on: Vec<_> = here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0).map(|p| (p.field(px, py), p.hw.min(p.hh))).filter(|(f, _)| cover(f.0) > 0.0).collect();
-                let open = 1.0 - on.iter().map(|(f, _)| cover(f.0)).sum::<f32>().min(1.0);
+                let on: Vec<_> = here.iter().filter(|p| (px - p.cx).abs() < p.hw + 1.0).map(|p| (Spot::new(p, px, py, p.field(px, py)), p.hw.min(p.hh))).filter(|(f, _)| cover(f.field.0) > 0.0).collect();
+                let open = 1.0 - on.iter().map(|(f, _)| cover(f.field.0)).sum::<f32>().min(1.0);
                 let shade: f32 = if open > 0.0 { here.iter().filter(|p| (px - p.cx).abs() < p.hw + reach).map(|p| 1.0 - m.shade_at(p, px, py) * fade(px, py)).product() } else { 1.0 };
                 let over = |back: f32| {
                     let ground = if alone { [back; 3] } else { of(base, back) };
                     let mut c = ground.map(|v| v * shade * open);
                     for (f, half) in &on {
-                        let b = m.light(of(m.range, back), *f, *half);
-                        c = std::array::from_fn(|i| c[i] + b[i] * cover(f.0));
+                        let b = if solid {
+                            m.light(of(m.range, back), *f, *half)
+                        } else {
+                            let pair = m.light_pair(of(m.range, 0.0), of(m.range, 1.0), *f, *half);
+                            if back < 0.5 { pair.0 } else { pair.1 }
+                        };
+                        c = std::array::from_fn(|i| c[i] + b[i] * cover(f.field.0));
                     }
                     c
                 };
@@ -1017,8 +1040,8 @@ mod tests {
         let cases: &[(&str, i32, i32, Vec<(f32, f32, f32, f32, f32)>, bool)] = &[
             ("zero_panes_win", 120, 80, vec![], false),
             ("zero_panes_float", 120, 80, vec![], true),
-            ("sidebar_ltr", 420, 320, vec![sidebar(420, 320, 1.0, false)], false),
-            ("sidebar_rtl_mt", 480, 320, vec![sidebar(480, 320, 1.5, true)], false),
+            ("sidebar_ltr", 420, 320, vec![sidebar(420, 320, 1.0, false, 0.0)], false),
+            ("sidebar_rtl_mt", 480, 320, vec![sidebar(480, 320, 1.5, true, 39.0)], false),
             ("flyout_multi", 360, 420, vec![(10.0, 10.0, 340.0, 180.0, 14.0), (10.0, 200.0, 340.0, 90.0, 14.0), (10.0, 300.0, 200.0, 100.0, 14.0), (220.0, 300.0, 130.0, 100.0, 14.0)], true),
             ("overlapping", 260, 200, vec![(20.0, 20.0, 160.0, 140.0, 16.0), (100.0, 40.0, 140.0, 130.0, 16.0)], false),
         ];

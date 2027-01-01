@@ -6,7 +6,7 @@
 //! Windows keeps blurring live right under the notice, and what is painted here is see-through.
 //! How much shows is set so the text reads whatever comes to lie behind it.
 
-use crate::glass::{self, mix, rgb, Look, Material, Rgb, Shape};
+use crate::glass::{self, mix, rgb, Look, Material, Rgb, Shape, Spot};
 
 /// The looks, as stored in settings.ini (owner, 2026-12-22: all of them, picked in Settings).
 /// "classic" is the app's own look (owner, 2026-12-24, in place of the flat pill it once was): a
@@ -681,10 +681,10 @@ pub fn paint(l: &Laid) -> Picture {
             }
             let (c, solid) = if l.glass {
                 if two_pass {
-                    let (r0, r1) = mat.light_pair(c0, c1, f, half);
+                    let (r0, r1) = mat.light_pair(c0, c1, Spot::new(&shape, gx, gy, f), half);
                     (r0, 1.0 - ((r1[0] - r0[0] + r1[1] - r0[1] + r1[2] - r0[2]) / 3.0).clamp(0.0, 1.0))
                 } else {
-                    (mat.light(c0, f, half), 1.0)
+                    (mat.light(c0, Spot::new(&shape, gx, gy, f), half), 1.0)
                 }
             } else {
                 let rim_t = 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0);
@@ -1068,11 +1068,16 @@ mod tests {
                             c = mix(c, ink, a * alpha);
                         }
                     }
-                    c = if l.glass { mat.light(c, f, half) } else { mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0)) };
                     c
                 };
-                let c = over(0.0);
-                let solid = if veil < 1.0 { let w = over(1.0); 1.0 - ((w[0] - c[0] + w[1] - c[1] + w[2] - c[2]) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
+                let at = Spot::new(&shape, gx, gy, f);
+                let edge = |c| mix(c, [1.0; 3], 0.11 * (1.0 + f.0 + l.scale.max(1.0) - 0.5).clamp(0.0, 1.0));
+                let (c, c1) = match (l.glass, veil < 1.0) {
+                    (true, true) => mat.light_pair(over(0.0), over(1.0), at, half),
+                    (true, false) => (mat.light(over(0.0), at, half), [0.0; 3]),
+                    _ => (edge(over(0.0)), edge(over(1.0))),
+                };
+                let solid = if veil < 1.0 { 1.0 - ((c1[0] - c[0] + c1[1] - c[1] + c1[2] - c[2]) / 3.0).clamp(0.0, 1.0) } else { 1.0 };
                 let n = glass::grain(x, y);
                 let a = ((solid * cover + shadow) * 255.0).round().min(255.0) as u32;
                 let ch = |v: f32| (((v * 255.0 + n).clamp(0.0, 255.0) * cover).round() as u32).min(a);
