@@ -325,8 +325,8 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Hotkey for the next setup");
-                        description: Prefs.keys[0].bad ? Prefs.keys[0].note : "";
-                        KeysNow { keys: Prefs.keys[0].keys; bad: Prefs.keys[0].bad; }
+                        description: Prefs.keys[0].fails ? Prefs.keys[0].note : "";
+                        KeysNow { keys: Prefs.keys[0].keys; bad: Prefs.keys[0].fails; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                     Divider { }
@@ -373,13 +373,13 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Mute it with a hotkey");
-                        description: Prefs.keys[1].bad ? Prefs.keys[1].note : @tr("Mutes or unmutes Windows sound from anywhere, even in a game.");
+                        description: Prefs.keys[1].fails ? Prefs.keys[1].note : @tr("Mutes or unmutes Windows sound from anywhere, even in a game.");
                         Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.sound-mute; toggled => { Prefs.sound-mute-toggled(self.checked); } }
                     }
                     if Prefs.sound-mute: Divider { }
                     if Prefs.sound-mute: Row {
                         title: @tr("Hotkey");
-                        KeysNow { keys: Prefs.keys[1].keys; bad: Prefs.keys[1].bad; }
+                        KeysNow { keys: Prefs.keys[1].keys; bad: Prefs.keys[1].fails; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
@@ -389,14 +389,14 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Mute it with a hotkey");
-                        description: Prefs.keys[2].bad ? Prefs.keys[2].note : @tr("Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.");
+                        description: Prefs.keys[2].fails ? Prefs.keys[2].note : @tr("Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.");
                         Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.mic-mute; toggled => { Prefs.mic-mute-toggled(self.checked); } }
                     }
                     if Prefs.mic-mute: Divider { }
                     if Prefs.mic-mute: Row {
                         title: @tr("Hotkey");
                         description: @tr("For the default microphones, the one Discord uses included.");
-                        KeysNow { keys: Prefs.keys[2].keys; bad: Prefs.keys[2].bad; }
+                        KeysNow { keys: Prefs.keys[2].keys; bad: Prefs.keys[2].fails; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
@@ -445,14 +445,14 @@ export component DisplayPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Brighter or darker with a shortcut");
-                        description: Prefs.keys[3].bad ? Prefs.keys[3].note : (Prefs.keys[4].bad ? Prefs.keys[4].note : @tr("Works from anywhere."));
+                        description: Prefs.keys[3].fails ? Prefs.keys[3].note : (Prefs.keys[4].fails ? Prefs.keys[4].note : @tr("Works from anywhere."));
                         Toggle { label: @tr("Brighter or darker with a shortcut"); checked <=> Prefs.bright-keys; toggled => { Prefs.bright-keys-toggled(self.checked); } }
                     }
                     if Prefs.bright-keys: Divider { }
                     if Prefs.bright-keys: Row {
                         title: @tr("Its keys");
                         description: @tr("Brighter first, then darker.");
-                        KeysNow { keys: Prefs.bright-shown; bad: Prefs.keys[3].bad || Prefs.keys[4].bad; }
+                        KeysNow { keys: Prefs.bright-shown; bad: Prefs.keys[3].fails || Prefs.keys[4].fails; }
                         ChangeKeys { layout-order: Dir.at(1); }
                     }
                     if Prefs.bright-keys: Divider { }

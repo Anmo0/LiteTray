@@ -198,7 +198,10 @@ impl App {
         self.show_adding(if folder { 0 } else { 1 });
         opener::thread(move || {
             let Some(path) = opener::ask(owner, folder).map(|p| p.display().to_string()) else { return };
-            post(move |a| a.add_button(if folder { Kind::Folder } else { Kind::Program }, buttons::path_name(&path, folder), path));
+            // "Notepad", not "notepad".
+            let own = if path.to_lowercase().ends_with(".exe") && !folder { litetray::appicon::exe_description(&path) } else { None };
+            let name = own.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| buttons::path_name(&path, folder));
+            post(move |a| a.add_button(if folder { Kind::Folder } else { Kind::Program }, name, path));
         });
     }
 

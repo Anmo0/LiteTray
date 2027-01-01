@@ -63,7 +63,7 @@ fn enqueue_icon(path: String, px: u32, priority: bool) {
             };
             let Some((path, px)) = next else { break };
             let read = match path.strip_prefix(FILE_ICON) {
-                Some(file) => std::fs::read(file).ok().and_then(|d| litetray::appicon::picture(&d, px as i32)),
+                Some(file) => std::fs::read(file).ok().and_then(|d| litetray::appicon::picture(&d, px as i32)).map(|(w, h, buf)| (w, h, litetray::appicon::on_a_plate(buf, w))),
                 None => litetray::appicon::exe_icon(&path, px as i32),
             };
             let loaded = read

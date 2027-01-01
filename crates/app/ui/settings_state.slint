@@ -17,7 +17,7 @@ export struct PrayerTime { name: string, time: string, next: bool, past: bool, m
 // A shortcut of LiteTray's. `said`: its keys in words; `keys`: to draw, or while `taking` those held
 // down now. `allowed`: its tool is on. `changed`: not as it came. `offer`: the keys just pressed are
 // another shortcut's, which could give them up.
-export struct KeyRow { id: int, name: string, said: string, keys: [string], note: string, bad: bool, on: bool, allowed: bool, changed: bool, taking: bool, offer: bool }
+export struct KeyRow { id: int, name: string, said: string, keys: [string], note: string, bad: bool, fails: bool, on: bool, allowed: bool, changed: bool, taking: bool, offer: bool }
 // What a page has to say right now, for the sidebar. tone: 0 plain, 1 good (charging, a break),
 // 2 needs a look (low), 3 focus. level: 0 to 1, or below 0 when there's nothing to measure.
 export struct LiveInfo { text: string, tone: int, level: float }

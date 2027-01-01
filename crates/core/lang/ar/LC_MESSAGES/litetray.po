@@ -297,6 +297,9 @@ msgstr "يحرر التطبيقات المثبتة على مخرج واحد، ف
 msgid "No setups yet"
 msgstr "لا توجد أوضاع بعد"
 
+msgid "Add another button"
+msgstr "إضافة زر آخر"
+
 msgid "Add another"
 msgstr "إضافة وضع آخر"
 
@@ -1557,13 +1560,13 @@ msgid "Your buttons"
 msgstr "أزرارك"
 
 msgid "{0} is already \"{1}\"."
-msgstr "{0} مستخدم من قبل في \"{1}\"."
+msgstr "الاختصار {0} مستخدم من قبل في \"{1}\"."
 
 msgid "{0}: {1}. Change"
 msgstr "{0}: {1}. تغيير"
 
 msgid "{} copies, cuts or pastes in every program. Press something else."
-msgstr "{} للنسخ أو القص أو اللصق في كل البرامج. اضغط مفاتيح أخرى."
+msgstr "الاختصار {} للنسخ أو القص أو اللصق في كل البرامج. اضغط مفاتيح أخرى."
 
 msgid "{} in use"
 msgstr "المستخدم: {}"
@@ -1572,10 +1575,10 @@ msgid "{} is off the menu"
 msgstr "حُذف {} من القائمة"
 
 msgid "{} is used by another program or by Windows, so it stays as it was."
-msgstr "{} يستخدمه برنامج آخر أو ويندوز، فبقي الاختصار كما كان."
+msgstr "الاختصار {} يستخدمه برنامج آخر أو ويندوز، فبقي السابق كما كان."
 
 msgid "{} is used by another program. Close it, or choose other keys in Settings > Shortcuts."
-msgstr "{} يستخدمه برنامج آخر. أغلقه أو اختر مفاتيح أخرى من الإعدادات > الاختصارات."
+msgstr "برنامج آخر يستخدم {}. أغلقه أو اختر مفاتيح أخرى من الإعدادات > الاختصارات."
 
 msgid "{} isn't there any more."
 msgstr "لم يعد {} موجودًا."
