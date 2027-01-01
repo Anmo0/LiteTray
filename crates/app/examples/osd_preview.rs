@@ -1,7 +1,7 @@
 //! Shows sample notices on the notice monitor (a BenQ/ZOWIE screen if there is one), to look
 //! at the design. "Brightness 60%" shows a level, "Microphone muted" a warning, "Sonar|Headset"
 //! a second line. `cargo run --example osd_preview -- <look 0-4> "text" ...`
-use litetray::{ddc, osd::{Osd, SHORT_MS}};
+use litetray::{ddc, osd::{Osd, Spot, LOOK_MS}};
 use litetray_core::notice::{glyph, Notice, AMBER, BLUE, RED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -24,7 +24,7 @@ fn main() {
                 None => Notice::new(glyph::INFO, BLUE, &t),
             },
         };
-        osd.show(&n, style, rect, 96, SHORT_MS);
+        osd.show(&n, Spot { style, place: litetray_core::custom::BOTTOM, work: rect, dpi: 96 }, LOOK_MS);
         let end = std::time::Instant::now() + std::time::Duration::from_millis(if i + 1 < last { 1800 } else { 3000 });
         while std::time::Instant::now() < end {
             unsafe {

@@ -1,0 +1,621 @@
+// Settings > Customise: what shows, in which order, and how long messages stay.
+//
+// Every list has a small picture of what it arranges beside it or above it, which follows at once:
+// the menu, the taskbar, the screen with the place of its messages. A thing is moved by its grip
+// (or with the arrow keys on it) and shown or hidden with its switch.
+import { Dir } from "dir.slint";
+import { Drop } from "from_right.slint";
+import { Button, Palette } from "std-widgets.slint";
+import { Prefs, Custom, Part, PartChip, MessageKind } from "settings_state.slint";
+import { Tone, Glyph, Press, Toggle, Rule, Card, Divider, Row, Note, IconButton, Ring } from "settings_parts.slint";
+import { GlassCard } from "glass_picker.slint";
+import { Room, Columns, Stack, Group, Look, Choice } from "settings_pages.slint";
+
+// A switch that goes on following its value after it was pressed (a pressed one lets go of it).
+component Shown inherits Rectangle {
+    in property <bool> value;
+    in property <string> label;
+    callback set(bool);
+    width: 40px;
+    height: 20px;
+    changed value => { box.checked = root.value; }
+    box := Toggle { width: 100%; height: 100%; label: root.label; checked: root.value; toggled => { root.set(self.checked); } }
+}
+
+// ---------- A list to arrange ----------
+// All rows are equally tall, so the one held by its grip is always where the pointer is.
+component Grip inherits Rectangle {
+    in property <string> label;
+    in property <bool> lit;
+    in property <bool> ring;
+    callback taken();
+    callback let-go();
+    // The pointer, from the grip's top.
+    callback pulled(length);
+    callback stepped(int);
+    callback left();
+    width: 30px;
+    accessible-role: button;
+    accessible-label: root.label;
+    forward-focus: keys;
+    keys := FocusScope {
+        x: 0; width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { root.stepped(-1); return accept; }
+            if e.text == Key.DownArrow { root.stepped(1); return accept; }
+            return reject;
+        }
+        changed has-focus => { if !self.has-focus { root.left(); } }
+    }
+    if root.ring || keys.has-focus: Rectangle { width: 26px; height: 34px; border-radius: 7px; border-width: 2px; border-color: Tone.ink; }
+    for c in 2: Rectangle {
+        x: root.width / 2 - 4px + c * 6px; width: 2px; height: 14px;
+        for r in 3: Rectangle { y: r * 6px; width: 2px; height: 2px; border-radius: 1px; background: root.lit || ta.has-hover ? Tone.ink : Tone.faint; }
+    }
+    ta := TouchArea {
+        mouse-cursor: self.pressed ? grabbing : grab;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); root.taken(); }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.let-go(); }
+        }
+        moved => { root.pulled(self.mouse-y); }
+    }
+}
+
+component Chip inherits Press {
+    in property <PartChip> chip;
+    callback set(bool);
+    label: chip.text;
+    accessible-checkable: true;
+    accessible-checked: chip.shown;
+    height: 24px;
+    ring: 12px;
+    border-radius: 12px;
+    background: chip.shown ? Palette.foreground.with-alpha(self.has-hover ? 0.20 : 0.13) : (self.has-hover ? Tone.hover : transparent);
+    border-width: chip.shown ? 0px : 1px;
+    border-color: Palette.foreground.with-alpha(0.22);
+    clicked => { root.set(!chip.shown); }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 5px;
+        if chip.shown: Glyph { text: "\u{E73E}"; font-size: 10px; color: Tone.accent; }
+        Text { layout-order: Dir.at(1); text: chip.text; font-size: 12px; vertical-alignment: center; color: chip.shown ? Tone.ink : Tone.dim; }
+    }
+}
+
+component Arrange inherits Rectangle {
+    // Its number in Custom.
+    in property <int> list;
+    in property <[Part]> parts;
+    in property <length> tall: 60px;
+    in property <bool> movable: true;
+    // The part being moved, and where it is now; -1: none.
+    property <int> held: -1;
+    property <int> at;
+    property <int> keyed: -1;
+    function to(place: int) {
+        let n = clamp(place, 0, root.parts.length - 1);
+        if root.held >= 0 && n != root.at {
+            let by = n - root.at;
+            root.at = n;
+            Custom.move(root.list, root.held, by);
+        }
+    }
+    height: root.parts.length * root.tall;
+    for p[i] in root.parts: Rectangle {
+        property <bool> lifted: root.held == p.id || root.keyed == p.id;
+        y: i * root.tall;
+        height: root.tall;
+        if lifted: Rectangle { x: 5px; y: 4px; width: parent.width - 10px; height: parent.height - 8px; border-radius: 10px; background: Tone.chosen; }
+        if i > 0 && !lifted: Divider { y: 0; width: 100%; }
+        HorizontalLayout {
+            padding-left: root.movable && !Dir.rtl ? 8px : 18px;
+            padding-right: root.movable && Dir.rtl ? 8px : 18px;
+            spacing: 10px;
+            if root.movable: Grip {
+                label: @tr("Move {}", p.title);
+                lit: lifted;
+                taken => { root.keyed = -1; root.held = p.id; root.at = i; }
+                let-go => { root.held = -1; }
+                pulled(y) => { root.to(floor((i * root.tall + y) / root.tall)); }
+                stepped(by) => {
+                    if root.keyed < 0 { root.keyed = p.id; }
+                    Custom.move(root.list, root.keyed, by);
+                }
+                left => { root.keyed = -1; }
+            }
+            Glyph { layout-order: Dir.at(1); text: p.icon; font-size: 16px; width: 20px; color: p.shown ? Tone.ink : Tone.faint; }
+            VerticalLayout {
+                layout-order: Dir.at(2);
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 3px;
+                Text { horizontal-alignment: Dir.start; text: p.title; font-size: 14px; color: p.shown ? Tone.ink : Tone.dim; overflow: elide; }
+                if p.description != "": Text { horizontal-alignment: Dir.start; text: p.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+            }
+            VerticalLayout {
+                layout-order: Dir.at(3);
+                alignment: center;
+                Shown { label: p.title; value: p.shown; set(on) => { Custom.show(root.list, p.id, on); } }
+            }
+        }
+    }
+}
+
+// What is in a pane and can be left out on its own.
+component Inside inherits VerticalLayout {
+    in property <int> part;
+    in property <string> title;
+    padding: 18px;
+    padding-top: 12px;
+    padding-bottom: 14px;
+    spacing: 8px;
+    Text { horizontal-alignment: Dir.start; text: root.title; font-size: 12px; color: Tone.dim; }
+    HorizontalLayout {
+        alignment: Dir.lead;
+        for c[k] in Custom.chips: HorizontalLayout {
+            layout-order: Dir.at(k);
+            padding-left: c.part == root.part && Dir.rtl ? 6px : 0px;
+            padding-right: c.part == root.part && !Dir.rtl ? 6px : 0px;
+            if c.part == root.part: Chip { chip: c; set(on) => { Custom.chip-toggled(c.id, on); } }
+        }
+    }
+}
+
+// ---------- The pictures ----------
+// A piece of desktop in the colours of LiteTray's other pictures.
+component Desk inherits Rectangle {
+    border-radius: 12px;
+    clip: true;
+    background: Tone.dark ? @linear-gradient(145deg, #1d4a57 0%, #2b2549 52%, #54305c 100%) : @linear-gradient(145deg, #b9dfe6 0%, #cfcdec 55%, #ecd0e0 100%);
+    border-width: 1px;
+    border-color: Tone.dark ? #ffffff1f : #ffffffb0;
+}
+
+component Pale inherits Rectangle {
+    in property <float> strength: 0.5;
+    border-radius: 2px;
+    background: Palette.foreground.with-alpha(root.strength);
+}
+
+// A pane of the menu, small. It glides to a new place.
+component Mini inherits Rectangle {
+    in property <string> icon;
+    border-radius: 7px;
+    background: Tone.dark ? #0e1018a6 : #ffffffc4;
+    border-width: 1px;
+    border-color: Tone.dark ? #ffffff24 : #ffffffe0;
+    clip: true;
+    animate x, y, width, height { duration: 180ms; easing: ease-out; }
+    Glyph { x: Dir.x(8px, self.width, parent.width); y: 7px; width: 10px; height: 10px; text: root.icon; font-size: 9px; color: Tone.dim; }
+}
+
+component MiniLevel inherits Rectangle {
+    in property <float> level: 0.6;
+    height: 3px;
+    border-radius: 1.5px;
+    background: Tone.track;
+    Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * root.level; border-radius: 1.5px; background: Tone.accent; }
+}
+
+component MiniSwitch inherits Rectangle {
+    in property <bool> on;
+    width: 14px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: root.on ? Tone.accent : Tone.track;
+    Rectangle { x: root.on != Dir.rtl ? 9px : 2px; y: 2px; width: 3px; height: 3px; border-radius: 1.5px; background: root.on ? Palette.accent-foreground : Tone.ink; }
+}
+
+// The menu over the corner of the taskbar, with the panes that would be in it now.
+component MenuPicture inherits Desk {
+    property <length> inner: min(180px, root.width - 24px);
+    property <length> gap: 5px;
+    property <length> left: (root.width - root.inner) / 2;
+    property <length> bar: 22px;
+    pure function place(pane: int) -> int {
+        return Custom.menu-order.length > 0 && Custom.menu-order[0] == pane ? 0 : (Custom.menu-order.length > 1 && Custom.menu-order[1] == pane ? 1 : (Custom.menu-order.length > 2 && Custom.menu-order[2] == pane ? 2 : (Custom.menu-order.length > 3 && Custom.menu-order[3] == pane ? 3 : -1)));
+    }
+    property <int> sound: root.place(0);
+    property <int> display: root.place(1);
+    property <int> batteries: root.place(2);
+    property <int> quick: root.place(3);
+    property <bool> beside: root.batteries >= 0 && root.quick >= 0 && abs(root.batteries - root.quick) == 1;
+    property <bool> first: root.quick < root.batteries;
+    property <bool> both: Custom.menu-has[3] && Custom.menu-has[4];
+    property <length> sound-h: 36px + (Custom.menu-has[0] ? 15px : 0px) + (Custom.menu-has[1] ? 15px : 0px) + (Custom.menu-has[2] ? 37px : 0px);
+    property <length> battery-h: 50px;
+    property <length> quick-h: root.beside ? (root.both ? (root.battery-h - root.gap) / 2 : root.battery-h) : 23px;
+    property <length> quick-w: root.beside ? 54px : (root.both ? (root.inner - root.gap) / 2 : root.inner);
+    pure function takes(k: int) -> length {
+        return k == root.sound ? root.sound-h + root.gap
+            : (k == root.display ? 34px + root.gap
+            : (k == root.batteries ? (root.beside && root.first ? 0px : root.battery-h + root.gap)
+            : (k == root.quick ? (root.beside ? (root.first ? root.battery-h + root.gap : 0px) : 23px + root.gap) : 0px)));
+    }
+    property <length> all: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3);
+    // It stands on the taskbar, as the real one.
+    property <length> start: root.height - root.bar - 4px - root.all;
+    pure function top(k: int) -> length { return root.start + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px); }
+
+    if root.sound >= 0: Mini {
+        icon: "\u{E767}";
+        x: root.left; y: root.top(root.sound); width: root.inner; height: root.sound-h;
+        Pale { x: Dir.x(24px, self.width, parent.width); y: 10px; width: 34px; height: 4px; strength: 0.35; }
+        MiniLevel { x: 9px; y: 25px; width: parent.width - 18px; level: 0.7; }
+        if Custom.menu-has[0]: HorizontalLayout { x: 9px; y: 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 3px; background: i == 0 ? Tone.accent : Tone.track; } }
+        if Custom.menu-has[1]: HorizontalLayout { x: 9px; y: Custom.menu-has[0] ? 50px : 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 3px; background: Palette.foreground.with-alpha(i == 1 ? 0.24 : 0.10); } }
+        if Custom.menu-has[2]: Rectangle {
+            x: 9px; y: parent.height - 38px; width: parent.width - 18px; height: 36px;
+            for i in 3: Rectangle {
+                y: 3px + i * 11px; height: 7px;
+                Rectangle { x: Dir.x(0px, self.width, parent.width); width: 7px; height: 7px; border-radius: 2px; background: [#ff8a5c, #7c8cff, #43c59e][i]; }
+                Pale { x: Dir.x(12px, self.width, parent.width); y: 2px; width: 30px - i * 5px; height: 3px; strength: 0.45; }
+                MiniLevel { x: Dir.x(52px, self.width, parent.width); y: 2px; width: parent.width - 52px; level: 0.85 - i * 0.22; }
+            }
+        }
+    }
+    if root.display >= 0: Mini {
+        icon: "\u{E706}";
+        x: root.left; y: root.top(root.display); width: root.inner; height: 34px;
+        Pale { x: Dir.x(24px, self.width, parent.width); y: 10px; width: 28px; height: 4px; strength: 0.35; }
+        MiniLevel { x: 9px; y: 23px; width: parent.width - 18px; level: 0.45; }
+    }
+    if root.batteries >= 0: Mini {
+        icon: "\u{E83F}";
+        x: Dir.x(root.left + (root.beside && root.first ? root.quick-w + root.gap : 0px), self.width, root.width); y: root.top(root.beside ? min(root.batteries, root.quick) : root.batteries);
+        width: root.beside ? root.inner - root.quick-w - root.gap : root.inner; height: root.battery-h;
+        for i in 2: Ring { x: Dir.x(parent.width * (i * 2 + 1) / 4 - self.width / 2, self.width, parent.width); y: 20px; size: 23px; value: [0.82, 0.6][i]; fill: i == 1 ? Tone.green : Tone.ink; }
+    }
+    if root.quick >= 0 && Custom.menu-has[3]: Mini {
+        icon: "\u{EC32}";
+        x: Dir.x(root.left + (root.beside && !root.first ? root.inner - root.quick-w : 0px), self.width, root.width); y: root.top(root.beside ? min(root.batteries, root.quick) : root.quick);
+        width: root.quick-w; height: root.quick-h;
+        MiniSwitch { x: Dir.x(parent.width - 22px, self.width, parent.width); y: 8px; on: Prefs.keep-awake; }
+    }
+    if root.quick >= 0 && Custom.menu-has[4]: Mini {
+        icon: "\u{E7FC}";
+        property <length> along: root.both && !root.beside ? root.quick-w + root.gap : 0px;
+        x: Dir.x(root.left + (root.beside && !root.first ? root.inner - root.quick-w : 0px) + self.along, self.width, root.width);
+        y: root.top(root.beside ? min(root.batteries, root.quick) : root.quick) + (root.both && root.beside ? root.quick-h + root.gap : 0px);
+        width: root.quick-w; height: root.quick-h;
+        MiniSwitch { x: Dir.x(parent.width - 22px, self.width, parent.width); y: 8px; }
+    }
+    if root.all == 0px: Text { x: 16px; y: 0; width: parent.width - 32px; height: root.height - root.bar; text: @tr("Everything here is hidden."); font-size: 12px; color: Tone.dim; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+
+    Rectangle {
+        x: 0; y: parent.height - root.bar; height: root.bar; width: 100%;
+        background: Tone.dark ? #0b0d14b8 : #ffffffb0;
+        // LiteTray's icon among those by the clock.
+        HorizontalLayout {
+            x: Dir.x(parent.width - self.width - 10px, self.width, parent.width);
+            width: 62px;
+            spacing: 6px;
+            for i in 2: VerticalLayout { layout-order: Dir.at(i); alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: i == 1 ? Tone.accent : Palette.foreground.with-alpha(0.35); } }
+            VerticalLayout { layout-order: Dir.at(2); alignment: center; spacing: 3px; Pale { width: 26px; height: 3px; strength: 0.5; } Pale { width: 26px; height: 3px; strength: 0.3; } }
+        }
+    }
+}
+
+component Readout inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    in property <brush> tint: Tone.ink;
+    in property <length> size: 13px;
+    spacing: 6px;
+    Glyph { text: root.icon; font-size: 14px; color: root.tint; }
+    Text { layout-order: Dir.at(1); text: root.text; font-size: root.size; font-weight: 500; vertical-alignment: center; }
+}
+
+// The taskbar with its readouts, as they are now.
+component BarPicture inherits Desk {
+    height: 58px;
+    property <length> counter: [12px, 15px, 18px][Prefs.counter-size];
+    Rectangle {
+        y: parent.height - self.height;
+        height: 44px;
+        background: Tone.dark ? #0b0d14b8 : #ffffffb0;
+        HorizontalLayout {
+            x: Dir.x(14px, self.width, parent.width);
+            width: self.preferred-width;
+            spacing: 18px;
+            for p[i] in Custom.taskbar: HorizontalLayout {
+                layout-order: Dir.at(i);
+                spacing: 12px;
+                if p.shown && p.id == 0: HorizontalLayout {
+                    spacing: 12px;
+                    for b[k] in Prefs.batteries: HorizontalLayout {
+                        layout-order: Dir.at(k);
+                        if b.in-tray && b.gauge.level >= 0: Readout { icon: b.gauge.device; text: b.gauge.level + "%"; }
+                    }
+                }
+                if p.shown && p.id == 1: Readout { icon: p.icon; text: Prefs.prayer-next; size: root.counter; }
+                if p.shown && p.id == 2: Readout { icon: p.icon; text: Prefs.pomodoro-time; tint: Tone.of(Prefs.pomodoro-tone); size: root.counter; }
+            }
+        }
+        // The clock's end.
+        VerticalLayout { x: Dir.x(parent.width - 52px, self.width, parent.width); width: 38px; alignment: center; spacing: 5px; Pale { height: 4px; strength: 0.5; } Pale { height: 4px; strength: 0.3; } }
+    }
+}
+
+// The screen, with the six places a message can take. Pressing one picks it and shows one there.
+component PlacePicture inherits Desk {
+    width: 232px;
+    height: 136px;
+    property <[string]> names: [@tr("Top left"), @tr("Top"), @tr("Top right"), @tr("Bottom left"), @tr("Bottom"), @tr("Bottom right")];
+    for n[i] in root.names: Press {
+        property <bool> on: Custom.place == i;
+        x: [10px, root.width / 2 - 32px, root.width - 74px][mod(i, 3)];
+        y: i < 3 ? 12px : root.height - 46px;
+        width: 64px;
+        height: 22px;
+        ring: 11px;
+        border-radius: 11px;
+        label: n;
+        accessible-checkable: true;
+        accessible-checked: self.on;
+        background: self.on ? Tone.accent : Palette.foreground.with-alpha(self.has-hover ? 0.24 : 0.10);
+        border-width: self.on ? 0px : 1px;
+        border-color: Palette.foreground.with-alpha(0.25);
+        clicked => { Custom.place-picked(i); }
+        if self.on: Rectangle { x: 8px; width: 8px; height: 8px; border-radius: 4px; background: Palette.accent-foreground; }
+        if self.on: Rectangle { x: 22px; width: 32px; height: 4px; border-radius: 2px; background: Palette.accent-foreground; }
+    }
+    Rectangle { x: 0; y: parent.height - 14px; height: 14px; width: 100%; background: Tone.dark ? #0b0d14b8 : #ffffffb0; HorizontalLayout { alignment: center; spacing: 4px; for i in 5: VerticalLayout { alignment: center; Pale { width: 6px; height: 6px; strength: 0.35; } } } }
+}
+
+// ---------- The four parts of the page ----------
+component MenuTab inherits Columns {
+    // No room for the picture beside the list: it goes above it.
+    property <bool> narrow: Room.column < 580px;
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: @tr("The menu");
+            if root.narrow: MenuPicture { height: 262px; }
+            HorizontalLayout {
+                spacing: 16px;
+                if !root.narrow: MenuPicture { layout-order: Dir.at(0); width: Room.column > 700px ? 240px : 204px; min-height: 262px; }
+                Card {
+                    layout-order: Dir.at(1);
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    Arrange { list: 0; parts: Custom.menu; tall: 56px; }
+                    Divider { }
+                    Inside { part: 0; title: @tr("Inside Sound"); }
+                    if Custom.chips.length > 3: Divider { }
+                    if Custom.chips.length > 3: Inside { part: 3; title: @tr("Inside Keep awake and Apollo"); }
+                }
+            }
+            Note { text: @tr("It opens from LiteTray's icon next to the clock. Hold the dots to move a part. Hiding one only takes it out of sight: it goes on working, and its settings stay here."); }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        Group {
+            title: @tr("Right-click menu");
+            Card { Arrange { list: 1; parts: Custom.tray; movable: false; tall: 58px; } }
+            Note { text: @tr("Settings and Exit are always there, and an update when there is one."); }
+        }
+    }
+}
+
+component TaskbarTab inherits VerticalLayout {
+    spacing: 24px;
+    BarPicture { }
+    Columns {
+        a: first.preferred-height;
+        b: other.preferred-height;
+        first := Stack {
+            Group {
+                title: @tr("On the taskbar");
+                Card { Arrange { list: 2; parts: Custom.taskbar; tall: 64px; } }
+            }
+        }
+        other := Stack {
+            second: true;
+            after: first.preferred-height;
+            Group {
+                title: Room.two ? @tr("How they show") : "";
+                Card {
+                    Row {
+                        title: @tr("Countdown size");
+                        description: @tr("The prayer and Pomodoro times on the taskbar.");
+                        Drop { width: 130px; model: [@tr("Normal"), @tr("Large"), @tr("Larger")]; current-index <=> Prefs.counter-size; selected => { Prefs.counter-size-changed(self.current-index); } }
+                    }
+                    Divider { }
+                    Row {
+                        title: @tr("Only on the main screen");
+                        description: @tr("When Windows shows a taskbar on every screen.");
+                        Toggle { label: @tr("Only on the main screen"); checked <=> Custom.main-taskbar; toggled => { Custom.main-taskbar-toggled(self.checked); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// How long: a step shorter, the time, a step longer.
+component Stays inherits HorizontalLayout {
+    in property <string> time;
+    in property <string> name;
+    in property <bool> shortest;
+    in property <bool> longest;
+    in property <length> wide: 46px;
+    callback step(int);
+    VerticalLayout { layout-order: Dir.at(0); alignment: center; IconButton { width: 28px; height: 28px; label: @tr("{}: shorter", root.name); icon: "\u{E738}"; enabled: !root.shortest; clicked => { root.step(-1); } } }
+    Text { layout-order: Dir.at(1); width: root.wide; text: root.time; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    VerticalLayout { layout-order: Dir.at(2); alignment: center; IconButton { width: 28px; height: 28px; label: @tr("{}: longer", root.name); icon: "\u{E710}"; enabled: !root.longest; clicked => { root.step(1); } } }
+}
+
+component KindRow inherits HorizontalLayout {
+    in property <MessageKind> k;
+    height: 60px;
+    padding-left: 18px;
+    padding-right: 18px;
+    spacing: 10px;
+    Glyph { text: k.icon; font-size: 16px; width: 20px; color: k.shown ? Tone.ink : Tone.faint; }
+    VerticalLayout {
+        layout-order: Dir.at(1);
+        horizontal-stretch: 1;
+        min-width: 0px;
+        alignment: center;
+        spacing: 2px;
+        Text { horizontal-alignment: Dir.start; text: k.title; font-size: 14px; color: k.shown ? Tone.ink : Tone.dim; overflow: elide; }
+        if k.description != "": Text { horizontal-alignment: Dir.start; text: k.description; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+    }
+    if k.shown && k.time != "": VerticalLayout { layout-order: Dir.at(2); alignment: center; IconButton { width: 28px; height: 28px; label: @tr("See {}", k.title); icon: "\u{E768}"; clicked => { Custom.kind-tried(k.id); } } }
+    if k.shown && k.time != "": Stays { layout-order: Dir.at(3); name: k.title; time: k.time; shortest: k.shortest; longest: k.longest; step(by) => { Custom.kind-stays(k.id, by); } }
+    if k.shown && k.time == "": Text { layout-order: Dir.at(3); width: 102px; text: @tr("Windows decides"); font-size: 12px; color: Tone.dim; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+    VerticalLayout { layout-order: Dir.at(4); alignment: center; Shown { label: k.title; value: k.shown; set(on) => { Custom.kind-toggled(k.id, on); } } }
+}
+
+component MessagesTab inherits Columns {
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: @tr("Which ones, and for how long");
+            Card {
+                HorizontalLayout {
+                    height: 54px;
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    Text { horizontal-alignment: Dir.start; horizontal-stretch: 1; text: @tr("All of them"); font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    Stays { layout-order: Dir.at(1); wide: 104px; name: @tr("All of them"); time: Custom.times; step(by) => { Custom.kind-stays(-1, by); } }
+                    // Under it are the switches.
+                    Rectangle { layout-order: Dir.at(2); width: 50px; }
+                }
+                for k in Custom.kinds: VerticalLayout {
+                    Divider { }
+                    KindRow { k: k; }
+                }
+            }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        Group {
+            title: @tr("Where, and in what look");
+            Card {
+                HorizontalLayout {
+                    padding: 18px;
+                    spacing: 20px;
+                    PlacePicture { }
+                    VerticalLayout {
+                        layout-order: Dir.at(1);
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { horizontal-alignment: Dir.start; text: @tr("Place"); font-size: 14px; }
+                        Text { horizontal-alignment: Dir.start; text: @tr("Press a place to see a message there."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+                    }
+                }
+                Divider { }
+                Row {
+                    title: @tr("Show them on");
+                    Choice { empty: @tr("The main one"); model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
+                }
+                Divider { }
+                Look {
+                    title: @tr("Style");
+                    description: @tr("Pick one to see it.");
+                    names: ["LiteTray", @tr("Clear glass"), @tr("Colour glass"), @tr("Ring"), @tr("Capsule")];
+                    pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
+                    current <=> Prefs.notice-style;
+                    picked(i) => { Prefs.notice-style-changed(i); }
+                }
+                Divider { }
+                Row {
+                    title: @tr("Use it for every message");
+                    description: @tr("Battery and updates too, instead of Windows notifications.");
+                    Toggle { label: @tr("Use it for every message"); checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
+                }
+            }
+        }
+    }
+}
+
+component WindowTab inherits Columns {
+    a: first.preferred-height;
+    b: other.preferred-height;
+    first := Stack {
+        Group {
+            title: @tr("Glass");
+            GlassCard { }
+        }
+        Group {
+            title: @tr("This window");
+            Card {
+                Look {
+                    title: @tr("Look");
+                    description: @tr("Both have the same settings.");
+                    names: [@tr("Live sidebar"), @tr("Home board")];
+                    shape: 0.66;
+                    pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png")];
+                    current: Prefs.style;
+                    picked(i) => { Prefs.settings-style-changed(i); }
+                }
+            }
+        }
+    }
+    other := Stack {
+        second: true;
+        after: first.preferred-height;
+        Group {
+            title: @tr("Pages");
+            Card { Arrange { list: 3; parts: Custom.pages; tall: 50px; } }
+            Note { text: @tr("In the sidebar and on the home board. A hidden page's tool goes on working. General and Customise are always there."); }
+        }
+    }
+}
+
+// The tabs, with the way back to how it came at the far side.
+component Tab inherits Press {
+    in property <string> text;
+    in property <bool> on;
+    label: root.text;
+    height: 30px;
+    ring: 8px;
+    border-radius: 8px;
+    background: root.on ? Palette.foreground.with-alpha(Tone.dark ? 0.20 : 0.14) : (self.has-hover ? Tone.hover : transparent);
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text { text: root.text; font-size: 13px; font-weight: root.on ? 600 : 400; color: root.on ? Tone.ink : Tone.dim; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+export component CustomisePage inherits VerticalLayout {
+    spacing: 20px;
+    HorizontalLayout {
+        height: 38px;
+        spacing: 12px;
+        Rectangle {
+            horizontal-stretch: 0;
+            border-radius: 11px;
+            background: Palette.foreground.with-alpha(0.07);
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 2px;
+                for t[i] in [@tr("Menu"), @tr("Taskbar"), @tr("Messages"), @tr("Glass and window")]: Tab { layout-order: Dir.at(i); text: t; on: Custom.tab == i; clicked => { Custom.tab = i; } }
+            }
+        }
+        Rectangle { layout-order: Dir.at(1); horizontal-stretch: 1; }
+        if Custom.back[Custom.tab] > 0: VerticalLayout {
+            layout-order: Dir.at(2);
+            alignment: center;
+            Button { text: Custom.back[Custom.tab] == 2 ? @tr("Undo") : @tr("Original"); clicked => { Custom.back-pressed(Custom.tab); } }
+        }
+    }
+    if Custom.tab == 0: MenuTab { }
+    if Custom.tab == 1: TaskbarTab { }
+    if Custom.tab == 2: MessagesTab { }
+    if Custom.tab == 3: WindowTab { }
+}

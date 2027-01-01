@@ -101,14 +101,8 @@ msgstr "كبير"
 msgid "Larger"
 msgstr "أكبر"
 
-msgid "Messages on the screen"
-msgstr "الرسائل على الشاشة"
-
 msgid "Style"
 msgstr "الشكل"
-
-msgid "Volume, microphone and brightness. Pick one to see it."
-msgstr "الصوت والميكروفون والسطوع. اختر شكلًا لتراه."
 
 msgid "Glass"
 msgstr "الزجاج"
@@ -481,9 +475,6 @@ msgstr "لا تستجيب"
 msgid "Brighter or darker"
 msgstr "رفع السطوع وخفضه"
 
-msgid "From anywhere, 10% at a time."
-msgstr "من أي مكان، 10% في كل مرة."
-
 msgid "Move all monitors together"
 msgstr "تحريك كل الشاشات معًا"
 
@@ -577,15 +568,6 @@ msgstr "منخفضة، اشحنه قريبًا"
 
 msgid "Not found"
 msgstr "غير موجود"
-
-msgid "{}, hidden"
-msgstr "{}، مخفي"
-
-msgid "Show {} on the taskbar"
-msgstr "إظهار {} على شريط المهام"
-
-msgid "Turn one off to keep it off the taskbar."
-msgstr "أوقف أي جهاز لإخفائه من شريط المهام."
 
 msgid "Notice and card"
 msgstr "التنبيه والبطاقة"
@@ -740,9 +722,6 @@ msgstr "ما يظهر لك"
 
 msgid "Notice at prayer time"
 msgstr "تنبيه عند دخول الوقت"
-
-msgid "On the screen for 3 seconds, in the look picked in General."
-msgstr "يظهر على الشاشة 3 ثوانٍ، بالشكل المختار في صفحة عام."
 
 msgid "Language"
 msgstr "اللغة"
@@ -1227,3 +1206,231 @@ msgstr "تم كتم الصوت"
 msgid "Sound on"
 msgstr "الصوت يعمل"
 
+# ---- Customise ----
+msgid "Customise"
+msgstr "تخصيص"
+
+msgid "Customise LiteTray"
+msgstr "خصّص LiteTray على ذوقك"
+
+msgid "Make it yours"
+msgstr "على ذوقك"
+
+msgid "What shows and in which order, how long messages stay, the glass and this window's look."
+msgstr "ما يظهر وترتيبه، ومدة بقاء الرسائل، والزجاج وشكل هذه النافذة."
+
+msgid "Menu"
+msgstr "القائمة"
+
+msgid "Taskbar"
+msgstr "شريط المهام"
+
+msgid "Messages"
+msgstr "الرسائل"
+
+msgid "Glass and window"
+msgstr "الزجاج والنافذة"
+
+msgid "The menu"
+msgstr "القائمة الرئيسية"
+
+msgid "It opens from LiteTray's icon next to the clock. Hold the dots to move a part. Hiding one only takes it out of sight: it goes on working, and its settings stay here."
+msgstr "تُفتح من أيقونة LiteTray بجانب الساعة. اسحب من النقاط لتغيير الترتيب. الإخفاء يبعد القسم عن النظر فقط: يبقى شغالًا، وتبقى إعداداته هنا."
+
+msgid "Keep awake and Apollo"
+msgstr "إبقاء مستيقظًا و Apollo"
+
+msgid "Shows itself while it's on, so the PC never stays awake unseen."
+msgstr "يظهر وحده ما دام مفعّلًا، حتى لا يبقى الجهاز مستيقظًا دون علمك."
+
+msgid "Sonar outputs"
+msgstr "مخارج Sonar"
+
+msgid "Everything here is hidden."
+msgstr "كل شيء هنا مخفي."
+
+msgid "Choose what shows"
+msgstr "اختر ما يظهر"
+
+msgid "Right-click menu"
+msgstr "قائمة الزر الأيمن"
+
+msgid "Settings and Exit are always there, and an update when there is one."
+msgstr "الإعدادات والخروج موجودان دائمًا، والتحديث عند توفره."
+
+msgid "Comes with its hotkey, in Sound."
+msgstr "يظهر عند تفعيل اختصاره في صفحة الصوت."
+
+msgid "Comes when the Pomodoro is on."
+msgstr "يظهر عند تفعيل بومودورو."
+
+msgid "Move {}"
+msgstr "تحريك {}"
+
+msgid "How they show"
+msgstr "طريقة العرض"
+
+msgid "Only on the main screen"
+msgstr "الشاشة الرئيسية فقط"
+
+msgid "When Windows shows a taskbar on every screen."
+msgstr "إذا كان ويندوز يعرض شريط المهام على كل شاشة."
+
+msgid "Off. Showing it here turns it on."
+msgstr "متوقف. إظهاره هنا يشغّله."
+
+msgid "Hidden. The message at prayer time still comes."
+msgstr "مخفي. رسالة دخول الوقت تصلك كالعادة."
+
+msgid "Hidden. It goes on counting, and is still in the right-click menu."
+msgstr "مخفي. يستمر في العد، وتجده في قائمة الزر الأيمن."
+
+msgid "Hidden. You are still told when one is low."
+msgstr "مخفية. يصلك التنبيه إذا انخفض شحن أحدها."
+
+msgid "Pick which devices on the Batteries page."
+msgstr "اختر الأجهزة من صفحة البطاريات."
+
+msgid "On, hidden from the taskbar"
+msgstr "شغال، ومخفي من شريط المهام"
+
+msgid "Which ones, and for how long"
+msgstr "أي الرسائل تظهر، وكم تبقى"
+
+msgid "All of them"
+msgstr "كلها"
+
+msgid "Sound goes elsewhere"
+msgstr "انتقال الصوت"
+
+msgid "A setup, Sonar's output or the headset."
+msgstr "وضع صوت، أو مخرج Sonar، أو السماعة."
+
+msgid "A setup or the headset."
+msgstr "وضع صوت أو السماعة."
+
+msgid "Muted and back"
+msgstr "الكتم وإلغاؤه"
+
+msgid "Sound and microphone."
+msgstr "الصوت والميكروفون."
+
+msgid "When its time comes."
+msgstr "عند دخول وقتها."
+
+msgid "Waits for you: its time counts once you're at the PC."
+msgstr "تنتظرك: تُحسب مدتها من وجودك على الجهاز."
+
+msgid "Low battery"
+msgstr "انخفاض البطارية"
+
+msgid "Other apps"
+msgstr "البرامج الأخرى"
+
+msgid "Problems"
+msgstr "المشاكل"
+
+msgid "When something doesn't work, and why."
+msgstr "إذا تعذر شيء، وسبب ذلك."
+
+msgid "Windows decides"
+msgstr "يحددها ويندوز"
+
+msgid "See {}"
+msgstr "عرض {}"
+
+msgid "{}: shorter"
+msgstr "{}: أقصر"
+
+msgid "{}: longer"
+msgstr "{}: أطول"
+
+msgid "{} s"
+msgstr "{} ث"
+
+msgid "{0} to {1} s"
+msgstr "{0} إلى {1} ث"
+
+msgid "Headphones"
+msgstr "السماعة"
+
+msgid "Where, and in what look"
+msgstr "أين تظهر، وبأي شكل"
+
+msgid "Place"
+msgstr "المكان"
+
+msgid "Press a place to see a message there."
+msgstr "اضغط مكانًا لترى رسالة فيه."
+
+msgid "Pick one to see it."
+msgstr "اختر شكلًا لتراه."
+
+msgid "Top left"
+msgstr "أعلى اليسار"
+
+msgid "Top"
+msgstr "الأعلى"
+
+msgid "Top right"
+msgstr "أعلى اليمين"
+
+msgid "Bottom left"
+msgstr "أسفل اليسار"
+
+msgid "Bottom"
+msgstr "الأسفل"
+
+msgid "Bottom right"
+msgstr "أسفل اليمين"
+
+msgid "Pages"
+msgstr "الصفحات"
+
+msgid "In the sidebar and on the home board. A hidden page's tool goes on working. General and Customise are always there."
+msgstr "في القائمة الجانبية واللوحة الرئيسية. أداة الصفحة المخفية تبقى شغالة. صفحتا عام وتخصيص موجودتان دائمًا."
+
+msgid "Everywhere"
+msgstr "في كل مكان"
+
+msgid "Not on the taskbar"
+msgstr "إلا شريط المهام"
+
+msgid "Nowhere"
+msgstr "لا يظهر"
+
+msgid "Where each one shows: on the taskbar, and in the menu and the card. One that shows nowhere still tells you when it is low."
+msgstr "أين يظهر كل جهاز: شريط المهام، والقائمة والبطاقة. الجهاز الذي لا يظهر يصلك تنبيهه إذا انخفض شحنه."
+
+msgid "On the screen for {} seconds, in the look picked in Customise."
+msgstr "على الشاشة لمدة {} ث، بالشكل المختار في صفحة التخصيص."
+
+msgid "Iqama"
+msgstr "الإقامة"
+
+msgid "Minutes after the adhan"
+msgstr "الدقائق بعد الأذان"
+
+msgid "As in your mosque. The countdown on the taskbar and the card go by them."
+msgstr "حسب مسجدك. يتبعها العداد في شريط المهام والبطاقة."
+
+msgid "Brighter or darker with a shortcut"
+msgstr "زيادة السطوع وخفضه باختصار"
+
+msgid "Works from anywhere."
+msgstr "يعمل من أي مكان."
+
+msgid "Its keys"
+msgstr "الاختصاران"
+
+msgid "Brighter first, then darker."
+msgstr "الزيادة أولًا، ثم الخفض."
+
+msgid "How far one press goes"
+msgstr "مقدار التغيير في كل ضغطة"
+
+msgid "Inside Sound"
+msgstr "داخل قسم الصوت"
+
+msgid "Inside Keep awake and Apollo"
+msgstr "داخل قسم إبقاء مستيقظًا و Apollo"

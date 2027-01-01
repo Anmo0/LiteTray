@@ -11,10 +11,12 @@ mod battery;
 mod prayer;
 mod pomodoro;
 mod window;
+mod customise;
 mod wiring;
 mod helpers;
 mod link;
 
+pub(crate) use customise::{wire_customise, Before};
 pub(crate) use helpers::*;
 pub(crate) use link::*;
 pub(crate) use menu_glass::MenuGlass;

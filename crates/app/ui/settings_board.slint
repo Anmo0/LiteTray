@@ -5,7 +5,7 @@
 // today's prayers, every monitor) rather than the same few words in bigger boxes.
 import { Dir } from "dir.slint";
 import { Slider, Switch, Button, Palette } from "std-widgets.slint";
-import { Prefs, BoardBattery, PrayerTime } from "settings_state.slint";
+import { Prefs, Custom, BoardPlan, BoardBattery, PrayerTime } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, SliderLine, Follow, Keys, ToggleLine, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Minutes, Level } from "settings_parts.slint";
 
 // Where the board's tiles lie. LiteTray paints them into the glass behind the window, as panes
@@ -248,8 +248,8 @@ component DisplayTile inherits Rectangle {
         Rule { }
         Rectangle { height: 6px; }
         if Prefs.monitors.length > 1: ToggleLine { height: root.line; text: @tr("Move all monitors together"); checked <=> Prefs.monitors-linked; toggled(v) => { Prefs.monitors-link-toggled(v); } }
-        ToggleLine { height: root.line; text: @tr("Keep the PC awake"); checked <=> Prefs.keep-awake; toggled(v) => { Prefs.keep-awake-toggled(v); } }
-        HorizontalLayout { height: root.line; Text { horizontal-alignment: Dir.start; text: @tr("Brighter or darker"); font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } Keys { layout-order: Dir.at(1); keys: ["Ctrl", "Alt", "↑ ↓"]; } }
+        if Custom.awake-shown: ToggleLine { height: root.line; text: @tr("Keep the PC awake"); checked <=> Prefs.keep-awake; toggled(v) => { Prefs.keep-awake-toggled(v); } }
+        if Prefs.bright-keys: HorizontalLayout { height: root.line; Text { horizontal-alignment: Dir.start; text: @tr("Brighter or darker"); font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; } Keys { layout-order: Dir.at(1); keys: Prefs.bright-shown; } }
         Rectangle { vertical-stretch: 1; }
     }
 }
@@ -331,7 +331,8 @@ component GeneralTile inherits VerticalLayout {
     HorizontalLayout {
         alignment: Dir.lead;
         spacing: 8px;
-        UpdateButton { }
+        Button { text: @tr("Customise"); clicked => { Prefs.page = 8; } }
+        UpdateButton { layout-order: Dir.at(1); }
     }
 }
 
@@ -352,6 +353,8 @@ component GeneralLine inherits Pane {
         Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: @tr("General"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
         Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: Prefs.version; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         if Prefs.update-version != "": VerticalLayout { layout-order: Dir.at(3); alignment: center; UpdateButton { } }
+        VerticalLayout { layout-order: Dir.at(3); alignment: center; Button { text: @tr("Customise"); clicked => { Prefs.page = 8; } } }
+        Rectangle { layout-order: Dir.at(3); width: 6px; }
         Text { layout-order: Dir.at(4); horizontal-alignment: Dir.start; text: @tr("Start with Windows"); font-size: 13px; vertical-alignment: center; }
         Toggle { layout-order: Dir.at(5); label: @tr("Start with Windows"); checked <=> Prefs.start-with-windows; toggled => { Prefs.start-with-windows-toggled(self.checked); } }
         Rectangle { layout-order: Dir.at(6); width: 6px; }
@@ -371,74 +374,73 @@ export component Board inherits Rectangle {
     property <int> kind: root.fits3 && (!root.fits4 || root.w < root.h * 1.15) ? 2 : (root.fits4 ? 1 : (root.fits2 ? 3 : 0));
     property <bool> big: root.kind > 0;
     property <length> gap: root.big ? 14px : (root.height < 600px ? 10px : 12px);
-    property <int> cols: root.kind == 1 ? 4 : (root.kind == 3 ? 2 : 3);
-    property <int> rows: root.kind == 1 ? 2 : (root.kind == 3 ? 4 : 3);
+    // Which tiles there are and where, as worked out from what shows (litetray_core::custom::board).
+    property <BoardPlan> plan: Custom.boards[root.kind];
+    property <int> cols: root.plan.cols;
+    property <int> rows: root.plan.share.length;
     property <length> line: root.height < 600px ? 42px : 46px;
     // The tiles grow with the window up to where their content still fills them.
     property <length> cw: min((root.w - (root.cols - 1) * root.gap) / root.cols, root.big ? 560px : 460px);
-    // The rows whose tiles hold more are taller; all tiles of a row are alike.
-    property <[float]> share: root.kind == 1 ? [0.545, 0.455] : (root.kind == 2 ? [0.33, 0.37, 0.30] : (root.kind == 3 ? [0.27, 0.27, 0.23, 0.23] : [0.34, 0.33, 0.33]));
     property <length> all: min(root.h - (root.big ? 0px : root.line + root.gap) - (root.rows - 1) * root.gap, root.rows * (root.big ? 520px : 250px));
-    pure function high(row: int) -> length { return root.all * root.share[row]; }
+    pure function high(row: int) -> length { return root.all * root.plan.share[row]; }
     pure function above(row: int) -> length { return row == 0 ? 0px : (row == 1 ? high(0) : (row == 2 ? high(0) + high(1) : root.all - (root.rows > 3 ? high(3) : 0px))); }
     property <length> left: (root.width - root.cols * root.cw - (root.cols - 1) * root.gap) / 2;
     property <length> top: (root.height - root.all - (root.rows - 1) * root.gap - (root.big ? 0px : root.line + root.gap)) / 2;
     // Sound, Batteries, Prayer times, Pomodoro, Display, Keyboard, Integrations, General.
-    property <[int]> at-col: root.kind == 1 ? [0, 1, 2, 3, 0, 1, 2, 3] : (root.kind == 2 ? [0, 2, 0, 1, 2, 0, 1, 2] : (root.kind == 3 ? [0, 1, 0, 1, 0, 1, 0, 1] : [0, 2, 0, 2, 0, 1, 2, 0]));
-    property <[int]> at-row: root.kind == 1 ? [0, 0, 0, 0, 1, 1, 1, 1] : (root.kind == 2 ? [0, 0, 1, 1, 1, 2, 2, 2] : (root.kind == 3 ? [0, 0, 1, 1, 2, 2, 3, 3] : [0, 0, 1, 1, 2, 2, 2, 3]));
-    pure function ht(n: int) -> length { return high(root.at-row[n]); }
-    pure function px(n: int) -> length { return root.left + root.at-col[n] * (root.cw + root.gap); }
-    pure function py(n: int) -> length { return root.top + above(root.at-row[n]) + root.at-row[n] * root.gap; }
-    property <length> two: 2 * root.cw + root.gap;
+    pure function on(n: int) -> bool { return root.plan.col[n] >= 0; }
+    pure function ht(n: int) -> length { return high(root.plan.row[n]); }
+    pure function wd(n: int) -> length { return root.plan.span[n] * root.cw + (root.plan.span[n] - 1) * root.gap; }
+    pure function px(n: int) -> length { return root.left + root.plan.col[n] * (root.cw + root.gap); }
+    pure function py(n: int) -> length { return root.top + above(root.plan.row[n]) + root.plan.row[n] * root.gap; }
 
-    Tile {
+    if root.on(0): Tile {
         n: 0; target: 1; big: root.big; icon: "\u{E767}"; title: @tr("Sound");
-        x: Dir.x(root.px(0), self.width, root.width); y: root.py(0); height: root.ht(0); width: root.kind == 0 || root.kind == 2 ? root.two : root.cw;
+        x: Dir.x(root.px(0), self.width, root.width); y: root.py(0); height: root.ht(0); width: root.wd(0);
         SoundTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(1): Tile {
         n: 1; target: 3; big: root.big; icon: "\u{E83F}"; title: @tr("Batteries");
-        x: Dir.x(root.px(1), self.width, root.width); y: root.py(1); width: root.cw; height: root.ht(1);
+        x: Dir.x(root.px(1), self.width, root.width); y: root.py(1); width: root.wd(1); height: root.ht(1);
         BatteriesTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(2): Tile {
         n: 2; target: 4; big: root.big; icon: "\u{E787}"; title: @tr("Prayer times"); switchable: true;
         on <=> Prefs.prayer;
         toggled(v) => { Prefs.prayer-toggled(v); }
-        x: Dir.x(root.px(2), self.width, root.width); y: root.py(2); width: root.kind == 0 ? root.two : root.cw; height: root.ht(2);
+        x: Dir.x(root.px(2), self.width, root.width); y: root.py(2); width: root.wd(2); height: root.ht(2);
         PrayerTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(3): Tile {
         n: 3; target: 5; big: root.big; icon: "\u{E916}"; title: @tr("Pomodoro"); switchable: true;
         on <=> Prefs.pomodoro;
         toggled(v) => { Prefs.pomodoro-toggled(v); }
-        x: Dir.x(root.px(3), self.width, root.width); y: root.py(3); width: root.cw; height: root.ht(3);
+        x: Dir.x(root.px(3), self.width, root.width); y: root.py(3); width: root.wd(3); height: root.ht(3);
         PomodoroTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(4): Tile {
         n: 4; target: 2; big: root.big; icon: "\u{E706}"; title: @tr("Display");
-        x: Dir.x(root.px(4), self.width, root.width); y: root.py(4); width: root.cw; height: root.ht(4);
+        x: Dir.x(root.px(4), self.width, root.width); y: root.py(4); width: root.wd(4); height: root.ht(4);
         DisplayTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(5): Tile {
         n: 5; target: 6; big: root.big; icon: "\u{E765}"; title: @tr("Keyboard"); switchable: true;
         on <=> Prefs.layout-fix;
         toggled(v) => { Prefs.layout-fix-toggled(v); }
-        x: Dir.x(root.px(5), self.width, root.width); y: root.py(5); width: root.cw; height: root.ht(5);
+        x: Dir.x(root.px(5), self.width, root.width); y: root.py(5); width: root.wd(5); height: root.ht(5);
         KeyboardTile { big: root.big; width: 100%; height: 100%; }
     }
-    Tile {
+    if root.on(6): Tile {
         n: 6; target: 7; big: root.big; icon: "\u{E71B}"; title: @tr("Integrations");
-        x: Dir.x(root.px(6), self.width, root.width); y: root.py(6); width: root.cw; height: root.ht(6);
+        x: Dir.x(root.px(6), self.width, root.width); y: root.py(6); width: root.wd(6); height: root.ht(6);
         IntegrationsTile { big: root.big; width: 100%; height: 100%; }
     }
     if root.big: Tile {
         n: 7; target: 0; big: true; icon: "\u{E713}"; title: @tr("General");
-        x: Dir.x(root.px(7), self.width, root.width); y: root.py(7); width: root.cw; height: root.ht(7);
+        x: Dir.x(root.px(7), self.width, root.width); y: root.py(7); width: root.wd(7); height: root.ht(7);
         GeneralTile { x: 0; y: 0; width: 100%; height: 100%; }
     }
     if !root.big: GeneralLine {
         n: 7;
-        x: root.left; y: root.py(7); width: 3 * root.cw + 2 * root.gap; height: root.line;
+        x: root.left; y: root.height - root.top - root.line; width: root.cols * root.cw + (root.cols - 1) * root.gap; height: root.line;
     }
 }

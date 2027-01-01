@@ -128,7 +128,8 @@ impl App {
                     batteries::Level::Battery(_) => tr("On battery"),
                     _ => tr("Connected"),
                 };
-                BatteryPick { name: s.name.as_str().into(), in_tray: !self.settings.tray_hidden.contains(&s.key), gauge: self.board_battery(s), status: status.into() }
+                let place = if self.settings.battery_hidden.contains(&s.key) { 2 } else if self.settings.tray_hidden.contains(&s.key) { 1 } else { 0 };
+                BatteryPick { name: s.name.as_str().into(), in_tray: place == 0, place, gauge: self.board_battery(s), status: status.into() }
             })
             .collect();
         p.set_batteries(ModelRc::new(VecModel::from(picks)));
@@ -183,6 +184,7 @@ impl App {
         p.set_notice_style(self.settings.notice_style as i32);
         p.set_notice_all(self.settings.notice_all);
         self.tell_glass();
+        self.fill_customise();
         p.set_version(fill("Version {}", &[&env!("LT_VERSION")]).into());
         self.update_live_with(Some(&rows));
         p.set_update_version(self.update.as_ref().map(|r| r.version.as_str()).unwrap_or("").into());
@@ -197,6 +199,7 @@ impl App {
             let Ok(w) = SettingsWindow::new() else { return };
             speak(lang::arabic());
             wire_settings(&w);
+            wire_customise(&w);
             follow(&w);
             if let Some(page) = self.settings_left {
                 w.global::<Prefs>().set_page(page);
@@ -204,15 +207,17 @@ impl App {
             self.settings_win = Some(w);
             self.dress_glass();
         }
+        self.awake_seen.set(false);
         let was_open = self.settings_win.as_ref().is_some_and(|w| w.window().is_visible());
         self.dress_settings();
         if let Some(w) = self.settings_win.as_ref().filter(|_| !was_open) {
             // The board look opens on its board; the others on the page left last.
             let p = w.global::<Prefs>();
+            let page = p.get_page();
             if self.settings.settings_style == 1 {
                 p.set_page(-1);
-            } else if p.get_page() < 0 {
-                p.set_page(1);
+            } else if page < 0 || ((1..=7).contains(&page) && !self.settings.custom.pages.is_shown(page as usize - 1)) {
+                p.set_page(self.first_page());
             }
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
@@ -288,7 +293,7 @@ impl App {
         sync(out.get_board_setups(), setups, |m| out.set_board_setups(m));
 
         // Batteries: those with a reading first, and of them the ones on the taskbar.
-        let mut here = self.present_batteries();
+        let mut here = self.shown_batteries();
         here.sort_by_key(|b| (!matches!(b.level, batteries::Level::Battery(_)), s.tray_hidden.contains(&b.key)));
         let board: Vec<BoardBattery> = here.iter().map(|b| self.board_battery(b)).collect();
         out.set_board_read(board.iter().filter(|b| b.level >= 0).count() as i32);
@@ -356,6 +361,7 @@ impl App {
         let first = self.monitors.iter().find(|m| m.level >= 0);
         out.set_monitors_linked(s.brightness_link);
         out.set_keep_awake(self.keep_awake);
+        w.global::<Custom>().set_awake_shown(self.awake_shown());
         out.set_brightness_detail(match (self.monitors.len(), s.brightness_link, first) {
             (_, _, None) => String::new(),
             (n, true, _) if n > 1 => fill("{} monitors, together", &[&n]),

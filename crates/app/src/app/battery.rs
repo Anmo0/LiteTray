@@ -55,7 +55,7 @@ impl App {
             }
         }
         for (n, title, text, kind, tint) in alerts {
-            self.alert(n, &title, &text, || icon::make(64, icon::Glyph::Symbol(device_glyph(kind)), 0xFFFFFF, Some(tint)));
+            self.alert(About::Battery, n, &title, &text, || icon::make(64, icon::Glyph::Symbol(device_glyph(kind)), 0xFFFFFF, Some(tint)));
         }
         // Reads come every 15 s to 2 minutes: only redraw when something changed (and never reset Settings
         // while it's being edited).
@@ -251,9 +251,8 @@ impl App {
     /// Rows for the battery card and the flyout.
     pub(crate) fn battery_rows(&self) -> Vec<BatteryRow> {
         // Only devices that are here: a new user doesn't see a list of someone else's hardware.
-        self.batteries
-            .iter()
-            .filter(|s| !matches!(s.level, batteries::Level::Unknown))
+        self.shown_batteries()
+            .into_iter()
             .map(|s| {
                 let (percent, battery, status, tint) = match &s.level {
                     batteries::Level::Battery(r) => (
@@ -285,13 +284,14 @@ impl App {
             .collect()
     }
 
-    /// The taskbar strip shows every device with a battery reading, except those hidden in Settings.
+    /// The taskbar strip shows every device with a battery reading, except those hidden in Settings,
+    /// the next prayer and the Pomodoro, in the order picked there.
     pub(crate) fn refresh_battery_icons(&mut self) {
         let Some(strip) = &self.strip else { return };
         let items: Vec<taskbar::Item> = self
             .batteries
             .iter()
-            .filter(|s| !self.settings.tray_hidden.contains(&s.key))
+            .filter(|s| !self.settings.tray_hidden.contains(&s.key) && !self.settings.battery_hidden.contains(&s.key))
             .filter_map(|s| match &s.level {
                 batteries::Level::Battery(r) => Some(taskbar::Item {
                     device: device_glyph(s.kind),
@@ -305,10 +305,16 @@ impl App {
                 _ => None,
             })
             .collect();
-        let mut items = items;
-        items.extend(self.prayer_item.clone());
-        items.extend(self.pomodoro_item.clone());
-        strip.set(items);
+        let line = &self.settings.custom.strip;
+        strip.set(
+            line.shown()
+                .flat_map(|group| match group as u8 {
+                    taskbar::GROUP_PRAYER => self.prayer_item.iter().cloned().collect(),
+                    taskbar::GROUP_POMODORO => self.pomodoro_item.iter().cloned().collect(),
+                    _ => items.clone(),
+                })
+                .collect(),
+        );
     }
 
     /// Opens the battery card above the strip that was clicked (primary or ZOWIE taskbar).

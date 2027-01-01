@@ -185,8 +185,8 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_HOTKEY => {
             match wp.0 as i32 {
                 HK_CYCLE => with_app(|a| a.cycle()),
-                HK_BRIGHT_UP => with_app(|a| a.bright_step(10)),
-                HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-10)),
+                HK_BRIGHT_UP => with_app(|a| a.bright_step(a.settings.bright_step as i32)),
+                HK_BRIGHT_DOWN => with_app(|a| a.bright_step(-(a.settings.bright_step as i32))),
                 HK_MIC => with_app(|a| a.toggle_mic()),
                 HK_MUTE => with_app(|a| a.toggle_master_mute(true)),
                 id @ 10..=12 => with_app(move |a| {

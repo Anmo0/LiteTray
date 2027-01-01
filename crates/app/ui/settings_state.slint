@@ -6,7 +6,8 @@ export struct CalibrationEdit { name: string, min: int, max: int }
 export struct IntegrationRow { name: string, detail: string, found: bool, enabled: bool }
 // One device on the board and the Batteries page. level: 0..100, or -1 with no reading.
 export struct BoardBattery { device: string, name: string, level: int, charging: bool, low: bool }
-export struct BatteryPick { name: string, in-tray: bool, gauge: BoardBattery, status: string }
+// `place`: where it shows, 0 everywhere, 1 not on the taskbar, 2 nowhere.
+export struct BatteryPick { name: string, in-tray: bool, place: int, gauge: BoardBattery, status: string }
 export struct BoardSetup { name: string, output: string, active: bool }
 // `playing`: sound comes from it right now.
 export struct AppRow { pid: int, name: string, volume: float, muted: bool, icon: image, playing: bool }
@@ -20,9 +21,10 @@ export struct LiveInfo { text: string, tone: int, level: float }
 
 export global Prefs {
     // ---- How the window looks ----
-    // 0 live sidebar, 1 home board (General > This window).
+    // 0 live sidebar, 1 home board (Customise > Glass and window).
     in-out property <int> style;
-    // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard, 7 Integrations;
+    // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard, 7 Integrations,
+    // 8 Customise;
     // -1 the home board (board look only).
     in-out property <int> page: 1;
     // The glass: a see-through picture painted by LiteTray (glass.rs) at the window's own size, for
@@ -102,6 +104,18 @@ export global Prefs {
     callback keep-awake-toggled(bool);
     in-out property <[CalibrationEdit]> calibrations;
     callback calibration-changed(int, int, int);
+    // The shortcuts for brighter and darker, and how far one press goes (an index into the steps
+    // offered). `bright-shown`: both as keys to press.
+    in-out property <bool> bright-keys: true;
+    in-out property <string> bright-up: "Ctrl+Alt+Up";
+    in-out property <string> bright-down: "Ctrl+Alt+Down";
+    in property <[string]> bright-shown: ["Ctrl", "Alt", "↑ ↓"];
+    in property <string> bright-status;
+    in property <[string]> bright-steps: ["5%", "10%", "20%", "25%"];
+    in-out property <int> bright-step: 1;
+    callback bright-keys-toggled(bool);
+    callback apply-bright-keys(string, string);
+    callback bright-step-changed(int);
 
     // ---- Batteries ----
     // Those with a reading first; `board-read` says how many have one.
@@ -115,7 +129,8 @@ export global Prefs {
     // The card also has a Razer mouse's DPI and polling rate.
     in-out property <bool> mouse-on-card;
     in property <string> ai-prompt-status;
-    callback battery-toggled(int, bool);
+    // 0 everywhere, 1 not on the taskbar, 2 nowhere.
+    callback battery-placed(int, int);
     callback low-battery-changed(int);
     callback battery-style-changed(int);
     callback mouse-on-card-toggled(bool);
@@ -133,6 +148,12 @@ export global Prefs {
     in property <[string]> prayer-cities;
     in-out property <int> prayer-city;
     callback prayer-toggled(bool);
+    // On, but not on the taskbar (Customise > Taskbar).
+    in property <bool> prayer-hidden;
+    // Minutes from each of the five adhans to its iqama, by the prayers' own names.
+    in property <[string]> iqama-names: ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+    in property <[int]> iqama: [25, 20, 20, 10, 20];
+    callback iqama-changed(int, int);
     callback prayer-city-changed(int);
     // City search: results to pick from and a status line.
     in-out property <string> city-query;
@@ -146,6 +167,8 @@ export global Prefs {
     // LiteTray's notice when a prayer's time comes.
     in-out property <bool> prayer-notice;
     callback prayer-notice-toggled(bool);
+    // How long it stays, in seconds.
+    in property <string> prayer-stays: "3";
     // Prayer card look: 0 = Classic, 1 = Timeline, 2 = Mihrab.
     in-out property <int> prayer-style;
     callback prayer-style-changed(int);
@@ -161,6 +184,7 @@ export global Prefs {
     in-out property <int> pomodoro-focus: 25;
     in-out property <int> pomodoro-break: 5;
     callback pomodoro-toggled(bool);
+    in property <bool> pomodoro-hidden;
     callback pomodoro-click();
     callback pomodoro-stop();
     callback pomodoro-minutes-changed(int, int);
@@ -221,4 +245,67 @@ export global Prefs {
     callback install-update();
     in property <string> usage-status;
     callback measure-usage();
+}
+
+// ---- Customise ----
+
+// One thing that can be shown, hidden and (in most lists) moved.
+export struct Part { id: int, icon: string, title: string, description: string, shown: bool }
+// A piece of such a thing that can be left out on its own.
+export struct PartChip { part: int, id: int, text: string, shown: bool }
+// A kind of message. `time`: how long it stays, or empty when Windows decides.
+export struct MessageKind { id: int, icon: string, title: string, description: string, shown: bool, time: string, shortest: bool, longest: bool }
+// Where the tiles of a board stand, by tile (settings_board.slint); a column below 0: not there.
+export struct BoardPlan { cols: int, share: [float], col: [int], row: [int], span: [int] }
+
+// Settings > Customise: what shows, in which order, and for how long.
+export global Custom {
+    // 0 the menu, 1 the taskbar, 2 messages, 3 glass and this window.
+    in-out property <int> tab;
+    // What the button beside the tabs can do for each: 0 nothing, 1 back to the original, 2 undo that.
+    in property <[int]> back: [0, 0, 0, 0];
+    callback back-pressed(int);
+
+    // The lists, by number: 0 the menu's panes, 1 the right-click menu, 2 the taskbar, 3 pages.
+    in property <[Part]> menu;
+    in property <[PartChip]> chips;
+    in property <[Part]> tray;
+    in property <[Part]> taskbar;
+    in property <[Part]> pages;
+    callback show(int, int, bool);
+    callback move(int, int, int);
+    callback chip-toggled(int, bool);
+
+    // The menu as it would open now, for its picture: the panes from the top down, and the parts
+    // in them (setups, outputs, apps, awake, apollo).
+    in property <[int]> menu-order: [0, 1, 2, 3];
+    in property <[bool]> menu-has: [true, true, true, true, false];
+
+    in-out property <bool> main-taskbar;
+    callback main-taskbar-toggled(bool);
+
+    in property <[MessageKind]> kinds;
+    // The times of all kinds, "2.5 to 6 s".
+    in property <string> times;
+    // Top left, top, top right, bottom left, bottom, bottom right.
+    in property <int> place: 4;
+    callback kind-toggled(int, bool);
+    // -1: all of them.
+    callback kind-stays(int, int);
+    callback kind-tried(int);
+    callback place-picked(int);
+
+    // The Settings window: page numbers from the top down, with -1 for a space.
+    in property <[int]> sidebar: [1, 2, 3, -1, 4, 5, -1, 6, 7];
+    // By page number: whether it is in the sidebar and on the board.
+    in property <[bool]> page-shown: [true, true, true, true, true, true, true, true, true];
+    // The boards: small, and large with four, three and two columns.
+    in property <[BoardPlan]> boards: [
+        { cols: 3, share: [0.34, 0.33, 0.33], col: [0, 2, 0, 2, 0, 1, 2, -1], row: [0, 0, 1, 1, 2, 2, 2, 0], span: [2, 1, 2, 1, 1, 1, 1, 0] },
+        { cols: 4, share: [0.545, 0.455], col: [0, 1, 2, 3, 0, 1, 2, 3], row: [0, 0, 0, 0, 1, 1, 1, 1], span: [1, 1, 1, 1, 1, 1, 1, 1] },
+        { cols: 3, share: [0.33, 0.37, 0.30], col: [0, 2, 0, 1, 2, 0, 1, 2], row: [0, 0, 1, 1, 1, 2, 2, 2], span: [2, 1, 1, 1, 1, 1, 1, 1] },
+        { cols: 2, share: [0.27, 0.27, 0.23, 0.23], col: [0, 1, 0, 1, 0, 1, 0, 1], row: [0, 0, 1, 1, 2, 2, 3, 3], span: [1, 1, 1, 1, 1, 1, 1, 1] },
+    ];
+    // Keep awake shows in the board's Display tile.
+    in property <bool> awake-shown: true;
 }

@@ -138,10 +138,13 @@ impl App {
         if self.settings.pomodoro_sound {
             sys::reminder_sound();
         }
+        if !self.tells(About::Pomodoro) {
+            return;
+        }
         let labels: Vec<&str> = actions.iter().map(String::as_str).collect();
         let n = Notice::new(glyph, tint, &title).detail(&sub).actions(&labels);
-        let (work, dpi) = self.notice_place();
-        if !self.osd.as_ref().is_some_and(|o| o.ask(&n, self.settings.notice_style, work, dpi, on)) {
+        let stays = self.settings.custom.messages.ms(About::Pomodoro);
+        if !self.osd.as_ref().is_some_and(|o| o.ask(&n, self.notice_place(), stays, on)) {
             self.tray.notify_with(&title, &sub, None);
         }
     }
@@ -176,7 +179,7 @@ impl App {
         self.sync_foreground_hook();
         let open = self.pomodoro_open();
         // `fix_suspended`: a full-screen app is in front.
-        let seen = open || !self.fix_suspended || taskbar::taskbars().len() > 1;
+        let seen = open || (self.on_strip(taskbar::GROUP_POMODORO as usize) && (!self.fix_suspended || (!self.settings.custom.main_taskbar && taskbar::taskbars().len() > 1)));
         match self.pomodoro.next_wake_ms(now, seen) {
             Some(ms) => self.pomodoro_timer.once(Duration::from_millis(ms), || with_app(|a| a.tick_pomodoro())),
             None => self.pomodoro_timer.stop(),
