@@ -49,6 +49,10 @@ pub(crate) enum Act {
     Apollo(bool),
     Integration(usize, bool),
     Hotkeys,
+    /// Settings listens for a shortcut's new keys, or no longer.
+    HoldKeys(bool),
+    /// Ask again for the shortcuts that another program had.
+    ClaimKeys,
     ReadMic,
     WatchHeadset,
     MouseOnCard,
@@ -117,13 +121,7 @@ struct Shown {
     pomodoro: litetray_core::pomodoro::Pomodoro,
     update: Option<litetray_core::update::Release>,
     status: String,
-    hotkey_status: String,
-    mic_status: String,
-    #[serde(default)]
-    sound_mute_status: String,
-    #[serde(default)]
-    bright_status: String,
-    fix_status: String,
+    held: [Held; litetray_core::shortcuts::COUNT],
     update_status: String,
     usage_status: String,
     #[serde(default)]
@@ -244,8 +242,9 @@ impl App {
         }
         self.last_prewarm = Some(Instant::now());
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
+        let scale = self.cursor_or_menu_scale();
+        self.prewarm_buttons(scale);
         if !self.snap.sessions.is_empty() {
-            let scale = self.cursor_or_menu_scale();
             self.icons.prewarm(&self.snap.sessions, scale, 5);
         }
     }
@@ -318,8 +317,8 @@ impl App {
         self.batteries = s.batteries;
         self.sonar = s.sonar;
         self.update = s.update;
-        (self.status, self.hotkey_status, self.mic_status, self.sound_mute_status, self.fix_status) = (s.status, s.hotkey_status, s.mic_status, s.sound_mute_status, s.fix_status);
-        self.bright_status = s.bright_status;
+        self.status = s.status;
+        let held = std::mem::replace(&mut self.held, s.held) != self.held;
         (self.update_status, self.usage_status) = (s.update_status, s.usage_status);
         self.snap.master_muted = s.master_muted;
         if let Some(sw) = s.start_with_windows {
@@ -347,6 +346,10 @@ impl App {
         } else {
             self.update_flyout();
         }
+        if held {
+            self.fill_keys();
+            self.watch_taken();
+        }
     }
 
     /// A window closed (or none is open yet): when it stays that way this process goes.
@@ -357,6 +360,9 @@ impl App {
         self.rests_since = Instant::now();
         after(LINGER + Duration::from_millis(50), || with_app(|a| {
             let open = a.flyout.is_open() || a.card.is_open() || a.prayer_card.is_open() || a.pomodoro_panel.as_ref().is_some_and(|w| w.window().is_visible()) || a.settings_win.as_ref().is_some_and(|w| w.window().is_visible());
+            if !open && litetray::opener::busy() {
+                return a.rest();
+            }
             if !open && a.rests_since.elapsed() >= LINGER {
                 a.leaving = true;
                 paths::log("windows: leaving");
@@ -454,6 +460,9 @@ impl App {
             usage::without(HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&w.child)));
         }
         sys::tidy_heap();
+        if self.keys_held {
+            self.hold_keys(false);
+        }
         // The click came while it was on its way out.
         if let Some((what, false)) = self.below.asked.take() {
             self.order(what, true);
@@ -499,11 +508,7 @@ impl App {
             pomodoro: self.pomodoro.clone(),
             update: self.update.clone(),
             status: self.status.clone(),
-            hotkey_status: self.hotkey_status.clone(),
-            mic_status: self.mic_status.clone(),
-            sound_mute_status: self.sound_mute_status.clone(),
-            bright_status: self.bright_status.clone(),
-            fix_status: self.fix_status.clone(),
+            held: self.held,
             update_status: self.update_status.clone(),
             usage_status: self.usage_status.clone(),
             master_muted: self.snap.master_muted,
@@ -542,6 +547,8 @@ impl App {
                 self.register_hotkeys();
                 self.update_settings_window();
             }
+            Act::HoldKeys(on) => self.hold_keys(on),
+            Act::ClaimKeys => self.claim_keys(),
             Act::ReadMic => self.read_mic(),
             Act::WatchHeadset => self.watch_headset(),
             Act::MouseOnCard => self.mouse_on_card(),

@@ -1,6 +1,8 @@
 //! Pure logic for LiteTray. Nothing here calls Windows; the app crate supplies the seams.
 pub mod lang;
 pub mod setup;
+pub mod shortcuts;
+pub mod buttons;
 pub mod pins;
 pub mod brightness;
 pub mod settings;

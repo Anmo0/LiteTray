@@ -106,6 +106,7 @@ impl App {
         self.menu = Some(MenuGlass { under, solid, work, anchor, scale, painted: None, since: Instant::now(), ready: Duration::ZERO, sorted: fresh_snap, shown: false });
         // Ensure app icons match the target monitor's exact physical DPI before first draw.
         self.update_sliders();
+        self.fill_menu_buttons();
         let r = self.menu_place(scale);
         self.paint_menu(scale);
         if let Some(m) = &mut self.menu {
@@ -214,6 +215,7 @@ impl App {
         });
         if rescaled {
             self.update_sliders();
+            self.fill_menu_buttons();
         }
         let r = self.menu_place(scale);
         self.paint_menu(scale);

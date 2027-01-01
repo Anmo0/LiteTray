@@ -131,6 +131,8 @@ pub struct Settings {
     pub bright_up: String,
     pub bright_down: String,
     pub bright_step: u32,
+    /// The user's own buttons in the menu (`[button]` sections), in their order.
+    pub buttons: Vec<crate::buttons::Button>,
 }
 
 /// Steps offered for the brightness shortcuts.
@@ -211,6 +213,7 @@ impl Default for Settings {
             bright_up: "Ctrl+Alt+Up".into(),
             bright_down: "Ctrl+Alt+Down".into(),
             bright_step: 10,
+            buttons: Vec::new(),
         }
     }
 }
@@ -229,7 +232,7 @@ impl Settings {
 
     pub fn to_text(&self) -> String {
         let mut o = String::from("[general]\n");
-        o += &format!("cycle_hotkey = {}\n", self.cycle_hotkey);
+        o += &format!("cycle_hotkey = {}\n", or_none(&self.cycle_hotkey));
         o += &format!("notice_monitor = {}\n", self.notice_monitor);
         o += &format!("brightness_link = {}\n", self.brightness_link);
         o += &format!("first_run_done = {}\n", self.first_run_done);
@@ -251,7 +254,7 @@ impl Settings {
         o += &format!("check_updates = {}\nlast_update_check = {}\n", self.check_updates, self.last_update_check);
         o += &format!("beta_updates = {}\n", self.beta_updates);
         for (k, v) in FIX_KEYS.iter().zip(&self.fix_hotkeys) {
-            o += &format!("{k} = {v}\n");
+            o += &format!("{k} = {}\n", or_none(v));
         }
         o += &format!("mic_mute = {}\nmic_hotkey = {}\n", self.mic_mute, self.mic_hotkey);
         o += &format!("sound_mute = {}\nsound_mute_hotkey = {}\n", self.sound_mute, self.sound_mute_hotkey);
@@ -280,7 +283,10 @@ impl Settings {
         o += &format!("counter_size = {}\n", self.counter_size);
         o += &self.custom.to_text();
         o += &format!("battery_hidden = {}\n", self.battery_hidden.join(","));
-        o += &format!("bright_keys = {}\nbright_up = {}\nbright_down = {}\nbright_step = {}\n", self.bright_keys, self.bright_up, self.bright_down, self.bright_step);
+        o += &format!("bright_keys = {}\nbright_up = {}\nbright_down = {}\nbright_step = {}\n", self.bright_keys, or_none(&self.bright_up), or_none(&self.bright_down), self.bright_step);
+        for b in &self.buttons {
+            o += &b.to_text();
+        }
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
@@ -311,6 +317,7 @@ impl Settings {
             Setup(String, [Option<String>; 5]),
             Monitor(String, Calibration),
             Obs(ObsRule),
+            Button(crate::buttons::Button),
         }
         fn flush(sec: Sec, s: &mut Settings) {
             match sec {
@@ -322,6 +329,9 @@ impl Settings {
                 }),
                 Sec::Monitor(k, c) => s.monitors.push((k, c)),
                 Sec::Obs(r) if !r.scene.is_empty() => s.obs.push(r),
+                Sec::Button(b) => {
+                    crate::buttons::add(&mut s.buttons, b);
+                }
                 _ => {}
             }
         }
@@ -335,6 +345,8 @@ impl Settings {
                 flush(std::mem::replace(&mut sec, Sec::None), &mut s);
                 sec = if h == "general" {
                     Sec::General
+                } else if h == "button" {
+                    Sec::Button(Default::default())
                 } else if let Some(n) = h.strip_prefix("setup ").map(str::trim).filter(|n| !n.is_empty()) {
                     Sec::Setup(n.to_string(), Default::default())
                 } else if let Some(n) = h.strip_prefix("monitor ").map(str::trim).filter(|n| !n.is_empty()) {
@@ -350,7 +362,7 @@ impl Settings {
             let (k, v) = (k.trim(), v.trim().to_string());
             match &mut sec {
                 Sec::General => match k {
-                    "cycle_hotkey" if !v.is_empty() => s.cycle_hotkey = v,
+                    "cycle_hotkey" if !v.is_empty() => s.cycle_hotkey = keys(v),
                     "notice_monitor" if !v.is_empty() => s.notice_monitor = v,
                     "brightness_link" => s.brightness_link = v == "true",
                     "first_run_done" => s.first_run_done = v == "true",
@@ -450,7 +462,7 @@ impl Settings {
                     }
                     k if FIX_KEYS.contains(&k) && !v.is_empty() => {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
-                        s.fix_hotkeys[i] = v;
+                        s.fix_hotkeys[i] = keys(v);
                     }
                     k if s.custom.read(k, &v) => {}
                     "tray_hidden" => {
@@ -459,8 +471,8 @@ impl Settings {
                     }
                     "battery_hidden" => s.battery_hidden = list(&v),
                     "bright_keys" => s.bright_keys = v != "false",
-                    "bright_up" if !v.is_empty() => s.bright_up = v,
-                    "bright_down" if !v.is_empty() => s.bright_down = v,
+                    "bright_up" if !v.is_empty() => s.bright_up = keys(v),
+                    "bright_down" if !v.is_empty() => s.bright_down = keys(v),
                     "bright_step" => {
                         if let Some(n) = v.parse::<u32>().ok().filter(|n| BRIGHT_STEPS.contains(n)) {
                             s.bright_step = n;
@@ -500,6 +512,7 @@ impl Settings {
                     }
                     _ => {}
                 },
+                Sec::Button(b) => b.read(k, &v),
                 Sec::None => {}
             }
         }
@@ -527,6 +540,18 @@ impl Settings {
         }
         s
     }
+}
+
+/// A shortcut whose keys were taken away is written as `none`: an empty line was always the one it
+/// came with.
+const NO_KEYS: &str = "none";
+
+fn or_none(keys: &str) -> &str {
+    if keys.is_empty() { NO_KEYS } else { keys }
+}
+
+fn keys(v: String) -> String {
+    if v.eq_ignore_ascii_case(NO_KEYS) { String::new() } else { v }
 }
 
 /// The key the GAMING DONGLE had in the battery list.
@@ -557,33 +582,20 @@ pub fn parse_hotkey(s: &str) -> Option<(u32, u32)> {
             _ => return None,
         };
     }
-    let vk = match key.as_str() {
-        "up" => 0x26,
-        "down" => 0x28,
-        "left" => 0x25,
-        "right" => 0x27,
-        "space" => 0x20,
-        "tab" => 0x09,
-        "pause" => 0x13,
-        "esc" | "escape" => 0x1B,
-        "pageup" | "pgup" => 0x21,
-        "pagedown" | "pgdn" => 0x22,
-        "end" => 0x23,
-        "home" => 0x24,
-        "insert" | "ins" => 0x2D,
-        "delete" | "del" => 0x2E,
-        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as u32,
-        k => match k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
-            Some(n @ 1..=24) => 0x6F + n,
-            _ => return None,
-        },
-    };
-    Some((m, vk))
+    Some((m, crate::shortcuts::key_code(key)?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::buttons::{Button, Kind};
+
+    #[test]
+    fn a_button_that_makes_no_sense_is_dropped() {
+        let t = "[button]\nname = A\nkind = folder\nopen = C:\\A\n[button]\nname = B\nkind = site\nopen = javascript:x\n[button]\nopen = C:\\C\n[button]\nname = D\nkind = folder\nopen = C:\\A\n";
+        let s = Settings::from_text(t);
+        assert_eq!(s.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["A"]);
+    }
 
     fn sample() -> Settings {
         Settings {
@@ -677,6 +689,10 @@ mod tests {
             bright_up: "F16".into(),
             bright_down: "F17".into(),
             bright_step: 5,
+            buttons: vec![
+                Button { kind: Kind::Program, name: "Steam".into(), target: r"shell:AppsFolder\{6D809377}\Steam\steam.exe".into(), hidden: false },
+                Button { kind: Kind::Site, name: "a = b ] c".into(), target: "https://example.com/a?b=c=d#[e]".into(), hidden: true },
+            ],
         }
     }
 

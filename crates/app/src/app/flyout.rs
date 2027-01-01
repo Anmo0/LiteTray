@@ -25,7 +25,7 @@ impl App {
             .collect()
     }
 
-    fn menu_scale(&self) -> f32 {
+    pub(crate) fn menu_scale(&self) -> f32 {
         self.menu.as_ref().map(|m| m.scale).unwrap_or_else(|| self.flyout.made().map_or(1.0, |f| f.window().scale_factor().max(1.0)))
     }
 
@@ -77,6 +77,9 @@ impl App {
         }
         if self.flyout.is_open() || self.settings_win.as_ref().is_some_and(|w| w.window().is_visible()) {
             self.update_sliders();
+            self.fill_menu_buttons();
+            self.fill_buttons();
+            self.fill_programs();
         }
     }
 
@@ -151,6 +154,7 @@ impl App {
         let short = if self.master_is_sonar() { tr("Sonar master").to_string() } else { out.split(" (").next().unwrap_or(&out).to_string() };
         f.set_output_name(short.into());
         self.update_sliders();
+        self.fill_menu_buttons();
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
         f.set_apollo_shown(self.apollo_shown());
@@ -174,6 +178,7 @@ impl App {
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Menu));
         self.awake_seen.set(false);
+        self.icons.look_again();
         self.fill_menu(&self.flyout);
         self.show_menu(click);
     }

@@ -125,13 +125,21 @@ struct App {
     /// Where the board's tiles lie in it: x, y, width, height.
     board_tiles: [(f32, f32, f32, f32); 8],
     status: String,
-    hotkey_status: String,
+    /// How each shortcut is doing (`app::shortcuts`), whether they are let go while Settings listens
+    /// for new keys, and whether someone was told that one is taken (once a session is enough).
+    held: [Held; litetray_core::shortcuts::COUNT],
+    keys_held: bool,
+    taken_told: bool,
+    /// Beside the windows: the shortcut that waits for new keys, what there is to say about one, and
+    /// whether a taken one is being watched.
+    taking: Option<Taking>,
+    word: Option<Word>,
+    taken_watched: bool,
+    /// A button of the user's own that is being added in Settings.
+    adding: Adding,
     fix_tx: layout_fix::FixSender,
     /// A full-screen app is in front, so the layout fix hotkeys are released.
     fix_suspended: bool,
-    fix_status: String,
-    /// The "shortcut taken" notice was shown this session (once is enough).
-    fix_taken_told: bool,
     batteries: Vec<batteries::Status>,
     battery_tx: Sender<batteries::Cmd>,
     /// The Razer mouse's settings as the card shows them (None: no such mouse, it hasn't answered
@@ -215,12 +223,6 @@ struct App {
     mic_muted: bool,
     /// The headset the sound switch watches (on/off between battery rounds).
     headset_watch: litetray_core::headset_switch::Watch,
-    /// Why the mic hotkey isn't working (taken by another app); empty when it is.
-    mic_status: String,
-    /// Why the system mute hotkey isn't working (taken by another app); empty when it is.
-    sound_mute_status: String,
-    /// The same of the brightness shortcuts.
-    bright_status: String,
     /// The Batteries page's line under "Let your AI add a device" after a copy.
     ai_prompt_status: String,
     /// The Pomodoro timer, its readout last sent to the strip, and its next wake.
@@ -415,7 +417,13 @@ impl App {
             glass_at: None,
             board_tiles: Default::default(),
             status: String::new(),
-            hotkey_status: String::new(),
+            held: Default::default(),
+            keys_held: false,
+            taken_told: false,
+            taking: None,
+            word: None,
+            taken_watched: false,
+            adding: Adding::default(),
             fix_tx: layout_fix::sender(|o| {
                 // Say why nothing happened, or the shortcut just looks broken.
                 let why = match o {
@@ -434,8 +442,6 @@ impl App {
                 });
             }),
             fix_suspended: false,
-            fix_status: String::new(),
-            fix_taken_told: false,
             batteries: Vec::new(),
             battery_tx: if beside { nobody() } else { batteries::spawn(|v| post(move |a| a.on_batteries(v)), |k, on| post(move |a| a.headset_seen(&k, on)), |m, n| post(move |a| a.on_mouse(m, n))) },
             mouse: None,
@@ -494,9 +500,6 @@ impl App {
             battery_last: Vec::new(),
             mic_muted: false,
             headset_watch: Default::default(),
-            mic_status: String::new(),
-            sound_mute_status: String::new(),
-            bright_status: String::new(),
             ai_prompt_status: String::new(),
             pomodoro: Default::default(),
             pomodoro_item: None,
