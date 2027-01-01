@@ -5,7 +5,7 @@
 // (or with the arrow keys on it) and shown or hidden with its switch.
 import { Dir } from "dir.slint";
 import { Drop } from "from_right.slint";
-import { Button, Palette } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Prefs, Custom, Part, PartChip, MessageKind } from "settings_state.slint";
 import { Tone, Glyph, Press, Toggle, Rule, Card, Divider, Row, Note, IconButton, Ring } from "settings_parts.slint";
 import { GlassCard } from "glass_picker.slint";
@@ -84,25 +84,31 @@ component Chip inherits Press {
     }
 }
 
-component Arrange inherits Rectangle {
+// The moving itself, for a list whose rows all are `tall`.
+component Movable inherits Rectangle {
     // Its number in Custom.
     in property <int> list;
-    in property <[Part]> parts;
+    in property <int> count;
     in property <length> tall: 60px;
-    in property <bool> movable: true;
-    // The part being moved, and where it is now; -1: none.
-    property <int> held: -1;
-    property <int> at;
-    property <int> keyed: -1;
-    function to(place: int) {
-        let n = clamp(place, 0, root.parts.length - 1);
+    // The part being moved, and where it is now; -1: none. `keyed`: the one the arrow keys move.
+    in-out property <int> held: -1;
+    in-out property <int> at;
+    in-out property <int> keyed: -1;
+    public function to(place: int) {
+        let n = clamp(place, 0, root.count - 1);
         if root.held >= 0 && n != root.at {
             let by = n - root.at;
             root.at = n;
             Custom.move(root.list, root.held, by);
         }
     }
-    height: root.parts.length * root.tall;
+    height: root.count * root.tall;
+}
+
+component Arrange inherits Movable {
+    in property <[Part]> parts;
+    in property <bool> movable: true;
+    count: root.parts.length;
     for p[i] in root.parts: Rectangle {
         property <bool> lifted: root.held == p.id || root.keyed == p.id;
         y: i * root.tall;
@@ -141,6 +147,133 @@ component Arrange inherits Rectangle {
                 Shown { label: p.title; value: p.shown; set(on) => { Custom.show(root.list, p.id, on); } }
             }
         }
+    }
+}
+
+// The user's own buttons: each with its name to write over, a switch and a way to take it off.
+component OwnList inherits Movable {
+    list: 4;
+    count: Custom.own.length;
+    tall: 64px;
+    for p[i] in Custom.own: Rectangle {
+        property <bool> lifted: root.held == p.id || root.keyed == p.id;
+        y: i * root.tall;
+        height: root.tall;
+        if lifted: Rectangle { x: 5px; y: 4px; width: parent.width - 10px; height: parent.height - 8px; border-radius: 10px; background: Tone.chosen; }
+        if i > 0 && !lifted: Divider { y: 0; width: 100%; }
+        HorizontalLayout {
+            padding-left: Dir.rtl ? 18px : 8px;
+            padding-right: Dir.rtl ? 8px : 18px;
+            spacing: 10px;
+            Grip {
+                label: @tr("Move {}", p.name);
+                lit: lifted;
+                taken => { root.keyed = -1; root.held = p.id; root.at = i; }
+                let-go => { root.held = -1; }
+                pulled(y) => { root.to(floor((i * root.tall + y) / root.tall)); }
+                stepped(by) => {
+                    if root.keyed < 0 { root.keyed = p.id; }
+                    Custom.move(root.list, root.keyed, by);
+                }
+                left => { root.keyed = -1; }
+            }
+            VerticalLayout {
+                layout-order: Dir.at(1);
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    opacity: p.shown && !p.gone ? 1 : 0.45;
+                    if p.has-icon: Image { width: 24px; height: 24px; source: p.icon; }
+                    if !p.has-icon: Glyph { width: 100%; height: 100%; text: p.symbol; font-size: 18px; color: Tone.dim; }
+                }
+            }
+            VerticalLayout {
+                layout-order: Dir.at(2);
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 3px;
+                box := LineEdit {
+                    horizontal-alignment: Dir.start;
+                    text: p.name;
+                    edited(t) => { Custom.own-renamed(p.id, t); }
+                }
+                Text { horizontal-alignment: Dir.start; text: p.target; font-size: 11.5px; color: p.gone ? Tone.red : Tone.dim; overflow: elide; }
+            }
+            // What was typed in the box stays in it; another button in this row brings its own name.
+            property <int> who: p.id;
+            changed who => { box.text = p.name; }
+            VerticalLayout { layout-order: Dir.at(3); alignment: center; Shown { label: p.name; value: p.shown; set(on) => { Custom.show(4, p.id, on); } } }
+            VerticalLayout { layout-order: Dir.at(4); alignment: center; IconButton { width: 30px; height: 30px; label: @tr("Remove {}", p.name); icon: "\u{E74D}"; clicked => { Custom.own-removed-pressed(p.id); } } }
+        }
+    }
+}
+
+// The programs of this PC, to pick one from.
+component Programs inherits VerticalLayout {
+    padding: 18px;
+    padding-top: 14px;
+    spacing: 10px;
+    init => { find.focus(); }
+    HorizontalLayout {
+        spacing: 8px;
+        find := LineEdit { horizontal-stretch: 1; horizontal-alignment: Dir.start; placeholder-text: @tr("Find a program"); edited(t) => { Custom.own-query(t); } accepted => { if Custom.programs.length > 0 { Custom.own-program(Custom.programs[0].n); } } }
+        Button { layout-order: Dir.at(1); text: @tr("Browse"); clicked => { Custom.own-browse(); } }
+        Button { layout-order: Dir.at(2); text: @tr("Cancel"); clicked => { Custom.own-add(0); } }
+    }
+    if Custom.programs-note != "": Text { horizontal-alignment: Dir.start; text: Custom.programs-note; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+    if Custom.programs.length > 0: Rectangle {
+        height: min(6, Custom.programs.length) * 40px;
+        border-radius: 9px;
+        clip: true;
+        background: Palette.foreground.with-alpha(0.04);
+        ListView {
+            for p in Custom.programs: Press {
+                height: 40px;
+                width: 100%;
+                ring: 9px;
+                label: p.name;
+                background: self.has-hover ? Tone.hover : transparent;
+                clicked => { Custom.own-program(p.n); }
+                if p.has-icon: Image { x: Dir.x(14px, self.width, parent.width); y: 10px; width: 20px; height: 20px; source: p.icon; }
+                if !p.has-icon: Glyph { x: Dir.x(14px, self.width, parent.width); y: 10px; width: 20px; height: 20px; text: "\u{ECAA}"; font-size: 15px; color: Tone.faint; }
+                Text { x: Dir.x(46px, self.width, parent.width); width: parent.width - 64px; height: 100%; horizontal-alignment: Dir.start; vertical-alignment: center; text: p.name; font-size: 13px; overflow: elide; }
+            }
+        }
+    }
+}
+
+component Website inherits VerticalLayout {
+    padding: 18px;
+    padding-top: 14px;
+    spacing: 8px;
+    init => { address.focus(); }
+    HorizontalLayout {
+        spacing: 8px;
+        address := LineEdit { horizontal-stretch: 1; placeholder-text: "youtube.com"; accepted(t) => { Custom.own-site(t); } }
+        Button { layout-order: Dir.at(1); text: @tr("Add"); primary: true; clicked => { Custom.own-site(address.text); } }
+        Button { layout-order: Dir.at(2); text: @tr("Cancel"); clicked => { Custom.own-add(0); } }
+    }
+    Text { horizontal-alignment: Dir.start; text: @tr("Opens in your usual browser. LiteTray gets the icon from the website itself."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+}
+
+component Own inherits Group {
+    title: @tr("Your buttons");
+    Card {
+        if Custom.own.length > 0: OwnList { }
+        if Custom.own.length > 0: Divider { }
+        if Custom.adding == 0: Row {
+            title: Custom.own-removed != "" ? @tr("{} is off the menu", Custom.own-removed) : (Custom.own-full ? @tr("The menu is full") : (Custom.own.length == 0 ? @tr("Open what you use every day") : @tr("Add another")));
+            description: Custom.own-removed != "" ? "" : (Custom.own-full ? @tr("It has room for 12 buttons.") : (Custom.own.length == 0 ? @tr("A button in the menu for a program, a folder or a website.") : ""));
+            if Custom.own-removed != "": Button { text: @tr("Undo"); clicked => { Custom.own-back(); } }
+            if Custom.own-removed == "" && !Custom.own-full: Button { layout-order: Dir.at(1); text: @tr("Program"); clicked => { Custom.own-add(1); } }
+            if Custom.own-removed == "" && !Custom.own-full: Button { layout-order: Dir.at(2); text: @tr("Folder"); clicked => { Custom.own-add(3); } }
+            if Custom.own-removed == "" && !Custom.own-full: Button { layout-order: Dir.at(3); text: @tr("Website"); clicked => { Custom.own-add(2); } }
+        }
+        if Custom.adding == 1: Programs { }
+        if Custom.adding == 2: Website { }
+        if Custom.own-note != "": VerticalLayout { padding-left: 18px; padding-right: 18px; padding-bottom: 14px; Text { horizontal-alignment: Dir.start; text: Custom.own-note; font-size: 12px; color: Tone.red; wrap: word-wrap; } }
     }
 }
 
@@ -216,12 +349,16 @@ component MenuPicture inherits Desk {
     property <length> left: (root.width - root.inner) / 2;
     property <length> bar: 22px;
     pure function place(pane: int) -> int {
-        return Custom.menu-order.length > 0 && Custom.menu-order[0] == pane ? 0 : (Custom.menu-order.length > 1 && Custom.menu-order[1] == pane ? 1 : (Custom.menu-order.length > 2 && Custom.menu-order[2] == pane ? 2 : (Custom.menu-order.length > 3 && Custom.menu-order[3] == pane ? 3 : -1)));
+        return Custom.menu-order.length > 0 && Custom.menu-order[0] == pane ? 0 : (Custom.menu-order.length > 1 && Custom.menu-order[1] == pane ? 1 : (Custom.menu-order.length > 2 && Custom.menu-order[2] == pane ? 2 : (Custom.menu-order.length > 3 && Custom.menu-order[3] == pane ? 3 : (Custom.menu-order.length > 4 && Custom.menu-order[4] == pane ? 4 : -1))));
     }
     property <int> sound: root.place(0);
     property <int> display: root.place(1);
     property <int> batteries: root.place(2);
     property <int> quick: root.place(3);
+    property <int> own: root.place(4);
+    property <int> own-count: Custom.own-shown;
+    property <int> own-cols: root.own-count < 6 ? max(1, root.own-count) : (root.own-count == 6 ? 3 : (root.own-count == 9 || root.own-count == 10 ? 5 : 4));
+    property <length> own-h: ceil(root.own-count / root.own-cols) * 17px + 6px;
     property <bool> beside: root.batteries >= 0 && root.quick >= 0 && abs(root.batteries - root.quick) == 1;
     property <bool> first: root.quick < root.batteries;
     property <bool> both: Custom.menu-has[3] && Custom.menu-has[4];
@@ -233,12 +370,13 @@ component MenuPicture inherits Desk {
         return k == root.sound ? root.sound-h + root.gap
             : (k == root.display ? 34px + root.gap
             : (k == root.batteries ? (root.beside && root.first ? 0px : root.battery-h + root.gap)
-            : (k == root.quick ? (root.beside ? (root.first ? root.battery-h + root.gap : 0px) : 23px + root.gap) : 0px)));
+            : (k == root.quick ? (root.beside ? (root.first ? root.battery-h + root.gap : 0px) : 23px + root.gap)
+            : (k == root.own ? root.own-h + root.gap : 0px))));
     }
-    property <length> all: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3);
+    property <length> all: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3) + root.takes(4);
     // It stands on the taskbar, as the real one.
     property <length> start: root.height - root.bar - 4px - root.all;
-    pure function top(k: int) -> length { return root.start + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px); }
+    pure function top(k: int) -> length { return root.start + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px) + (k > 3 ? root.takes(3) : 0px); }
 
     if root.sound >= 0: Mini {
         icon: "\u{E767}";
@@ -282,6 +420,15 @@ component MenuPicture inherits Desk {
         y: root.top(root.beside ? min(root.batteries, root.quick) : root.quick) + (root.both && root.beside ? root.quick-h + root.gap : 0px);
         width: root.quick-w; height: root.quick-h;
         MiniSwitch { x: Dir.x(parent.width - 22px, self.width, parent.width); y: 8px; }
+    }
+    if root.own >= 0: Mini {
+        x: root.left; y: root.top(root.own); width: root.inner; height: root.own-h;
+        for i in root.own-count: Rectangle {
+            x: Dir.x(3px + (mod(i, root.own-cols) + 0.5) * (parent.width - 6px) / root.own-cols - 5px, self.width, parent.width);
+            y: 3px + floor(i / root.own-cols) * 17px + 3.5px;
+            width: 10px; height: 10px; border-radius: 3px;
+            background: [#4cc2ff, #ffb454, #7bd88f, #ff7a90, #b48cff, #5ad1c8][mod(i, 6)];
+        }
     }
     if root.all == 0px: Text { x: 16px; y: 0; width: parent.width - 32px; height: root.height - root.bar; text: @tr("Everything here is hidden."); font-size: 12px; color: Tone.dim; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
 
@@ -397,6 +544,7 @@ component MenuTab inherits Columns {
     other := Stack {
         second: true;
         after: first.preferred-height;
+        Own { }
         Group {
             title: @tr("Right-click menu");
             Card { Arrange { list: 1; parts: Custom.tray; movable: false; tall: 58px; } }

@@ -90,7 +90,6 @@ fn main() {
         SetupEdit { name: "Headset".into(), default_index: 0, comms_index: 0, release: false },
         SetupEdit { name: "Speakers".into(), default_index: 1, comms_index: 0, release: true },
     ]));
-    p.set_hotkey("Ctrl+Alt+S".into());
     p.set_calibrations(model(vec![
         CalibrationEdit { name: "Main monitor".into(), min: 0, max: 100 },
         CalibrationEdit { name: "Side monitor".into(), min: 30, max: 100 },
@@ -104,8 +103,17 @@ fn main() {
         pick("MX Keys Mini", false),
     ]));
     p.set_layout_fix(true);
-    let keys = |k: &str| model(["Ctrl", "Alt", k].iter().map(|k| slint::SharedString::from(*k)).collect());
-    p.set_shortcuts(model([(tr("Fix the selected text"), "Space"), (tr("Always to Arabic"), "A"), (tr("Always to English"), "E"), (tr("Undo"), "Z")].iter().map(|(n, k)| Shortcut { name: (*n).into(), keys: keys(k) }).collect()));
+    let names = [tr("Next sound setup"), tr("Mute the sound"), tr("Mute the microphone"), tr("Brighter"), tr("Darker"), tr("Fix the selected text"), tr("Always to Arabic"), tr("Always to English"), tr("Undo")];
+    let keys: Vec<KeyRow> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let k = litetray_core::settings::Settings::original_keys(i);
+            KeyRow { id: i as i32, name: (*n).into(), said: k.as_str().into(), keys: model(k.split('+').map(slint::SharedString::from).collect()), on: i != 2, allowed: true, ..Default::default() }
+        })
+        .collect();
+    p.set_keys(model(keys));
+    p.set_keys_on(8);
     let integ = |name: &str, detail: &str, found: bool, enabled: bool| IntegrationRow { name: name.into(), detail: detail.into(), found, enabled };
     p.set_integrations(model(vec![
         integ("SteelSeries Sonar", tr("Pick Sonar's output in the panel; the volume slider sets Sonar's master."), true, true),

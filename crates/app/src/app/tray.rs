@@ -109,45 +109,6 @@ impl App {
         osd::Spot { style: self.settings.notice_style, place: self.settings.custom.messages.place, work, dpi }
     }
 
-
-    pub(crate) fn register_hotkeys(&mut self) {
-        if in_windows() {
-            return self.tell(Act::Hotkeys);
-        }
-        unsafe {
-            for id in [HK_CYCLE, HK_BRIGHT_UP, HK_BRIGHT_DOWN, HK_MIC, HK_MUTE] {
-                let _ = UnregisterHotKey(Some(self.hwnd), id);
-            }
-        }
-        self.hotkey_status.clear();
-        let reg = |id: i32, spec: &str| -> Result<(), String> {
-            let (m, vk) = parse_hotkey(spec).ok_or_else(|| fill("Can't read hotkey \"{}\".", &[&spec]))?;
-            unsafe { RegisterHotKey(Some(self.hwnd), id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk) }
-                .map_err(|_| fill("{} is already used by another app.", &[&spec]))
-        };
-        if let Err(e) = reg(HK_CYCLE, &self.settings.cycle_hotkey.clone()) {
-            self.hotkey_status = e;
-        }
-        self.bright_status.clear();
-        if self.settings.bright_keys {
-            let keys = [(HK_BRIGHT_UP, &self.settings.bright_up), (HK_BRIGHT_DOWN, &self.settings.bright_down)];
-            self.bright_status = keys.iter().filter_map(|(id, spec)| reg(*id, spec).err()).collect::<Vec<_>>().join(" ");
-        }
-        self.mic_status.clear();
-        if self.settings.mic_mute {
-            if let Err(e) = reg(HK_MIC, &self.settings.mic_hotkey.clone()) {
-                self.mic_status = e;
-            }
-        }
-        self.sound_mute_status.clear();
-        if self.settings.sound_mute {
-            if let Err(e) = reg(HK_MUTE, &self.settings.sound_mute_hotkey.clone()) {
-                self.sound_mute_status = e;
-            }
-        }
-        self.register_fix_hotkeys();
-    }
-
     /// The mic hotkey: mutes or unmutes the default microphones (on a worker thread, COM).
     pub(crate) fn toggle_mic(&mut self) {
         std::thread::spawn(|| {
@@ -190,44 +151,11 @@ impl App {
         });
     }
 
-    /// Layout fix hotkeys; released while a full-screen game is in front, unless Settings says
-    /// they work there too.
-    pub(crate) fn register_fix_hotkeys(&mut self) {
-        if in_windows() {
-            return self.tell(Act::Hotkeys);
-        }
-        for id in HK_FIX {
-            unsafe {
-                let _ = UnregisterHotKey(Some(self.hwnd), id);
-            }
-        }
-        self.fix_status.clear();
-        if !self.settings.layout_fix || (self.fix_suspended && !self.settings.fix_in_games) {
-            return;
-        }
-        let mut taken = Vec::new();
-        for (id, spec) in HK_FIX.iter().zip(self.settings.fix_hotkeys.clone()) {
-            let ok = parse_hotkey(&spec).map(|(m, vk)| unsafe { RegisterHotKey(Some(self.hwnd), *id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk) }.is_ok()).unwrap_or(false);
-            if !ok {
-                taken.push(spec);
-            }
-        }
-        if !taken.is_empty() {
-            self.fix_status = fill("In use by another app (radd?): {}", &[&taken.join(", ")]);
-            paths::log(&format!("layout fix: {}", self.fix_status));
-            // Otherwise the shortcut just does nothing and the owner can't tell why.
-            if !self.fix_taken_told && self.osd.is_some() {
-                self.fix_taken_told = true;
-                self.warn(&fill("{} is used by another app (radd?). Close it and LiteTray's layout fix takes over.", &[&taken.join(", ")]));
-            }
-        }
-    }
-
     pub(crate) fn sync_foreground_hook(&mut self) {
         if in_windows() {
             return;
         }
-        let need = self.settings.layout_fix || self.sonar_kept || self.pomodoro.is_running();
+        let need = self.settings.layout_fix || self.sonar_kept || self.pomodoro.is_running() || self.held.contains(&Held::Taken);
         if need && self.fg_hook.is_none() {
             let h = unsafe {
                 windows::Win32::UI::Accessibility::SetWinEventHook(
@@ -256,6 +184,8 @@ impl App {
     }
 
     pub(crate) fn on_foreground_change(&mut self) {
+        // A shortcut was taken: the program that had it may be gone.
+        self.claim_keys();
         // Sonar's Device Manager was opened, or left.
         if self.sonar_kept && sonar::gg_in_front() != self.gg_in_front {
             self.gg_in_front = !self.gg_in_front;
@@ -276,9 +206,6 @@ impl App {
             if self.pomodoro.is_running() {
                 self.tick_pomodoro();
             }
-        } else if self.settings.layout_fix && !self.fix_status.is_empty() && (!full || self.settings.fix_in_games) {
-            // A shortcut was taken (radd running): claim it once the other app lets go.
-            self.register_fix_hotkeys();
         }
     }
 
@@ -538,6 +465,7 @@ impl App {
         self.ai_prompt_status.clear();
         self.city_search_status.clear();
         self.found.clear();
+        self.word = None;
         self.update_status = self.update.as_ref().map(available).unwrap_or_default();
         self.usage_status = if usage::running() { measuring() } else { String::new() };
         self.register_hotkeys();

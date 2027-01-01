@@ -5,7 +5,8 @@ import { Prefs, Custom } from "settings_state.slint";
 import { Tone, Toggle, IconButton } from "settings_parts.slint";
 import { Board, Panes } from "settings_board.slint";
 import { Pages, LiveNav } from "settings_nav.slint";
-import { Room, GeneralPage, SoundPage, DisplayPage, BatteriesPage, PrayerPage, PomodoroPage, KeyboardPage, IntegrationsPage } from "settings_pages.slint";
+import { Room, GeneralPage, SoundPage, DisplayPage, BatteriesPage, PrayerPage, PomodoroPage, IntegrationsPage } from "settings_pages.slint";
+import { ShortcutsPage } from "settings_shortcuts.slint";
 import { CustomisePage } from "settings_customise.slint";
 export { Prefs, Custom, Panes }
 
@@ -72,7 +73,6 @@ export component SettingsWindow inherits Window {
             // The tool's own switch, in the same place on every page that has one.
             if root.page == 4: Named { layout-order: Dir.at(2); text: Prefs.prayer && Prefs.prayer-hidden ? @tr("On, hidden from the taskbar") : @tr("On the taskbar"); Toggle { layout-order: Dir.at(1); label: @tr("Show the next prayer on the taskbar"); checked <=> Prefs.prayer; toggled => { Prefs.prayer-toggled(self.checked); } } }
             if root.page == 5: Named { layout-order: Dir.at(3); text: Prefs.pomodoro && Prefs.pomodoro-hidden ? @tr("On, hidden from the taskbar") : @tr("On the taskbar"); Toggle { layout-order: Dir.at(1); label: @tr("Show the timer on the taskbar"); checked <=> Prefs.pomodoro; toggled => { Prefs.pomodoro-toggled(self.checked); } } }
-            if root.page == 6: Named { layout-order: Dir.at(4); text: @tr("Shortcuts"); Toggle { layout-order: Dir.at(1); label: @tr("Fix text typed in the wrong layout"); checked <=> Prefs.layout-fix; toggled => { Prefs.layout-fix-toggled(self.checked); } } }
         }
         ScrollView {
             y: 66px;
@@ -93,7 +93,7 @@ export component SettingsWindow inherits Window {
                         if root.page == 3: BatteriesPage { }
                         if root.page == 4: PrayerPage { }
                         if root.page == 5: PomodoroPage { }
-                        if root.page == 6: KeyboardPage { }
+                        if root.page == 6: ShortcutsPage { }
                         if root.page == 7: IntegrationsPage { }
                         if root.page == 8: CustomisePage { }
                     }

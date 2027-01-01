@@ -30,6 +30,43 @@ pub fn exe_icon(path: &str, size: i32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// A picture file's pixels (PNG, ICO, JPEG, ...: what Windows reads), at `size` physical pixels:
+/// premultiplied RGBA, the picture in the middle when it isn't square. Of the several sizes an ICO
+/// holds the one that fits best is taken.
+pub fn picture(data: &[u8], size: i32) -> Option<(u32, u32, Vec<u8>)> {
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    let target = size.max(1) as u32;
+    let sound = |f: &IWICBitmapFrameDecode| unsafe {
+        let (mut w, mut h) = (0, 0);
+        f.GetSize(&mut w, &mut h).ok()?;
+        ((1..=2048).contains(&w) && (1..=2048).contains(&h)).then_some((w, h))
+    };
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = wic.CreateStream().ok()?;
+        stream.InitializeFromMemory(data).ok()?;
+        let decoder = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frames = (0..decoder.GetFrameCount().ok()?.min(32)).filter_map(|i| decoder.GetFrame(i).ok()).filter_map(|f| Some((sound(&f)?, f)));
+        // The smallest that is large enough, or else the largest.
+        let ((w, h), frame) = frames.min_by_key(|((w, _), _)| if *w >= target { *w } else { 1 << 20 | (4096 - *w) })?;
+        let plain = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPRGBA, &frame).ok()?;
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        plain.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
+        let side = w.max(h);
+        if w != h {
+            let mut square = vec![0u8; (side * side * 4) as usize];
+            let (x, y) = ((side - w) / 2, (side - h) / 2);
+            for row in 0..h {
+                let (from, to) = ((row * w * 4) as usize, (((y + row) * side + x) * 4) as usize);
+                square[to..to + (w * 4) as usize].copy_from_slice(&px[from..from + (w * 4) as usize]);
+            }
+            px = square;
+        }
+        Some((target, target, if side == target { px } else { resize_premul(&px, side, side, target, target) }))
+    }
+}
+
 /// The name an exe gives itself (its FileDescription, what Task Manager shows).
 pub fn exe_description(path: &str) -> Option<String> {
     use windows::core::w;
@@ -212,6 +249,22 @@ mod tests {
         let root = std::env::var("SystemRoot").unwrap();
         assert_eq!(super::exe_description(&format!(r"{root}\explorer.exe")).as_deref(), Some("Windows Explorer"));
         assert_eq!(super::exe_description(r"C:\not\there.exe"), None);
+    }
+
+    #[test]
+    fn a_picture_file_is_read_at_any_size() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let logo = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/litetray_64.png")).unwrap();
+        for target in [20, 64, 90] {
+            let (w, h, px) = super::picture(&logo, target).unwrap();
+            assert_eq!((w, h, px.len()), (target as u32, target as u32, (target * target * 4) as usize));
+            assert!(px.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
+            assert!(px.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+        }
+        assert!(super::picture(b"<html>not found</html>", 32).is_none());
+        assert!(super::picture(&logo[..40], 32).is_none());
     }
 
     #[test]

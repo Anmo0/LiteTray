@@ -62,7 +62,11 @@ fn enqueue_icon(path: String, px: u32, priority: bool) {
                 }
             };
             let Some((path, px)) = next else { break };
-            let loaded = litetray::appicon::exe_icon(&path, px as i32)
+            let read = match path.strip_prefix(FILE_ICON) {
+                Some(file) => std::fs::read(file).ok().and_then(|d| litetray::appicon::picture(&d, px as i32)),
+                None => litetray::appicon::exe_icon(&path, px as i32),
+            };
+            let loaded = read
                 .map(|(w, h, buf)| slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&buf, w, h));
             post(move |a| a.on_icon_ready(path, px, loaded));
         }
@@ -74,6 +78,17 @@ fn enqueue_icon(path: String, px: u32, priority: bool) {
     });
 }
 
+/// In front of a path: the icon isn't the one Windows has for that file, the file is the icon.
+pub(crate) const FILE_ICON: &str = "picture:";
+
+/// What there is of an icon.
+pub(crate) enum Icon {
+    Here(slint::Image),
+    Coming,
+    /// There is none, or what it belongs to is gone.
+    None,
+}
+
 /// App icons for the volume rows, cached by `(exe_path, physical_px)`.
 /// Executable paths and FileDescriptions are resolved on the audio thread (`AppSession`) so the
 /// UI thread never runs `OpenProcess`, Toolhelp snapshots or `GetFileVersionInfoW`.
@@ -81,6 +96,8 @@ fn enqueue_icon(path: String, px: u32, priority: bool) {
 pub(crate) struct IconCache {
     images: RefCell<HashMap<(String, u32), slint::Image>>,
     pending: RefCell<HashSet<(String, u32)>>,
+    /// Those there is nothing to show for (`of_path` only).
+    none: RefCell<HashSet<(String, u32)>>,
 }
 
 impl IconCache {
@@ -106,6 +123,32 @@ impl IconCache {
         slint::Image::default()
     }
 
+    /// The icon of a file, a folder or a program of the Start menu, `size` large at a scale of 1.
+    pub(crate) fn of_path(&self, path: &str, size: f32, scale: f32) -> Icon {
+        let key = (path.to_string(), (size * scale.max(1.0)).round() as u32);
+        if let Some(img) = self.images.borrow().get(&key) {
+            return Icon::Here(img.clone());
+        }
+        if self.none.borrow().contains(&key) {
+            return Icon::None;
+        }
+        if self.pending.borrow_mut().insert(key.clone()) {
+            enqueue_icon(key.0, key.1, false);
+        }
+        Icon::Coming
+    }
+
+    /// This one may be another now.
+    pub(crate) fn forget(&self, path: &str) {
+        self.images.borrow_mut().retain(|k, _| k.0 != path);
+        self.none.borrow_mut().retain(|k| k.0 != path);
+    }
+
+    /// What wasn't there may be back.
+    pub(crate) fn look_again(&self) {
+        self.none.borrow_mut().clear();
+    }
+
     /// Prewarms icons for up to `limit` sessions at `scale` (priority first).
     pub(crate) fn prewarm(&self, sessions: &[litetray::audio::AppSession], scale: f32, limit: usize) {
         for (i, s) in sessions.iter().take(limit).enumerate() {
@@ -118,7 +161,7 @@ impl IconCache {
     pub(crate) fn finish(&self, path: String, px: u32, buf: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>) -> bool {
         let key = (path, px);
         self.pending.borrow_mut().remove(&key);
-        let Some(buf) = buf else { return false };
+        let Some(buf) = buf else { return self.none.borrow_mut().insert(key) };
         let mut images = self.images.borrow_mut();
         if images.len() > 256 {
             images.clear();

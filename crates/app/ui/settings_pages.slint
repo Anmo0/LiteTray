@@ -6,7 +6,6 @@ import { Drop } from "from_right.slint";
 import { Slider, Switch, Button, LineEdit, SpinBox, Palette } from "std-widgets.slint";
 import { Prefs } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, Shine, SliderLine, Follow, Keys, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Card, Divider, Row, GroupTitle, Note, PickRow, IconButton, Minutes, Level } from "settings_parts.slint";
-import { ShortcutList } from "settings_board.slint";
 
 export global Room {
     // The width a page has, and whether that makes two columns.
@@ -134,6 +133,19 @@ export component Look inherits Rectangle {
             }
         }
     }
+}
+
+// A tool's shortcut on the tool's own page. It is changed in one place only: on Shortcuts.
+component KeysNow inherits VerticalLayout {
+    in property <[string]> keys;
+    alignment: center;
+    if root.keys.length > 0: Keys { keys: root.keys; }
+    if root.keys.length == 0: Text { text: @tr("Not set"); font-size: 13px; color: Tone.dim; vertical-alignment: center; }
+}
+
+component ChangeKeys inherits Button {
+    text: @tr("Change");
+    clicked => { Prefs.page = 6; }
 }
 
 // ===== General =====
@@ -307,9 +319,9 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Hotkey for the next setup");
-                        description: Prefs.hotkey-status != "" ? Prefs.hotkey-status : @tr("For example Ctrl+Alt+S or F13.");
-                        hk := LineEdit { width: 120px; text: Prefs.hotkey; accepted => { Prefs.apply-hotkey(self.text); } }
-                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-hotkey(hk.text); } }
+                        description: Prefs.keys[0].bad ? Prefs.keys[0].note : "";
+                        KeysNow { keys: Prefs.keys[0].keys; }
+                        ChangeKeys { layout-order: Dir.at(1); }
                     }
                     Divider { }
                     Row {
@@ -355,15 +367,14 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Mute it with a hotkey");
-                        description: Prefs.sound-mute-status != "" ? Prefs.sound-mute-status : @tr("Mutes or unmutes Windows sound from anywhere, even in a game.");
+                        description: Prefs.keys[1].bad ? Prefs.keys[1].note : @tr("Mutes or unmutes Windows sound from anywhere, even in a game.");
                         Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.sound-mute; toggled => { Prefs.sound-mute-toggled(self.checked); } }
                     }
                     if Prefs.sound-mute: Divider { }
                     if Prefs.sound-mute: Row {
                         title: @tr("Hotkey");
-                        description: @tr("For example Ctrl+Alt+V or F14.");
-                        smk := LineEdit { width: 120px; text: Prefs.sound-mute-hotkey; accepted => { Prefs.apply-sound-mute-hotkey(self.text); } }
-                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-sound-mute-hotkey(smk.text); } }
+                        KeysNow { keys: Prefs.keys[1].keys; }
+                        ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
             }
@@ -372,15 +383,15 @@ export component SoundPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Mute it with a hotkey");
-                        description: Prefs.mic-status != "" ? Prefs.mic-status : @tr("Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.");
+                        description: Prefs.keys[2].bad ? Prefs.keys[2].note : @tr("Works anywhere, even in a game. The tray icon turns into a red microphone while it's muted.");
                         Toggle { label: @tr("Mute it with a hotkey"); checked <=> Prefs.mic-mute; toggled => { Prefs.mic-mute-toggled(self.checked); } }
                     }
                     if Prefs.mic-mute: Divider { }
                     if Prefs.mic-mute: Row {
                         title: @tr("Hotkey");
                         description: @tr("For the default microphones, the one Discord uses included.");
-                        mk := LineEdit { width: 120px; text: Prefs.mic-hotkey; accepted => { Prefs.apply-mic-hotkey(self.text); } }
-                        Button { layout-order: Dir.at(1); text: @tr("Apply"); clicked => { Prefs.apply-mic-hotkey(mk.text); } }
+                        KeysNow { keys: Prefs.keys[2].keys; }
+                        ChangeKeys { layout-order: Dir.at(1); }
                     }
                 }
             }
@@ -428,17 +439,15 @@ export component DisplayPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Brighter or darker with a shortcut");
-                        description: Prefs.bright-status != "" ? Prefs.bright-status : @tr("Works from anywhere.");
-                        if Prefs.bright-keys: VerticalLayout { alignment: center; Keys { keys: Prefs.bright-shown; } }
-                        Toggle { layout-order: Dir.at(1); label: @tr("Brighter or darker with a shortcut"); checked <=> Prefs.bright-keys; toggled => { Prefs.bright-keys-toggled(self.checked); } }
+                        description: Prefs.keys[3].bad ? Prefs.keys[3].note : (Prefs.keys[4].bad ? Prefs.keys[4].note : @tr("Works from anywhere."));
+                        Toggle { label: @tr("Brighter or darker with a shortcut"); checked <=> Prefs.bright-keys; toggled => { Prefs.bright-keys-toggled(self.checked); } }
                     }
                     if Prefs.bright-keys: Divider { }
                     if Prefs.bright-keys: Row {
                         title: @tr("Its keys");
                         description: @tr("Brighter first, then darker.");
-                        up := LineEdit { width: 116px; text: Prefs.bright-up; accepted => { Prefs.apply-bright-keys(up.text, down.text); } }
-                        down := LineEdit { layout-order: Dir.at(1); width: 124px; text: Prefs.bright-down; accepted => { Prefs.apply-bright-keys(up.text, down.text); } }
-                        Button { layout-order: Dir.at(2); text: @tr("Apply"); clicked => { Prefs.apply-bright-keys(up.text, down.text); } }
+                        KeysNow { keys: Prefs.bright-shown; }
+                        ChangeKeys { layout-order: Dir.at(1); }
                     }
                     if Prefs.bright-keys: Divider { }
                     if Prefs.bright-keys: Row {
@@ -741,44 +750,6 @@ export component PomodoroPage inherits VerticalLayout {
                     }
                 }
             }
-        }
-    }
-}
-
-// ===== Keyboard =====
-export component KeyboardPage inherits Columns {
-    a: first.preferred-height;
-    b: other.preferred-height;
-    first := Stack {
-        Group {
-            title: @tr("What it does");
-            Panel {
-                LayoutSample { }
-                Rectangle { height: 4px; }
-                Text { horizontal-alignment: Dir.start; text: @tr("Typed in the wrong layout? Select the text and press a shortcut. It is retyped, and the keyboard switches too."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
-            }
-        }
-    }
-    other := Stack {
-        second: true;
-        after: first.preferred-height;
-        Group {
-            title: @tr("Shortcuts");
-            Card {
-                VerticalLayout { padding-top: 6px; padding-bottom: 6px; ShortcutList { pad: 18px; } }
-            }
-            if Prefs.fix-status != "": Note { text: Prefs.fix-status; color: Tone.red; }
-        }
-        if Prefs.layout-fix: Group {
-            title: @tr("In games");
-            Card {
-                Row {
-                    title: @tr("Work in games too");
-                    description: @tr("When off, the game gets the shortcuts. When on, they fix text in games that can copy and paste.");
-                    Toggle { label: @tr("Work in games too"); checked <=> Prefs.fix-in-games; toggled => { Prefs.fix-in-games-toggled(self.checked); } }
-                }
-            }
-            if Prefs.fix-in-games: Note { text: @tr("LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules."); }
         }
     }
 }

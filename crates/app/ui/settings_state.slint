@@ -14,7 +14,10 @@ export struct AppRow { pid: int, name: string, volume: float, muted: bool, icon:
 export struct MonitorRow { name: string, level: int }
 // One time of the day's prayers, sunrise included (`minor`).
 export struct PrayerTime { name: string, time: string, next: bool, past: bool, minor: bool }
-export struct Shortcut { name: string, keys: [string] }
+// A shortcut of LiteTray's. `said`: its keys in words; `keys`: to draw, or while `taking` those held
+// down now. `allowed`: its tool is on. `changed`: not as it came. `offer`: the keys just pressed are
+// another shortcut's, which could give them up.
+export struct KeyRow { id: int, name: string, said: string, keys: [string], note: string, bad: bool, on: bool, allowed: bool, changed: bool, taking: bool, offer: bool }
 // What a page has to say right now, for the sidebar. tone: 0 plain, 1 good (charging, a break),
 // 2 needs a look (low), 3 focus. level: 0 to 1, or below 0 when there's nothing to measure.
 export struct LiveInfo { text: string, tone: int, level: float }
@@ -23,7 +26,7 @@ export global Prefs {
     // ---- How the window looks ----
     // 0 live sidebar, 1 home board (Customise > Glass and window).
     in-out property <int> style;
-    // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Keyboard, 7 Integrations,
+    // 0 General, 1 Sound, 2 Display, 3 Batteries, 4 Prayer, 5 Pomodoro, 6 Shortcuts, 7 Integrations,
     // 8 Customise;
     // -1 the home board (board look only).
     in-out property <int> page: 1;
@@ -53,18 +56,10 @@ export global Prefs {
     callback setup-picked(int);
     in property <[string]> devices;
     in-out property <[SetupEdit]> setups;
-    in-out property <string> hotkey;
-    in property <string> hotkey-status;
     in-out property <bool> mic-mute;
-    in-out property <string> mic-hotkey;
-    in property <string> mic-status;
     callback mic-mute-toggled(bool);
-    callback apply-mic-hotkey(string);
     in-out property <bool> sound-mute;
-    in-out property <string> sound-mute-hotkey;
-    in property <string> sound-mute-status;
     callback sound-mute-toggled(bool);
-    callback apply-sound-mute-hotkey(string);
     in-out property <bool> headset-switch;
     in property <[string]> headset-devices;
     in-out property <int> headset-device;
@@ -90,7 +85,6 @@ export global Prefs {
     callback setup-changed(int, SetupEdit);
     callback move-setup(int, int);
     callback delete-setup(int);
-    callback apply-hotkey(string);
 
     // ---- Display ----
     // The first monitor that answers, -1 with none.
@@ -107,14 +101,10 @@ export global Prefs {
     // The shortcuts for brighter and darker, and how far one press goes (an index into the steps
     // offered). `bright-shown`: both as keys to press.
     in-out property <bool> bright-keys: true;
-    in-out property <string> bright-up: "Ctrl+Alt+Up";
-    in-out property <string> bright-down: "Ctrl+Alt+Down";
     in property <[string]> bright-shown: ["Ctrl", "Alt", "↑ ↓"];
-    in property <string> bright-status;
     in property <[string]> bright-steps: ["5%", "10%", "20%", "25%"];
     in-out property <int> bright-step: 1;
     callback bright-keys-toggled(bool);
-    callback apply-bright-keys(string, string);
     callback bright-step-changed(int);
 
     // ---- Batteries ----
@@ -191,12 +181,22 @@ export global Prefs {
     in-out property <bool> pomodoro-sound;
     callback pomodoro-sound-toggled(bool);
 
-    // ---- Keyboard ----
+    // ---- Shortcuts ----
+    // 0 next setup, 1 mute the sound, 2 mute the microphone, 3 brighter, 4 darker, 5 to 8 the layout
+    // fix: the selected text, to Arabic, to English, undo.
+    in property <[KeyRow]> keys;
+    in property <int> keys-on;
+    in property <int> keys-failing;
+    // One of them is another program's.
+    in property <bool> keys-taken;
+    callback key-pressed(int);
+    callback key-left();
+    callback key-cleared(int);
+    callback key-original(int);
+    callback key-offer-taken(int);
+    callback keys-looked-at();
     in-out property <bool> layout-fix;
     in-out property <bool> fix-in-games;
-    in property <[Shortcut]> shortcuts;
-    // Why a shortcut isn't working; empty when all are.
-    in property <string> fix-status;
     callback layout-fix-toggled(bool);
     callback fix-in-games-toggled(bool);
 
@@ -255,6 +255,10 @@ export global Prefs {
 export struct Part { id: int, icon: string, title: string, description: string, shown: bool }
 // A piece of such a thing that can be left out on its own.
 export struct PartChip { part: int, id: int, text: string, shown: bool }
+// A button of the user's own in the menu. `gone`: what it opens isn't there any more.
+export struct OwnPart { id: int, name: string, target: string, icon: image, has-icon: bool, symbol: string, shown: bool, gone: bool }
+// A program to make one of.
+export struct ProgramRow { n: int, name: string, icon: image, has-icon: bool }
 // A kind of message. `time`: how long it stays, or empty when Windows decides.
 export struct MessageKind { id: int, icon: string, title: string, description: string, shown: bool, time: string, shortest: bool, longest: bool }
 // Where the tiles of a board stand, by tile (settings_board.slint); a column below 0: not there.
@@ -277,6 +281,26 @@ export global Custom {
     callback show(int, int, bool);
     callback move(int, int, int);
     callback chip-toggled(int, bool);
+    // The user's own buttons: list 4. `adding`: 0 nothing, 1 a program, 2 a website.
+    in property <[OwnPart]> own;
+    // How many of them the menu shows.
+    in property <int> own-shown;
+    in property <bool> own-full;
+    in-out property <int> adding;
+    in property <[ProgramRow]> programs;
+    in property <string> programs-note;
+    in property <string> own-note;
+    // The name of the one taken off last.
+    in property <string> own-removed;
+    // 1 a program, 2 a website, 3 a folder; 0 never mind.
+    callback own-add(int);
+    callback own-browse();
+    callback own-query(string);
+    callback own-program(int);
+    callback own-site(string);
+    callback own-renamed(int, string);
+    callback own-removed-pressed(int);
+    callback own-back();
 
     // The menu as it would open now, for its picture: the panes from the top down, and the parts
     // in them (setups, outputs, apps, awake, apollo).
