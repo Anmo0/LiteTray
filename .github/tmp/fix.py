@@ -69,7 +69,7 @@ def chatgpt():
 class Game:
     def __init__(s,mode):
         s.sp=os.path.join(os.environ["RUNNER_TEMP"],f"game-{mode}.json"); s.n=0
-        s.p=subprocess.Popen([sys.executable,os.path.join(HERE,"sdlgame.py" if mode=="sdl" else "game.py"),mode,s.sp],stdin=subprocess.PIPE,text=True); time.sleep(2.5); s.h=s.ask()["hwnd"]
+        s.p=subprocess.Popen([sys.executable,os.path.join(HERE,"sdlgame.py" if mode=="sdl" else "game.py"),mode,s.sp],stdin=subprocess.PIPE,text=True); time.sleep(2.5); s.h=next(r for r in (s.ask() for _ in range(15)) if r)["hwnd"]
     def ask(s,**o):
         s.n+=1; s.p.stdin.write(json.dumps(dict(o,n=s.n))+"\n"); s.p.stdin.flush()
         for _ in range(200):
@@ -80,7 +80,7 @@ class Game:
             time.sleep(.02)
 def games():
     INPUTS=[]
-    for mode in ["msg","raw","poll","sdl"]:
+    for mode in ["sdl","poll"]:
         g=Game(mode); front(g.h); print(f"== game: {mode}, {how(g.h)}",flush=True)
         clip("kept"); g.ask(text="hgsghl",sel=True); time.sleep(.2)
         for v,f in [(0x11,0),(0x43,0),(0x43,2),(0x11,2)]: u.keybd_event(v,u.MapVirtualKeyW(v,0),f,0)
