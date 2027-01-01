@@ -896,7 +896,7 @@ msgstr "يعمل داخل الألعاب أيضًا"
 msgid "When off, the game gets the shortcuts. When on, they fix text in games that can copy and paste."
 msgstr "عند إيقافه تصل الاختصارات إلى اللعبة. وعند تشغيله تصحح النص في الألعاب التي تقبل النسخ واللصق."
 
-msgid "LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules first."
+msgid "LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules."
 msgstr "يضغط LiteTray الزرين Ctrl+C و Ctrl+V بدلًا منك. بعض الألعاب على الإنترنت لا تسمح ببرامج تضغط الأزرار، فراجع قوانين لعبتك أولًا."
 
 msgid "Fix the selected text"

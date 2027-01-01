@@ -302,3 +302,10 @@ On GitHub's Windows machine, v2.4.0 beside the new build. ChatGPT itself can't b
 | Keys from window messages | the game gets Ctrl+K, as in v2.4.0 | converted in about 0.33 s, undone, clipboard kept |
 | Raw input, ordinary messages off | the same | the same |
 | Keys looked at once a frame (60 a second) | the same | the same; the game also sees the Ctrl+K itself. Ctrl+C with no pause between its keys was never seen, so in a game each key is held for two frames. |
+| SDL (pygame), full screen | the same | the same; "select the text first" shows over the game |
+
+| Check | Result |
+|---|---|
+| The switch in Settings, both languages and looks | Followed at once by the game in front, on and off. Off for anyone who updates. |
+| Idle, one minute, v2.4.0 / new / new with the switch on | 0.0110 / 0.0106 / 0.0108% of one core; 2.52 / 2.47 / 2.51 MB committed |
+| Not checked | The real ChatGPT app and any real game. A game run as administrator (LiteTray says it can't type there), one whose chat can't select, copy or paste, and one that refuses keys sent by programs stay out of reach. |
