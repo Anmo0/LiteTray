@@ -143,7 +143,7 @@ def undo(*modes):
                 if mid==full: a.say(f"{label}: NOT CONVERTED"); bad.append((mode,name,label)); return
                 if typed: g.ask(type=typed)
                 mid2=g.ask()["text"]; t=act(0x11,0x10,0x5A); r=until(mid2,t,3+len(conv)*.075); ms=(r["t"]-t)*1000; time.sleep(.6); end=g.ask(); held=[hex(v) for v in (0x10,0x11,0x12) if u.GetAsyncKeyState(v)&0x8000]
-                want=full+typed if not twice else mid2; ok=end["text"]==want and not held and clip()=="kept"
+                want=full+typed if not (typed and "noall" in mode) else mid2; ok=end["text"]==want and not held and clip()=="kept"
                 a.say(f"{label}: converted {conv_ms:.0f} ms, undone {ms if end['text']!=mid2 else 0:.0f} ms, {'ok' if ok else 'WRONG'}"+("" if ok else f" text {end['text'][:80]!r} want {want[:80]!r} held {held} clip {clip()!r}"))
                 if not ok: bad.append((mode,name,label))
             go("6 letters","hgsghl"); go("100 letters",words(100))
