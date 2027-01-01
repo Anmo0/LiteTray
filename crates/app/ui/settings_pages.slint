@@ -7,7 +7,6 @@ import { Slider, Switch, Button, LineEdit, SpinBox, Palette } from "std-widgets.
 import { Prefs } from "settings_state.slint";
 import { Tone, Glyph, Value, Small, Body, Press, Toggle, Rule, Shine, SliderLine, Follow, Keys, Gauge, Ring, FocusRing, DayLine, SetupChips, PomodoroButtons, LayoutSample, Card, Divider, Row, GroupTitle, Note, PickRow, IconButton, Minutes, Level } from "settings_parts.slint";
 import { ShortcutList } from "settings_board.slint";
-import { GlassCard } from "glass_picker.slint";
 
 export global Room {
     // The width a page has, and whether that makes two columns.
@@ -22,7 +21,7 @@ export global Room {
 
 // A list to pick from that says so while nothing is picked, instead of an empty box. The list
 // itself jumps to its first entry whenever its entries are set again; here only a pick counts.
-component Choice inherits Rectangle {
+export component Choice inherits Rectangle {
     in property <[string]> model;
     in property <string> empty;
     in-out property <int> current-index: -1;
@@ -39,13 +38,13 @@ component Choice inherits Rectangle {
 }
 
 // Two stacks of groups, side by side or one after the other. Give `a` and `b` their heights.
-component Columns inherits Rectangle {
+export component Columns inherits Rectangle {
     in property <length> a;
     in property <length> b;
     height: Room.two ? max(root.a, root.b) : root.a + (root.b > 0px ? Room.gap + root.b : 0px);
 }
 
-component Stack inherits VerticalLayout {
+export component Stack inherits VerticalLayout {
     in property <length> after;
     in property <bool> second;
     width: Room.column;
@@ -55,7 +54,7 @@ component Stack inherits VerticalLayout {
     alignment: start;
 }
 
-component Group inherits VerticalLayout {
+export component Group inherits VerticalLayout {
     in property <string> title;
     spacing: 8px;
     if root.title != "": GroupTitle { text: root.title; }
@@ -71,7 +70,7 @@ component Panel inherits Card {
 }
 
 // A look, chosen from pictures of it where there is room for them, or else from a list.
-component Look inherits Rectangle {
+export component Look inherits Rectangle {
     in property <string> title;
     in property <string> description;
     in property <[string]> names;
@@ -167,35 +166,15 @@ export component GeneralPage inherits Columns {
                     description: @tr("Windows decides which ones stay in view.");
                     Button { text: @tr("Choose in Windows"); clicked => { Prefs.open-tray-settings(); } }
                 }
-                Divider { }
-                Row {
-                    title: @tr("Countdown size");
-                    description: @tr("The prayer and Pomodoro times on the taskbar.");
-                    Drop { width: 130px; model: [@tr("Normal"), @tr("Large"), @tr("Larger")]; current-index <=> Prefs.counter-size; selected => { Prefs.counter-size-changed(self.current-index); } }
-                }
             }
         }
         Group {
-            title: @tr("Messages on the screen");
+            title: @tr("Make it yours");
             Card {
-                Look {
-                    title: @tr("Style");
-                    description: @tr("Volume, microphone and brightness. Pick one to see it.");
-                    names: ["LiteTray", @tr("Clear glass"), @tr("Colour glass"), @tr("Ring"), @tr("Capsule")];
-                    pictures: [@image-url("looks/notice-0.png"), @image-url("looks/notice-1.png"), @image-url("looks/notice-2.png"), @image-url("looks/notice-3.png"), @image-url("looks/notice-4.png")];
-                    current <=> Prefs.notice-style;
-                    picked(i) => { Prefs.notice-style-changed(i); }
-                }
-                Divider { }
                 Row {
-                    title: @tr("Use it for every message");
-                    description: @tr("Battery and updates too, instead of Windows notifications.");
-                    Toggle { label: @tr("Use it for every message"); checked <=> Prefs.notice-all; toggled => { Prefs.notice-all-toggled(self.checked); } }
-                }
-                Divider { }
-                Row {
-                    title: @tr("Show them on");
-                    Choice { empty: @tr("The main one"); model: Prefs.monitor-names; current-index <=> Prefs.notice-monitor; selected => { Prefs.notice-monitor-changed(self.current-index); } }
+                    title: @tr("Customise LiteTray");
+                    description: @tr("What shows and in which order, how long messages stay, the glass and this window's look.");
+                    Button { text: @tr("Customise"); clicked => { Prefs.page = 8; } }
                 }
             }
         }
@@ -203,24 +182,6 @@ export component GeneralPage inherits Columns {
     other := Stack {
         second: true;
         after: first.preferred-height;
-        Group {
-            title: @tr("Glass");
-            GlassCard { }
-        }
-        Group {
-            title: @tr("This window");
-            Card {
-                Look {
-                    title: @tr("Look");
-                    description: @tr("Both have the same settings.");
-                    names: [@tr("Live sidebar"), @tr("Home board")];
-                    shape: 0.66;
-                    pictures: [@image-url("looks/settings-0.png"), @image-url("looks/settings-1.png")];
-                    current: Prefs.style;
-                    picked(i) => { Prefs.settings-style-changed(i); }
-                }
-            }
-        }
         Group {
             title: @tr("Updates");
             Card {
@@ -466,9 +427,23 @@ export component DisplayPage inherits VerticalLayout {
                 title: @tr("Brightness");
                 Card {
                     Row {
-                        title: @tr("Brighter or darker");
-                        description: @tr("From anywhere, 10% at a time.");
-                        VerticalLayout { alignment: center; Keys { keys: ["Ctrl", "Alt", "↑ ↓"]; } }
+                        title: @tr("Brighter or darker with a shortcut");
+                        description: Prefs.bright-status != "" ? Prefs.bright-status : @tr("Works from anywhere.");
+                        if Prefs.bright-keys: VerticalLayout { alignment: center; Keys { keys: Prefs.bright-shown; } }
+                        Toggle { layout-order: Dir.at(1); label: @tr("Brighter or darker with a shortcut"); checked <=> Prefs.bright-keys; toggled => { Prefs.bright-keys-toggled(self.checked); } }
+                    }
+                    if Prefs.bright-keys: Divider { }
+                    if Prefs.bright-keys: Row {
+                        title: @tr("Its keys");
+                        description: @tr("Brighter first, then darker.");
+                        up := LineEdit { width: 116px; text: Prefs.bright-up; accepted => { Prefs.apply-bright-keys(up.text, down.text); } }
+                        down := LineEdit { layout-order: Dir.at(1); width: 124px; text: Prefs.bright-down; accepted => { Prefs.apply-bright-keys(up.text, down.text); } }
+                        Button { layout-order: Dir.at(2); text: @tr("Apply"); clicked => { Prefs.apply-bright-keys(up.text, down.text); } }
+                    }
+                    if Prefs.bright-keys: Divider { }
+                    if Prefs.bright-keys: Row {
+                        title: @tr("How far one press goes");
+                        Drop { width: 96px; model: Prefs.bright-steps; current-index <=> Prefs.bright-step; selected => { Prefs.bright-step-changed(self.current-index); } }
                     }
                     if Prefs.monitors.length > 1: Divider { }
                     if Prefs.monitors.length > 1: Row {
@@ -532,15 +507,15 @@ export component BatteriesPage inherits Columns {
                             horizontal-stretch: 1;
                             spacing: 2px;
                             Body { text: b.name; }
-                            Small { text: b.in-tray ? b.status : @tr("{}, hidden", b.status); }
+                            Small { text: b.status; }
                         }
                         if b.gauge.level >= 0: Text { layout-order: Dir.at(2); horizontal-alignment: Dir.start; text: b.gauge.level + "%"; font-size: 20px; font-weight: 600; vertical-alignment: center; }
                         Rectangle { layout-order: Dir.at(3); width: 4px; }
-                        Toggle { layout-order: Dir.at(4); label: @tr("Show {} on the taskbar", b.name); checked: b.in-tray; toggled => { Prefs.battery-toggled(i, self.checked); } }
+                        VerticalLayout { layout-order: Dir.at(4); alignment: center; Drop { width: 148px; model: [@tr("Everywhere"), @tr("Not on the taskbar"), @tr("Nowhere")]; current-index: b.place; selected => { Prefs.battery-placed(i, self.current-index); } } }
                     }
                 }
             }
-            if Prefs.batteries.length > 0: Note { text: @tr("Turn one off to keep it off the taskbar."); }
+            if Prefs.batteries.length > 0: Note { text: @tr("Where each one shows: on the taskbar, and in the menu and the card. One that shows nowhere still tells you when it is low."); }
         }
     }
     other := Stack {
@@ -640,6 +615,32 @@ export component PrayerPage inherits VerticalLayout {
                     }
                 }
             }
+            Group {
+                title: @tr("Iqama");
+                Card {
+                    VerticalLayout {
+                        padding: 18px;
+                        padding-top: 12px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { horizontal-alignment: Dir.start; text: @tr("Minutes after the adhan"); font-size: 14px; }
+                            Text { horizontal-alignment: Dir.start; text: @tr("As in your mosque. The countdown on the taskbar and the card go by them."); font-size: 12px; color: Tone.dim; wrap: word-wrap; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for n[i] in Prefs.iqama-names: VerticalLayout {
+                                layout-order: Dir.at(i);
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                spacing: 4px;
+                                Text { horizontal-alignment: center; text: n; font-size: 12px; color: Tone.dim; }
+                                SpinBox { min-width: 74px; preferred-width: 88px; minimum: 1; maximum: 60; value: Prefs.iqama[i]; edited(v) => { Prefs.iqama-changed(i, v); } }
+                            }
+                        }
+                    }
+                }
+            }
         }
         other := Stack {
             second: true;
@@ -649,7 +650,7 @@ export component PrayerPage inherits VerticalLayout {
                 Card {
                     Row {
                         title: @tr("Notice at prayer time");
-                        description: @tr("On the screen for 3 seconds, in the look picked in General.");
+                        description: @tr("On the screen for {} seconds, in the look picked in Customise.", Prefs.prayer-stays);
                         Toggle { label: @tr("Notice at prayer time"); checked <=> Prefs.prayer-notice; toggled => { Prefs.prayer-notice-toggled(self.checked); } }
                     }
                     Divider { }

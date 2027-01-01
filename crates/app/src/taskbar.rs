@@ -21,6 +21,7 @@
 //! Arabic, and what GDI put in its place was hinted for old screens, with jagged, cramped letters.
 
 use litetray_core::readout::{arabic_pieces, Piece};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
@@ -670,6 +671,14 @@ pub fn notify_rect(mon: HMONITOR) -> Option<litetray_core::placement::Rect> {
     }
 }
 
+/// Only the main screen's taskbar gets a strip.
+static MAIN_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Sets that; `Strip::recheck` follows it.
+pub fn main_only(on: bool) {
+    MAIN_ONLY.store(on, Ordering::Relaxed);
+}
+
 unsafe fn taskbars_() -> Vec<HWND> {
     let mut out = Vec::new();
     if let Ok(p) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) {
@@ -688,7 +697,11 @@ unsafe fn taskbars_() -> Vec<HWND> {
 
 /// Brings the strips in line with the taskbars that exist now. True if any strip was created.
 unsafe fn ensure(st: &mut State) -> bool {
-    let bars = if st.items.is_empty() { Vec::new() } else { taskbars_() };
+    let mut bars = if st.items.is_empty() { Vec::new() } else { taskbars_() };
+    if MAIN_ONLY.load(Ordering::Relaxed) {
+        let main = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
+        bars.retain(|b| Some(*b) == main);
+    }
     // Drop strips whose taskbar is gone (or that Explorer destroyed).
     st.strips.retain(|o| {
         let keep = bars.contains(&o.parent) && IsWindow(Some(o.hwnd)).as_bool();

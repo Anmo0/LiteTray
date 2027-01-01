@@ -24,3 +24,4 @@ pub mod glass;
 pub mod readout;
 pub mod http;
 pub mod ws;
+pub mod custom;

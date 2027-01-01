@@ -1,6 +1,7 @@
 //! The tray icon, hotkeys, notices, the right-click menu, Keep Awake, Apollo, the keeper and updates.
 
 use crate::*;
+use litetray_core::custom;
 
 fn available(r: &litetray_core::update::Release) -> String {
     fill("LiteTray {0} is available (you have {1}).", &[&r.version, &env!("LT_VERSION")])
@@ -61,13 +62,13 @@ impl App {
     }
 
     /// The notice goes on the notice monitor (the ZOWIE), found by EDID; primary otherwise.
-    pub(crate) fn notice(&self, text: &str) {
-        self.show_notice(&Notice::new(glyph::INFO, notice::BLUE, text), osd::SHORT_MS);
+    pub(crate) fn notice(&self, about: About, text: &str) {
+        self.say(about, &Notice::new(glyph::INFO, notice::BLUE, text));
     }
 
     /// Something didn't work or needs a hand.
     pub(crate) fn warn(&self, text: &str) {
-        self.show_notice(&Notice::new(glyph::WARNING, notice::AMBER, text), osd::SHORT_MS);
+        self.say(About::Problem, &Notice::new(glyph::WARNING, notice::AMBER, text));
     }
 
     /// The sound went somewhere.
@@ -75,15 +76,15 @@ impl App {
         // The watched headset gets its own picture.
         let headset = !self.settings.headset_name.is_empty() && text.contains(self.settings.headset_name.as_str());
         let n = Notice::new(if headset { device_glyph(batteries::Kind::Headset) } else { glyph::SPEAKER }, notice::BLUE, text);
-        self.show_notice(&if let Some(s) = sub { n.detail(s) } else { n }, osd::SHORT_MS);
+        self.say(About::Sound, &if let Some(s) = sub { n.detail(s) } else { n });
     }
 
     /// Battery and update messages: a Windows notification, or an on-screen notice
     /// when that is chosen in Settings.
-    pub(crate) fn alert(&self, n: Notice, title: &str, text: &str, icon: impl FnOnce() -> Option<HICON>) {
+    pub(crate) fn alert(&self, about: About, n: Notice, title: &str, text: &str, icon: impl FnOnce() -> Option<HICON>) {
         if self.settings.notice_all && self.osd.is_some() {
-            self.show_notice(&n, osd::LONG_MS);
-        } else {
+            self.say(about, &n);
+        } else if self.tells(about) {
             self.tray.notify_with(title, text, icon());
         }
     }
@@ -92,20 +93,20 @@ impl App {
         if in_windows() {
             return self.tell(Act::Notice(n.clone(), ms));
         }
-        let Some(osd) = &self.osd else { return };
-        let (work, dpi) = self.notice_place();
-        osd.show(n, self.settings.notice_style, work, dpi, ms);
+        if let Some(osd) = &self.osd {
+            osd.show(n, self.notice_place(), ms);
+        }
     }
 
-    /// The work area and scale of the notice monitor.
-    pub(crate) fn notice_place(&self) -> (RECT, u32) {
+    /// Where notices show, and in which look.
+    pub(crate) fn notice_place(&self) -> osd::Spot {
         let target = ddc::displays().into_iter().find(|(_, gdi, _)| ddc::edid_of_gdi(gdi).as_deref() == Some(self.settings.notice_monitor.as_str()));
         let h = match target {
             Some((h, _, _)) => h,
             None => unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) },
         };
         let (_, work, dpi) = monitor_info(h);
-        (work, dpi)
+        osd::Spot { style: self.settings.notice_style, place: self.settings.custom.messages.place, work, dpi }
     }
 
 
@@ -127,8 +128,11 @@ impl App {
         if let Err(e) = reg(HK_CYCLE, &self.settings.cycle_hotkey.clone()) {
             self.hotkey_status = e;
         }
-        let _ = reg(HK_BRIGHT_UP, "Ctrl+Alt+Up");
-        let _ = reg(HK_BRIGHT_DOWN, "Ctrl+Alt+Down");
+        self.bright_status.clear();
+        if self.settings.bright_keys {
+            let keys = [(HK_BRIGHT_UP, &self.settings.bright_up), (HK_BRIGHT_DOWN, &self.settings.bright_down)];
+            self.bright_status = keys.iter().filter_map(|(id, spec)| reg(*id, spec).err()).collect::<Vec<_>>().join(" ");
+        }
         self.mic_status.clear();
         if self.settings.mic_mute {
             if let Err(e) = reg(HK_MIC, &self.settings.mic_hotkey.clone()) {
@@ -154,7 +158,7 @@ impl App {
                     Ok(muted) => {
                         a.mic_muted = muted;
                         let n = if muted { Notice::new(glyph::MIC_OFF, notice::RED, tr("Microphone muted")) } else { Notice::new(glyph::MIC, notice::GREEN, tr("Microphone on")) };
-                        a.show_notice(&n, osd::SHORT_MS);
+                        a.say(About::Mute, &n);
                     }
                     Err(e) => a.warn(&e),
                 }
@@ -302,7 +306,7 @@ impl App {
         paths::log(&format!("apollo {on}"));
         self.apollo_busy = true;
         self.apollo_on = on;
-        self.notice(if on { tr("Starting Apollo…") } else { tr("Stopping Apollo…") });
+        self.notice(About::Apps, if on { tr("Starting Apollo…") } else { tr("Stopping Apollo…") });
         std::thread::spawn(move || {
             let r = apollo::set_running(on);
             post(move |a| a.on_apollo(on, r));
@@ -320,7 +324,7 @@ impl App {
                     (true, false) => tr("Apollo didn't start"),
                     (false, true) => tr("Apollo is still running"),
                 };
-                self.notice(text);
+                self.notice(About::Apps, text);
             }
             Err(e) => {
                 paths::log(&format!("apollo: {e}"));
@@ -341,7 +345,7 @@ impl App {
                 match r {
                     Ok(()) => {
                         a.apollo_on = apollo::running();
-                        a.notice(tr("Apollo: use the switch in the panel to start and stop it"));
+                        a.notice(About::Apps, tr("Apollo: use the switch in the panel to start and stop it"));
                     }
                     Err(e) => {
                         paths::log(&format!("apollo setup: {e}"));
@@ -411,12 +415,12 @@ impl App {
                 self.ttb_stuck = true;
                 self.warn(tr("TranslucentTB keeps closing. Tray menu: Restart Explorer"));
             }
-            keeper::Event::WallpaperSaved => self.notice(tr("Wallpaper kept for when Wallpaper Engine is off")),
+            keeper::Event::WallpaperSaved => self.notice(About::Apps, tr("Wallpaper kept for when Wallpaper Engine is off")),
             // After a crash its helper often stays stuck in Explorer (tested 2026-12-01: the new
             // TranslucentTB ran but the taskbar stayed solid until Explorer restarted).
             keeper::Event::TtbRestarted => {
                 self.ttb_stuck = true;
-                self.notice(tr("TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer"));
+                self.notice(About::Apps, tr("TranslucentTB restarted. Taskbar not clear? Tray menu: Restart Explorer"));
             }
         }
     }
@@ -486,7 +490,7 @@ impl App {
                     self.update_told = Some(r.version.clone());
                     let text = fill("Version {} is ready. Right-click the tray icon and choose Update.", &[&r.version]);
                     let n = Notice::new(glyph::UPDATE, notice::BLUE, &fill("LiteTray {} is ready", &[&r.version])).detail(tr("Right-click the tray icon to update"));
-                    self.alert(n, tr("LiteTray update"), &text, || None);
+                    self.alert(About::Update, n, tr("LiteTray update"), &text, || None);
                 }
                 self.update = Some(r);
                 if self.update_now {
@@ -500,7 +504,11 @@ impl App {
             updater::Event::CheckFailed(e) => self.update_status = fill("Couldn't check for updates: {}", &[&e]),
             updater::Event::Downloading(v) => {
                 self.update_status = fill("Downloading {}…", &[&v]);
-                self.show_notice(&Notice::new(glyph::UPDATE, notice::BLUE, &fill("Updating to {}…", &[&v])), osd::SHORT_MS);
+                // Nothing to act on, so it needn't stay as long as the one before it.
+                if self.tells(About::Update) {
+                    let ms = self.settings.custom.messages.ms(About::Update).min(2500);
+                    self.show_notice(&Notice::new(glyph::UPDATE, notice::BLUE, &fill("Updating to {}…", &[&v])), ms);
+                }
             }
             updater::Event::Restarting(_) => {
                 self.exit();
@@ -548,19 +556,22 @@ impl App {
         unsafe {
             let Ok(m) = CreatePopupMenu() else { return };
             let _ = AppendMenuW(m, MF_STRING, MENU_SETTINGS, &wide(tr("Settings")));
-            let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
-            let _ = AppendMenuW(m, flags, MENU_STARTUP, &wide(tr("Start with Windows")));
-            if self.settings.sound_mute {
+            let shown = |i: usize| self.settings.custom.tray.is_shown(i);
+            if shown(custom::TRAY_STARTUP) {
+                let flags = if startup { MF_STRING | MF_CHECKED } else { MF_STRING };
+                let _ = AppendMenuW(m, flags, MENU_STARTUP, &wide(tr("Start with Windows")));
+            }
+            if self.settings.sound_mute && shown(custom::TRAY_SOUND) {
                 let flags = if self.master_muted() { MF_STRING | MF_CHECKED } else { MF_STRING };
                 let label = windows::core::HSTRING::from(format!("{}\t{}", tr("Mute sound"), self.settings.sound_mute_hotkey));
                 let _ = AppendMenuW(m, flags, MENU_MUTE, &label);
             }
-            if self.settings.mic_mute {
+            if self.settings.mic_mute && shown(custom::TRAY_MIC) {
                 let flags = if self.mic_muted { MF_STRING | MF_CHECKED } else { MF_STRING };
                 let label = windows::core::HSTRING::from(format!("{}\t{}", tr("Mute microphone"), self.settings.mic_hotkey));
                 let _ = AppendMenuW(m, flags, MENU_MIC, &label);
             }
-            if self.settings.pomodoro {
+            if self.settings.pomodoro && shown(custom::TRAY_POMODORO) {
                 let label = windows::core::HSTRING::from(self.pomodoro_menu_label());
                 let _ = AppendMenuW(m, MF_STRING, MENU_POMODORO, &label);
                 if self.pomodoro.phase().is_some() {

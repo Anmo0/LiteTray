@@ -121,7 +121,22 @@ pub struct Settings {
     /// Text size (px at 100% scaling) of the prayer and Pomodoro countdowns on the taskbar
     /// (owner, 2026-12-12: larger than the battery percentages). See COUNTER_SIZES.
     pub counter_size: u32,
+    /// What shows, in which order, and how long messages stay (Settings > Customise).
+    pub custom: crate::custom::Custom,
+    /// Battery devices that show nowhere: not on the taskbar, in the menu or on the card. Their
+    /// low-battery message still comes.
+    pub battery_hidden: Vec<String>,
+    /// Shortcuts that make the monitors brighter and darker, and by how many percent.
+    pub bright_keys: bool,
+    pub bright_up: String,
+    pub bright_down: String,
+    pub bright_step: u32,
 }
+
+/// Steps offered for the brightness shortcuts.
+pub const BRIGHT_STEPS: [u32; 4] = [5, 10, 20, 25];
+/// Longest time from an adhan to its iqama that can be set, in minutes.
+pub const MAX_IQAMA_MIN: u32 = 60;
 
 /// Sizes offered for the taskbar countdowns: normal (like the battery text), large, larger.
 pub const COUNTER_SIZES: [u32; 3] = [12, 15, 18];
@@ -190,6 +205,12 @@ impl Default for Settings {
             pomodoro_break: crate::pomodoro::DEFAULT_BREAK_MIN,
             pomodoro_sound: false,
             counter_size: DEFAULT_COUNTER_SIZE,
+            custom: Default::default(),
+            battery_hidden: Vec::new(),
+            bright_keys: true,
+            bright_up: "Ctrl+Alt+Up".into(),
+            bright_down: "Ctrl+Alt+Down".into(),
+            bright_step: 10,
         }
     }
 }
@@ -257,6 +278,9 @@ impl Settings {
         o += &format!("low_battery = {}\n", self.low_battery);
         o += &format!("pomodoro = {}\npomodoro_focus = {}\npomodoro_break = {}\npomodoro_sound = {}\n", self.pomodoro, self.pomodoro_focus, self.pomodoro_break, self.pomodoro_sound);
         o += &format!("counter_size = {}\n", self.counter_size);
+        o += &self.custom.to_text();
+        o += &format!("battery_hidden = {}\n", self.battery_hidden.join(","));
+        o += &format!("bright_keys = {}\nbright_up = {}\nbright_down = {}\nbright_step = {}\n", self.bright_keys, self.bright_up, self.bright_down, self.bright_step);
         for s in &self.setups {
             o += &format!("\n[setup {}]\n", s.name);
             o += &format!("default_id = {}\ndefault_name = {}\n", s.default_output.id, s.default_output.name);
@@ -428,9 +452,19 @@ impl Settings {
                         let i = FIX_KEYS.iter().position(|f| *f == k).unwrap();
                         s.fix_hotkeys[i] = v;
                     }
+                    k if s.custom.read(k, &v) => {}
                     "tray_hidden" => {
                         saw_hidden = true;
                         s.tray_hidden = list(&v);
+                    }
+                    "battery_hidden" => s.battery_hidden = list(&v),
+                    "bright_keys" => s.bright_keys = v != "false",
+                    "bright_up" if !v.is_empty() => s.bright_up = v,
+                    "bright_down" if !v.is_empty() => s.bright_down = v,
+                    "bright_step" => {
+                        if let Some(n) = v.parse::<u32>().ok().filter(|n| BRIGHT_STEPS.contains(n)) {
+                            s.bright_step = n;
+                        }
                     }
                     "tray_batteries" => legacy_tray = Some(list(&v)),
                     _ => {}
@@ -631,6 +665,18 @@ mod tests {
             pomodoro_break: 10,
             pomodoro_sound: true,
             counter_size: 18,
+            custom: {
+                let mut c = crate::custom::Custom::default();
+                c.menu.step(2, -2);
+                c.menu_parts.show(crate::custom::AWAKE, false);
+                c.messages.stay(crate::custom::Kind::Sound, 2);
+                c
+            },
+            battery_hidden: vec!["nova7".into()],
+            bright_keys: false,
+            bright_up: "F16".into(),
+            bright_down: "F17".into(),
+            bright_step: 5,
         }
     }
 
@@ -772,5 +818,17 @@ mod tests {
         assert_eq!(parse_hotkey("Ctrl+"), None);
         assert_eq!(parse_hotkey("Ctrl+F25"), None);
         assert_eq!(parse_hotkey("Hyper+S"), None);
+    }
+
+    /// An update changes nothing for someone who has never arranged anything.
+    #[test]
+    fn a_file_from_before_customising_looks_as_it_did() {
+        let mut old = sample();
+        old.custom = Default::default();
+        (old.battery_hidden, old.bright_keys) = (Vec::new(), true);
+        (old.bright_up, old.bright_down, old.bright_step) = ("Ctrl+Alt+Up".into(), "Ctrl+Alt+Down".into(), 10);
+        let new = ["menu", "tray_menu", "taskbar", "settings_pages", "message", "battery_hidden", "bright_"];
+        let text: String = old.to_text().lines().filter(|l| !new.iter().any(|n| l.starts_with(n))).map(|l| format!("{l}\n")).collect();
+        assert_eq!(Settings::from_text(&text), old);
     }
 }

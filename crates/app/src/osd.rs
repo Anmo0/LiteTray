@@ -1,5 +1,6 @@
-//! On-screen notices, on the notice monitor, in the look picked in Settings > General. They are
-//! painted by `litetray_core::notice` into a window that exists only while a notice shows.
+//! On-screen notices, on the notice monitor, in the look and the place picked in
+//! Settings > Customise. They are painted by `litetray_core::notice` into a window that exists only
+//! while a notice shows.
 //! A notice never activates or takes focus and ignores the mouse, so a full-screen game on
 //! the primary screen is never disturbed.
 //!
@@ -20,12 +21,21 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, TrackMouseEv
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const TIMER_HIDE: usize = 7;
-/// How long a notice stays.
-pub const SHORT_MS: u32 = 2500;
-/// One that asks for something (charge the mouse, take a break) stays longer.
-pub const LONG_MS: u32 = 6000;
-/// A prayer's time has come (owner, 2026-12-24: 3 seconds).
-pub const PRAYER_MS: u32 = 3000;
+/// How long one stays that only shows itself in Settings. The others' times are the user's
+/// (`litetray_core::custom::Messages`).
+pub const LOOK_MS: u32 = 2500;
+
+/// Where notices show, and in which look.
+#[derive(Clone, Copy)]
+pub struct Spot {
+    /// An index into `notice::STYLES`.
+    pub style: u32,
+    /// An index into `custom::PLACES`.
+    pub place: u8,
+    /// The work area and scale of their monitor.
+    pub work: RECT,
+    pub dpi: u32,
+}
 
 /// Shows the notices. It holds nothing itself: what is on screen is kept with its window.
 pub struct Osd(());
@@ -35,18 +45,17 @@ impl Osd {
         Ok(Self(()))
     }
 
-    /// Shows a notice near the bottom centre of `monitor` for `ms`, in look `style` (an index
-    /// into `notice::STYLES`).
-    pub fn show(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32) {
-        if let Err(e) = show_painted(n, style, monitor, dpi, ms, false) {
+    /// Shows a notice for `ms`.
+    pub fn show(&self, n: &Notice, spot: Spot, ms: u32) {
+        if let Err(e) = show_painted(n, spot, ms, false) {
             crate::paths::log(&format!("notice not shown: {e}"));
         }
     }
 
     /// Shows a notice with buttons and keeps it there; `on` gets the index of the one pressed (not
-    /// the cross). False when it can't be shown.
-    pub fn ask(&self, n: &Notice, style: u32, monitor: RECT, dpi: u32, on: fn(usize)) -> bool {
-        ASKED.with(|a| *a.borrow_mut() = Some(Asked { n: n.clone(), style, monitor, dpi, on, since: now_ticks(), seen: None }));
+    /// the cross). Once someone is at the PC it stays for `stays` ms. False when it can't be shown.
+    pub fn ask(&self, n: &Notice, spot: Spot, stays: u32, on: fn(usize)) -> bool {
+        ASKED.with(|a| *a.borrow_mut() = Some(Asked { n: n.clone(), spot, stays, on, since: now_ticks(), seen: None }));
         show_asked()
     }
 
@@ -82,16 +91,15 @@ pub fn dress(clear: Clear, tint: Option<Rgb>) {
     });
 }
 
-/// How long a question stays once someone is at the PC, and how often that is looked at.
-const SEEN_MS: u32 = 20_000;
-const LOOK_MS: u32 = 2000;
+/// How often it is looked at whether someone has seen the question.
+const SEEN_MS: u32 = 2000;
 
 /// The question on screen, or waiting for another notice to leave.
 struct Asked {
     n: Notice,
-    style: u32,
-    monitor: RECT,
-    dpi: u32,
+    spot: Spot,
+    /// How long it stays once someone is at the PC.
+    stays: u32,
     on: fn(usize),
     /// When it first showed, and when the keyboard or mouse was first used after that.
     since: u32,
@@ -108,8 +116,8 @@ fn now_ticks() -> u32 {
 
 /// (Re)shows the question, if there is one. False when there is none or it can't be painted.
 fn show_asked() -> bool {
-    let Some((n, style, monitor, dpi)) = ASKED.with(|a| a.borrow().as_ref().map(|a| (a.n.clone(), a.style, a.monitor, a.dpi))) else { return false };
-    let shown = show_painted(&n, style, monitor, dpi, LOOK_MS, true).is_ok();
+    let Some((n, spot)) = ASKED.with(|a| a.borrow().as_ref().map(|a| (a.n.clone(), a.spot))) else { return false };
+    let shown = show_painted(&n, spot, SEEN_MS, true).is_ok();
     if !shown {
         ASKED.with(|a| a.borrow_mut().take());
     }
@@ -128,7 +136,7 @@ fn asked_long_enough() -> bool {
         if a.seen.is_none() && (used || crate::layout_fix::foreground_is_fullscreen()) {
             a.seen = Some(now_ticks());
         }
-        a.seen.is_some_and(|t| now_ticks().wrapping_sub(t) >= SEEN_MS)
+        a.seen.is_some_and(|t| now_ticks().wrapping_sub(t) >= a.stays)
     })
 }
 
@@ -147,6 +155,8 @@ struct Painted {
     animate: bool,
     /// Where the finished notice's picture goes.
     at: POINT,
+    /// It stands at the top of the screen, and so comes down to its place instead of up.
+    from_top: bool,
     scale: f32,
     shown: Instant,
     leaving: Option<Instant>,
@@ -189,7 +199,8 @@ impl Painted {
         let (come, go) = if self.animate { (part(self.shown, COME_MS), self.leaving.map_or(0.0, |t| part(t, GO_MS))) } else { (1.0, 0.0) };
         // Quick at first, then settling.
         let come = 1.0 - (1.0 - come).powi(3);
-        let y = self.at.y + ((1.0 - come) * 18.0 * self.scale) as i32 + (go * go * 10.0 * self.scale) as i32;
+        let way = ((1.0 - come) * 18.0 * self.scale) as i32 + (go * go * 10.0 * self.scale) as i32;
+        let y = self.at.y + if self.from_top { -way } else { way };
         let there = (come * (1.0 - go) * 1.6).min(1.0);
         if let Some(dib) = &self.dib {
             put_dib(self.hwnd, dib, self.dib_size.0, self.dib_size.1, self.at.x, y, (there * 255.0) as u8)?;
@@ -314,17 +325,18 @@ fn close_painted() {
     }
 }
 
-fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: bool) -> windows::core::Result<()> {
+fn show_painted(n: &Notice, spot: Spot, ms: u32, asks: bool) -> windows::core::Result<()> {
+    let Spot { style, place, work, dpi } = spot;
     let scale = dpi as f32 / 96.0;
-    let s = |v: i32| v * dpi as i32 / 96;
-    let mon_w = monitor.right - monitor.left;
-    let mut laid = notice::layout(style, n, scale, mon_w * 3 / 4, &mut text_mask);
+    let wide = work.right - work.left;
+    let mut laid = notice::layout(style, n, scale, wide * 3 / 4, &mut text_mask);
     // Light or dark with the rest of the app.
     laid.light = crate::sys::light_apps();
     (laid.clear, laid.glass_tint) = GLASS.get();
     let lens = laid.clear.lens(!laid.light);
     let m = notice::margin(scale);
-    let at = POINT { x: monitor.left + (mon_w - laid.w) / 2 - m, y: monitor.bottom - laid.h - s(96) - m };
+    let (x, y) = litetray_core::placement::notice((laid.w, laid.h), (work.left, work.top, work.right, work.bottom), place, scale);
+    let (at, from_top) = (POINT { x: x - m, y: y - m }, place < 3);
     // One that takes the mouse and one that doesn't are different windows; so are glass and solid.
     if PAINTED.with(|p| p.borrow().as_ref().is_some_and(|p| p.asks != asks || p.laid.glass != laid.glass || p.laid.radius != laid.radius)) {
         close_painted();
@@ -344,7 +356,7 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                     g.look_through(lens);
                 }
                 let mut pic = notice::paint(&laid);
-                (p.laid, p.at, p.scale, p.animate) = (laid, at, scale, animate);
+                (p.laid, p.at, p.from_top, p.scale, p.animate) = (laid, at, from_top, scale, animate);
                 p.upload(&mut pic)
             });
             if let Err(e) = uploaded {
@@ -369,7 +381,7 @@ fn show_painted(n: &Notice, style: u32, monitor: RECT, dpi: u32, ms: u32, asks: 
                 )?
             };
             let mut pic = notice::paint(&laid);
-            let mut painted = Painted { hwnd, asks, glass, laid, dib: None, dib_size: (0, 0), animate: moves(), at, scale, shown: Instant::now(), leaving: None };
+            let mut painted = Painted { hwnd, asks, glass, laid, dib: None, dib_size: (0, 0), animate: moves(), at, from_top, scale, shown: Instant::now(), leaving: None };
             if let Err(e) = painted.upload(&mut pic) {
                 unsafe {
                     let _ = DestroyWindow(hwnd);

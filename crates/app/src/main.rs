@@ -10,6 +10,7 @@ use litetray::audio_thread::{self, Event, Snapshot};
 use litetray::{apollo, batteries, mic, usage, ddc, icon, keeper, layout_fix, obs, ondemand::OnDemand, pump, updater, osd, osd::Osd, paths, sonar, sys, taskbar, tray::TrayIcon, tray::WM_TRAY};
 use litetray_core::lang::{self, fill, tr};
 use litetray_core::brightness::{step, Calibration};
+use litetray_core::custom::Kind as About;
 use litetray_core::notice::{self, glyph, Notice};
 use litetray_core::settings::{parse_hotkey, Settings};
 use litetray_core::setup::{matching_setup, next_in_cycle, DeviceRef, PinPolicy, SoundSetup};
@@ -108,6 +109,12 @@ struct App {
     /// Its glass while it is open, and the order of its apps.
     menu: Option<app::MenuGlass>,
     menu_apps: Vec<String>,
+    /// Keep awake was on since the menu or Settings opened, so it shows although it is hidden.
+    awake_seen: Cell<bool>,
+    /// The settings from before a part of Customise went back to the original.
+    before: Before,
+    /// The pages the boards were last laid out for.
+    boards_for: Cell<Option<litetray_core::custom::Line<7>>>,
     settings_win: Option<SettingsWindow>,
     /// The page Settings showed when it was closed.
     settings_left: Option<i32>,
@@ -212,6 +219,8 @@ struct App {
     mic_status: String,
     /// Why the system mute hotkey isn't working (taken by another app); empty when it is.
     sound_mute_status: String,
+    /// The same of the brightness shortcuts.
+    bright_status: String,
     /// The Batteries page's line under "Let your AI add a device" after a copy.
     ai_prompt_status: String,
     /// The Pomodoro timer, its readout last sent to the strip, and its next wake.
@@ -397,6 +406,9 @@ impl App {
             flyout_hidden_at: long_ago,
             menu: None,
             menu_apps: Vec::new(),
+            awake_seen: Cell::new(false),
+            before: Default::default(),
+            boards_for: Cell::new(None),
             settings_win: None,
             settings_left: None,
             glass: None,
@@ -484,6 +496,7 @@ impl App {
             headset_watch: Default::default(),
             mic_status: String::new(),
             sound_mute_status: String::new(),
+            bright_status: String::new(),
             ai_prompt_status: String::new(),
             pomodoro: Default::default(),
             pomodoro_item: None,
@@ -564,6 +577,7 @@ fn main() {
 
     with_app(|a| {
         a.dress_glass();
+        taskbar::main_only(a.settings.custom.main_taskbar);
         paths::log("start: tray");
         a.refresh_tray();
         paths::log("start: hotkeys");

@@ -17,7 +17,7 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 
 fn pick(name: &str, in_tray: bool) -> BatteryPick {
     let gauge = BoardBattery { device: "\u{E962}".into(), name: name.into(), level: 82, charging: false, low: false };
-    BatteryPick { name: name.into(), in_tray, gauge, status: tr("On battery").into() }
+    BatteryPick { name: name.into(), in_tray, place: if in_tray { 0 } else { 1 }, gauge, status: tr("On battery").into() }
 }
 
 /// What the sidebar and the board say now.

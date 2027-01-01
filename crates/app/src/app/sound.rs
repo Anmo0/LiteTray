@@ -263,7 +263,7 @@ impl App {
             let pct = (volume * 100.0).round().clamp(0.0, 100.0) as u8;
             Notice::new(glyph::SPEAKER, notice::GREEN, tr("Sound on")).value(&format!("{pct}%"), Some(pct))
         };
-        self.show_notice(&n, osd::SHORT_MS);
+        self.say(About::Mute, &n);
     }
 
     /// Whether the default output is a SteelSeries Sonar virtual device and the Sonar integration is on.
@@ -362,8 +362,8 @@ impl App {
     pub(crate) fn on_obs(&mut self, o: obs::Outcome) {
         paths::log(&format!("obs {o:?}"));
         match o {
-            obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(&format!("OBS \u{2192} {scene}")),
-            obs::Outcome::Done { scene, fixed } => self.notice(&fill("OBS → {0} (fixed {1})", &[&scene, &fixed.join(", ")])),
+            obs::Outcome::Done { scene, fixed } if fixed.is_empty() => self.notice(About::Apps, &format!("OBS \u{2192} {scene}")),
+            obs::Outcome::Done { scene, fixed } => self.notice(About::Apps, &fill("OBS → {0} (fixed {1})", &[&scene, &fixed.join(", ")])),
             obs::Outcome::NotRunning => {}
             obs::Outcome::Failed(e) => self.warn(&format!("OBS: {e}")),
         }
@@ -419,7 +419,7 @@ impl App {
                 self.sonar_save_pending = false;
                 self.settings.sonar_saved = saved;
                 save_settings(&self.settings);
-                self.notice(tr("Sonar devices saved"));
+                self.notice(About::Sound, tr("Sonar devices saved"));
                 self.sync_sonar_keep();
                 self.update_settings_window();
             }

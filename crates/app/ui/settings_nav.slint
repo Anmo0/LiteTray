@@ -2,7 +2,7 @@
 // are in groups that belong together, daily ones first, with General set apart at the bottom.
 import { Dir } from "dir.slint";
 import { Palette } from "std-widgets.slint";
-import { Prefs } from "settings_state.slint";
+import { Prefs, Custom } from "settings_state.slint";
 import { Tone, Glyph, Press, Level } from "settings_parts.slint";
 
 export struct PageInfo { icon: string, text: string }
@@ -18,9 +18,8 @@ export global Pages {
         { icon: "\u{E916}", text: @tr("Pomodoro") },
         { icon: "\u{E765}", text: @tr("Keyboard") },
         { icon: "\u{E71B}", text: @tr("Integrations") },
+        { icon: "\u{E790}", text: @tr("Customise") },
     ];
-    // The order they are listed in; -1 is the space between two groups. General comes last.
-    out property <[int]> order: [1, 2, 3, -1, 4, 5, -1, 6, 7];
 }
 
 component Item inherits Press {
@@ -63,20 +62,26 @@ component Item inherits Press {
 export component LiveNav inherits Rectangle {
     // The glass pane LiteTray paints for it: 8 px in from the window's edges (settings_glass.rs).
     width: 272px;
+    // A page that is hidden is listed while it is open.
+    property <bool> visitor: Prefs.page > 0 && !Custom.page-shown[Prefs.page];
+    pure function one(n: int) -> int { return Custom.page-shown[n] ? 1 : 0; }
+    property <int> lines: 2 + root.one(1) + root.one(2) + root.one(3) + root.one(4) + root.one(5) + root.one(6) + root.one(7) + (root.visitor ? 1 : 0);
     // A tall window has room for the levels too.
-    property <bool> bars: root.height > 660px;
-    property <length> item: root.bars ? clamp((root.height - 140px) / 8, 64px, 78px) : clamp((root.height - 60px) / 8, 46px, 54px);
+    property <bool> bars: root.height > 90px + root.lines * 64px;
+    property <length> item: root.bars ? clamp((root.height - 90px) / root.lines, 64px, 78px) : clamp((root.height - 78px) / root.lines, 44px, 54px);
     VerticalLayout {
         x: 8px; y: 8px;
         width: root.width - 16px;
         height: root.height - 16px;
         padding: 8px;
         spacing: 2px;
-        for n in Pages.order: Rectangle {
+        for n in Custom.sidebar: Rectangle {
             height: n < 0 ? 10px : root.item;
             if n >= 0: Item { n: n; bars: root.bars; width: 100%; height: 100%; }
         }
+        if root.visitor: Item { n: Prefs.page; bars: root.bars; height: root.item; }
         Rectangle { vertical-stretch: 1; }
+        Item { n: 8; height: root.item; }
         Item { n: 0; height: root.item; }
     }
 }

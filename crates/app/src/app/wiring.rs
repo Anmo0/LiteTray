@@ -199,14 +199,15 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         if let Some(m) = a.monitors.get(i as usize) {
             a.settings.notice_monitor = m.edid.clone();
             save_settings(&a.settings);
-            a.notice(tr("Notices show here"));
+            a.show_notice(&Notice::new(glyph::INFO, notice::BLUE, tr("Notices show here")), osd::LOOK_MS);
         }
     }));
     // A new look shows itself at once.
     w.on_notice_style_changed(|i| with_app(move |a| {
         a.settings.notice_style = (i.max(0) as u32).min(notice::STYLES.len() as u32 - 1);
         save_settings(&a.settings);
-        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), osd::SHORT_MS);
+        a.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&"60%"])).value("60%", Some(60)), a.settings.custom.messages.ms(About::Brightness));
+        a.fill_customise();
     }));
     // The glass follows the slider and the colours as they are moved.
     w.on_glass_clear_moved(|v| with_app(move |a| {
@@ -221,6 +222,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_notice_all_toggled(|on| with_app(move |a| {
         a.settings.notice_all = on;
         save_settings(&a.settings);
+        a.fill_customise();
     }));
     w.on_setup_picked(|i| with_app(move |a| a.apply(i as usize, false)));
     w.on_volume_moved(|v| with_app(move |a| a.master_moved(v / 100.0)));
@@ -256,14 +258,19 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
             a.startup_cache.set(None);
         }
     }));
-    w.on_battery_toggled(|i, on| with_app(move |a| {
+    w.on_battery_placed(|i, place| with_app(move |a| {
         let Some(key) = a.present_batteries().get(i as usize).map(|s| s.key.clone()) else { return };
         a.settings.tray_hidden.retain(|k| *k != key);
-        if !on {
-            a.settings.tray_hidden.push(key);
+        a.settings.battery_hidden.retain(|k| *k != key);
+        match place {
+            1 => a.settings.tray_hidden.push(key),
+            2 => a.settings.battery_hidden.push(key),
+            _ => {}
         }
         save_settings(&a.settings);
         a.refresh_battery_icons();
+        a.fill_customise();
+        a.update_flyout();
     }));
     // Reads every HID device (a second or so), so off the UI thread; opens the file when done.
     w.on_save_device_list(|| {
@@ -328,7 +335,12 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     w.on_pomodoro_toggled(|on| with_app(move |a| {
         a.settings.pomodoro = on;
+        // Its switch says "On the taskbar", so that is where it goes.
+        if on {
+            a.settings.custom.strip.show(taskbar::GROUP_POMODORO as usize, true);
+        }
         save_settings(&a.settings);
+        a.fill_customise();
         a.tick_pomodoro();
     }));
     w.on_pomodoro_minutes_changed(|focus, brk| with_app(move |a| a.pomodoro_lengths(focus, brk)));
@@ -343,6 +355,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         let sizes = litetray_core::settings::COUNTER_SIZES;
         a.settings.counter_size = sizes[(i.max(0) as usize).min(sizes.len() - 1)];
         save_settings(&a.settings);
+        a.fill_customise();
         a.prayer_item = None;
         a.pomodoro_item = None;
         a.tick_prayer();
@@ -351,7 +364,11 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     w.on_prayer_toggled(|on| with_app(move |a| {
         a.settings.prayer = on;
+        if on {
+            a.settings.custom.strip.show(taskbar::GROUP_PRAYER as usize, true);
+        }
         save_settings(&a.settings);
+        a.fill_customise();
         a.tick_prayer();
     }));
     w.on_prayer_lang_changed(|i| with_app(move |a| {
@@ -363,6 +380,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     w.on_prayer_notice_toggled(|on| with_app(move |a| {
         a.settings.prayer_notice = on;
         save_settings(&a.settings);
+        a.fill_customise();
     }));
     w.on_prayer_style_changed(|i| with_app(move |a| {
         a.settings.prayer_style = (i.max(0) as u32).min(litetray_core::settings::PRAYER_STYLES.len() as u32 - 1);

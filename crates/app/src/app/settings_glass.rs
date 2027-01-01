@@ -84,7 +84,7 @@ impl App {
         let sidebar = (p.get_style() == 0).then(lang::arabic);
         // The same places as in settings_board.slint.
         let panes = match (p.get_style(), p.get_page() < 0) {
-            (1, true) => self.board_tiles.iter().filter(|t| t.2 > 0.0).map(|t| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
+            (1, true) => self.board_tiles.iter().enumerate().filter(|(n, t)| t.2 > 0.0 && self.settings.custom.tile_shown(*n)).map(|(_, t)| (t.0 * s, t.1 * s, t.2 * s, t.3 * s, 16.0 * s)).collect(),
             _ => Vec::new(),
         };
         let gen = g.next_gen.get().wrapping_add(1);
@@ -124,7 +124,7 @@ impl App {
         }
     }
 
-    /// What Settings > General > Glass shows as picked.
+    /// What Settings > Customise > Glass and window shows as picked.
     pub(crate) fn tell_glass(&self) {
         let Some(w) = &self.settings_win else { return };
         let p = w.global::<Prefs>();
@@ -144,6 +144,7 @@ impl App {
         self.tell_only(Act::Glass(self.settings.glass.percent(), self.settings.glass_colour));
         let at = Instant::now();
         self.glass_at = Some(at);
+        self.fill_customise();
         after(Duration::from_millis(450), move || with_app(move |a| {
             if a.glass_at == Some(at) {
                 a.glass_at = None;
@@ -163,6 +164,11 @@ impl App {
     }
 
     pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
+        // While the window opens it is without a size for a moment, and its return to the size it
+        // had isn't told.
+        if at.2 <= 0.0 || at.3 <= 0.0 {
+            return;
+        }
         // The board can lay out its tiles before the window has its glass.
         if let Some(t) = self.board_tiles.get_mut(n) {
             if *t != at {

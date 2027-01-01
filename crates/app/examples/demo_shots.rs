@@ -47,7 +47,7 @@ fn batteries() -> Vec<BatteryRow> {
 
 fn pick(name: &str, in_tray: bool) -> BatteryPick {
     let gauge = BoardBattery { device: "\u{E962}".into(), name: name.into(), level: 82, charging: false, low: false };
-    BatteryPick { name: name.into(), in_tray, gauge, status: "82%, on battery".into() }
+    BatteryPick { name: name.into(), in_tray, place: if in_tray { 0 } else { 1 }, gauge, status: "82%, on battery".into() }
 }
 
 fn hwnd(w: &slint::Window) -> windows::Win32::Foundation::HWND {

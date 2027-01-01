@@ -53,7 +53,7 @@ impl App {
         let one = self.settings.brightness_link || lv.len() == 1;
         let shown = if one { lv[0].clone() } else { lv.join(" · ") };
         let level = one.then(|| self.monitors.iter().find(|m| m.level >= 0).map_or(0, |m| m.level.clamp(0, 100) as u8));
-        self.show_notice(&Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&shown])).value(&shown, level), osd::SHORT_MS);
+        self.say(About::Brightness, &Notice::new(glyph::BRIGHTNESS, notice::AMBER, &fill("Brightness {}", &[&shown])).value(&shown, level));
     }
 
     pub(crate) fn on_ddc_read(&mut self, edid: &str, cur: u32, max: u32) {

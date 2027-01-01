@@ -1,6 +1,7 @@
 //! The menu that opens from the tray icon: what it shows, and opening and closing it.
 
 use crate::*;
+use litetray_core::custom;
 
 impl App {
     /// The master volume as shown, 0 to 1: Sonar's own when Sonar is the default output.
@@ -105,7 +106,7 @@ impl App {
         let Some(f) = self.flyout.made() else { return };
         f.set_master(self.master());
         f.set_master_muted(self.master_muted());
-        sync(f.get_apps(), self.menu_rows(), |m| f.set_apps(m));
+        sync(f.get_apps(), if self.in_menu(custom::APPS) { self.menu_rows() } else { Vec::new() }, |m| f.set_apps(m));
         f.set_lead(self.monitors.iter().position(|m| m.level >= 0).unwrap_or(0) as i32);
         sync(f.get_monitors(), self.monitor_rows(), |m| f.set_monitors(m));
     }
@@ -135,11 +136,14 @@ impl App {
     }
 
     fn fill_menu(&self, f: &Flyout) {
-        let setups = self.settings.setups.iter().enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
+        sync(f.get_order(), self.menu_order(), |m| f.set_order(m));
+        f.set_awake_shown(self.awake_shown());
+        let setups = self.settings.setups.iter().filter(|_| self.in_menu(custom::SETUPS)).enumerate().map(|(i, s)| Choice { name: s.name.as_str().into(), active: Some(i) == self.current }).collect();
         sync(f.get_setups(), setups, |m| f.set_setups(m));
         let outputs = self
             .sonar
             .iter()
+            .filter(|_| self.in_menu(custom::OUTPUTS))
             .flat_map(|s| s.outputs.iter().map(|d| Choice { name: litetray_core::sonar::short_name(&d.name).into(), active: s.current.as_deref() == Some(d.id.as_str()) }))
             .collect();
         sync(f.get_outputs(), outputs, |m| f.set_outputs(m));
@@ -149,10 +153,10 @@ impl App {
         self.update_sliders();
         f.set_link(self.settings.brightness_link);
         f.set_keep_awake(self.keep_awake);
-        f.set_apollo_shown(self.settings.apollo);
+        f.set_apollo_shown(self.apollo_shown());
         f.set_apollo(self.apollo_on);
         f.set_status(self.status.as_str().into());
-        sync(f.get_batteries(), self.present_batteries().into_iter().map(|b| self.board_battery(b)).collect(), |m| f.set_batteries(m));
+        sync(f.get_batteries(), self.shown_batteries().into_iter().map(|b| self.board_battery(b)).collect(), |m| f.set_batteries(m));
     }
 
     pub(crate) fn toggle_flyout(&mut self, click: Option<POINT>) {
@@ -169,6 +173,7 @@ impl App {
         }
         let _ = self.audio.send(audio_thread::Cmd::Refresh);
         self.tell(Act::Opened(Kind::Menu));
+        self.awake_seen.set(false);
         self.fill_menu(&self.flyout);
         self.show_menu(click);
     }
@@ -179,6 +184,10 @@ impl App {
         self.open_settings();
         let Some(w) = &self.settings_win else { return };
         w.global::<Prefs>().set_page(page);
+        if page == 8 {
+            // "Choose what shows", from a menu with nothing in it.
+            w.global::<Custom>().set_tab(0);
+        }
         if let Ok(RawWindowHandle::Win32(h)) = w.window().window_handle().window_handle().map(|h| h.as_raw()) {
             let hwnd = HWND(h.hwnd.get() as _);
             unsafe {

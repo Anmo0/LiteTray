@@ -121,6 +121,8 @@ struct Shown {
     mic_status: String,
     #[serde(default)]
     sound_mute_status: String,
+    #[serde(default)]
+    bright_status: String,
     fix_status: String,
     update_status: String,
     usage_status: String,
@@ -317,6 +319,7 @@ impl App {
         self.sonar = s.sonar;
         self.update = s.update;
         (self.status, self.hotkey_status, self.mic_status, self.sound_mute_status, self.fix_status) = (s.status, s.hotkey_status, s.mic_status, s.sound_mute_status, s.fix_status);
+        self.bright_status = s.bright_status;
         (self.update_status, self.usage_status) = (s.update_status, s.usage_status);
         self.snap.master_muted = s.master_muted;
         if let Some(sw) = s.start_with_windows {
@@ -499,6 +502,7 @@ impl App {
             hotkey_status: self.hotkey_status.clone(),
             mic_status: self.mic_status.clone(),
             sound_mute_status: self.sound_mute_status.clone(),
+            bright_status: self.bright_status.clone(),
             fix_status: self.fix_status.clone(),
             update_status: self.update_status.clone(),
             usage_status: self.usage_status.clone(),
@@ -594,10 +598,14 @@ impl App {
             self.tick_prayer();
         }
         let s = &self.settings;
-        let of = |s: &Settings| (s.pomodoro, s.pomodoro_focus, s.pomodoro_break, s.counter_size, s.prayer_lang.clone());
+        let of = |s: &Settings| (s.pomodoro, s.pomodoro_focus, s.pomodoro_break, s.counter_size, s.prayer_lang.clone(), s.custom.strip, s.custom.main_taskbar);
         if of(s) != of(&old) {
             self.pomodoro_item = None;
             self.tick_pomodoro();
+        }
+        if self.settings.custom.main_taskbar != old.custom.main_taskbar {
+            taskbar::main_only(self.settings.custom.main_taskbar);
+            self.recheck_strip();
         }
         self.refresh_battery_icons();
         self.refresh_tray();
