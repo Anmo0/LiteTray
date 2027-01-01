@@ -15,7 +15,9 @@
 use crate::*;
 use litetray::live_glass::{behind_window, Pane};
 use litetray_core::glass::Lens;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT};
@@ -36,6 +38,8 @@ const FADE_MS: u32 = 180;
 
 struct Frame {
     hwnd: isize,
+    /// Tells when the window goes to another virtual desktop's, where its pane would stay behind.
+    hook: HWINEVENTHOOK,
     under: Option<Pane>,
     lens: Option<Lens>,
     /// The window has been seen; until then its pane stays away too.
@@ -59,7 +63,8 @@ fn with<R>(f: impl FnOnce(&mut Frame) -> R) -> Option<R> {
 
 /// Takes over the frame of a new Settings window.
 pub(super) fn start(hwnd: isize) {
-    FRAME.with(|f| *f.borrow_mut() = Some(Frame { hwnd, under: None, lens: None, opened: false, there: false, held: false, over: 0, down: 0 }));
+    let hook = unsafe { SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(cloaked), std::process::id(), 0, WINEVENT_OUTOFCONTEXT) };
+    FRAME.with(|f| *f.borrow_mut() = Some(Frame { hwnd, hook, under: None, lens: None, opened: false, there: false, held: false, over: 0, down: 0 }));
     let h = HWND(hwnd as _);
     unsafe {
         let _ = SetWindowSubclass(h, Some(frame_proc), TIMER, 0);
@@ -68,7 +73,9 @@ pub(super) fn start(hwnd: isize) {
 }
 
 pub(super) fn end() {
-    FRAME.with(|f| f.borrow_mut().take());
+    if let Some(f) = FRAME.with(|f| f.borrow_mut().take()) {
+        let _ = unsafe { UnhookWinEvent(f.hook) };
+    }
 }
 
 /// The colours of the glass under the window. None: nothing shows through it.
@@ -183,6 +190,22 @@ fn button_of(hit: usize) -> i32 {
         HTCLOSE => 3,
         _ => 0,
     }
+}
+
+/// Windows hides a window by cloaking it when its virtual desktop goes; it knows nothing of the pane.
+unsafe extern "system" fn cloaked(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    with(|f| {
+        if h.0 as isize != f.hwnd || object != OBJID_WINDOW.0 || !f.opened {
+            return;
+        }
+        let mut gone = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut gone as *mut u32 as _, 4);
+        if gone != 0 {
+            f.away();
+        } else if !f.there {
+            soon(f.hwnd);
+        }
+    });
 }
 
 unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
