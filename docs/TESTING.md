@@ -326,6 +326,25 @@ On GitHub's Windows machine, v2.4.0 beside the new build. ChatGPT itself can't b
 | Idle, one minute, v2.4.0 / new / new with the switch on | 0.0110 / 0.0106 / 0.0108% of one core; 2.52 / 2.47 / 2.51 MB committed |
 | Not checked | The real ChatGPT app and any real game. A game run as administrator (LiteTray says it can't type there), one whose chat can't select, copy or paste, and one that refuses keys sent by programs stay out of reach. |
 
+## Undo in games at once (2027-01-01)
+Undo selected the converted text one letter at a time, with a pause around each, so that games which look at the keyboard once a frame could follow: 7 s for 100 letters. Now all of it is selected in one go. Measured on GitHub's Windows machine beside main at `efd04f1`, in twelve stand-in games with a real caret; from the shortcut let go to the text on the screen.
+
+| Stand-in game | Undo, 100 letters | Undo, 400 letters | Ctrl+K |
+|---|---|---|---|
+| Told of every key (window messages, raw input, SDL; Ctrl and Shift looked up at once or once a frame; 60 and 30 frames a second) | 7.0 s, now 0.18 to 0.23 s | 27.5 s (window messages), now 0.18 to 0.24 s | 0.18 to 0.21 s, now 0.11 to 0.17 s |
+| Looks at all keys once a frame (60 and 30 a second) | 7.0 s, now 0.28 to 0.29 s | now 0.27 to 0.29 s | 0.18 to 0.20 s, now 0.26 to 0.30 s |
+| The same, its chat box doesn't know Shift+Home | 6.9 s, now 0.88 s | now 0.87 s | the same |
+| The same, and doesn't know Ctrl+A either | 7.0 s, now 8.3 s: letter by letter is all that is left | now 29 s | the same |
+
+| Check | Result |
+|---|---|
+| Text before, after and on both sides of the converted part; Arabic to English; the same word twice | Only the converted part is undone. |
+| Typed on after converting | The converted part is found and undone (0.4 to 0.5 s), where the chat box knows Ctrl+A. |
+| The text is gone, or can't be told from the same word elsewhere in the box | Nothing is changed, and a notice says so. The second happens only in a game that looks at the keys once a frame and doesn't know Shift+Home. |
+| Ctrl, Shift and Alt afterwards; the clipboard | Let go every time; kept every time. |
+| Outside games | As before. |
+| Not checked | A real game. |
+
 ## The living edge: glass redesigned (2027-01-01)
 On GitHub's Windows machine (1920×1080, no graphics card: Windows' compositor ran on the processor, with the blur forced on), the new build beside main as it was (`efd04f1`), in turns. Made-up devices and a made-up Sonar. Not tried on the owner's PC, nor on two monitors, at 125-150% scaling or with an animated wallpaper.
 
