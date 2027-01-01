@@ -164,6 +164,11 @@ impl App {
     }
 
     pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {
+        // While the window opens it is without a size for a moment, and its return to the size it
+        // had isn't told.
+        if at.2 <= 0.0 || at.3 <= 0.0 {
+            return;
+        }
         // The board can lay out its tiles before the window has its glass.
         if let Some(t) = self.board_tiles.get_mut(n) {
             if *t != at {
