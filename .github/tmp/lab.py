@@ -349,7 +349,7 @@ def kbd(t):
         if sh: u.keybd_event(SHIFT,0,0,0)
         u.keybd_event(v&255,0,0,0); u.keybd_event(v&255,0,2,0)
         if sh: u.keybd_event(SHIFT,0,2,0)
-        time.sleep(.03)
+        time.sleep(.09)
 def says(a,what,*keys,wait=.35):
     """Presses a shortcut and tells whether LiteTray answers."""
     t=time.time()
@@ -395,7 +395,7 @@ def taken():
         says(a,"Ctrl+Alt+S, the other program's",CTRL,ALT,0x53)
         h.kill(); time.sleep(3); a.pic(m+"-4-freed"); says(a,"Ctrl+Alt+S once it closed",CTRL,ALT,0x53); u.SetForegroundWindow(a.sw[0])
         # And with Settings shut: a change of window in front is enough.
-        h=holder("3:77"); a.stop(); a=App("later-"+lang,conf(lang),wait=6); says(a,"Ctrl+Alt+M, taken",CTRL,ALT,0x4D); h.kill(); a.click(1700,300); time.sleep(.5); p=subprocess.Popen(["notepad.exe"]); time.sleep(3); says(a,"Ctrl+Alt+M once free",CTRL,ALT,0x4D); p.kill(); a.stop()
+        a.stop(); h=holder("3:77"); print(h.stdout.readline()); a=App("later-"+lang,conf(lang),wait=6); says(a,"Ctrl+Alt+M, taken",CTRL,ALT,0x4D); h.kill(); a.click(1700,300); time.sleep(.5); p=subprocess.Popen(["notepad.exe"]); time.sleep(3); says(a,"Ctrl+Alt+M once free",CTRL,ALT,0x4D); p.kill(); a.stop()
 def tops():
     o=[]
     @C.WINFUNCTYPE(C.c_bool,H,W.LPARAM)
@@ -410,13 +410,14 @@ def elevated(pid):
     if not ad.OpenProcessToken(W.HANDLE(h),8,C.byref(t)): return "?"
     e=W.DWORD(); n=W.DWORD(); ad.GetTokenInformation(t,20,C.byref(e),4,C.byref(n)); return bool(e.value)
 def opened(a,what,go,wait=5):
-    before=tops(); pids={p for p,_,_ in procs()}; go(); t=time.time(); new=[]
+    before=tops(); go(); t=time.time(); new=[]; told=None
     while time.time()-t<wait:
         new=[w for w in tops() if w[0] not in [b[0] for b in before] and w[1]!=a.pid and w[1] not in a.kids()]
+        if not told and a.notice(): told=(round(time.time()-t,2),a.notice()); time.sleep(.5); shot(what+"-told",(560,760,1360,1080))
         if new: break
         time.sleep(.02)
     dt=time.time()-t; names={p:(pp,n) for p,pp,n in procs()}
-    a.say(what,f"{dt:.2f} s",[(w[2],w[3],names.get(w[1],(0,"?"))[1],"elevated" if elevated(w[1]) is True else elevated(w[1]),"child of",names.get(names.get(w[1],(0,""))[0],(0,"?"))[1]) for w in new]); f=u.GetForegroundWindow(); a.say("  in front:",[w[2:] for w in tops() if w[0]==f]); return new
+    a.say(what,"told:",told,f"{dt:.2f} s",[(w[2],w[3],names.get(w[1],(0,"?"))[1],"elevated" if elevated(w[1]) is True else elevated(w[1]),"child of",names.get(names.get(w[1],(0,""))[0],(0,"?"))[1]) for w in new]); f=u.GetForegroundWindow(); a.say("  in front:",[w[2:] for w in tops() if w[0]==f]); return new
 def add():
     """A program, a website and a folder by hand, then used from the menu."""
     prepare(); theme(0); a=App("add",conf("en")); a.stay=1; a.settings(940,960,x=300,y=10,page=8); at=lambda x,y:a.at(x,y)
@@ -433,6 +434,7 @@ def add():
     json.dump(a.read(),open(out+"/add.json","w")); a.menu("12-menu"); a.stop()
 def press():
     """The buttons in the menu, pressed: both ways of opening."""
+    e=winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE,r"SOFTWARE\Policies\Microsoft\Edge"); winreg.SetValueEx(e,"HideFirstRunExperience",0,winreg.REG_DWORD,1)
     prepare(); theme(0); more="".join(btn(*b) for b in [("Notepad","program",W_+"System32\\notepad.exe"),("Fonts folder","folder","C:\\Windows\\Fonts"),("Gone game","program","C:\\Games\\gone.exe"),("A site","site","https://example.com")])
     for plain in (0,1):
         if plain: os.environ["LITETRAY_PLAIN"]="1"
@@ -441,7 +443,7 @@ def press():
             a.post(FLY); w=a.win("LiteTray"); time.sleep(1); r=a.win("LiteTray")[3]
             if i==0: shot(f"{plain}-menu",(r[0]-20,r[1]-20,SW,SH)); a.say("menu",r)
             x=r[0]+(r[2]-r[0])*(2*i+1)/8; y_=r[3]-50
-            new=opened(a,what,lambda: a.click(x,y_),12 if what=="site" else 5); time.sleep(.6); shot(f"{plain}-{what}")
+            new=opened(a,what,lambda: a.click(x,y_),12 if what=="site" else 5); time.sleep(3 if what=="site" else .6); shot(f"{plain}-{what}")
             a.say("  menu still there:",[w for w in a.windows() if w[2]=="LiteTray"],"notice:",bool(a.notice()))
             for w in new: u.PostMessageW(w[0],0x10,0,0)
             time.sleep(1.5)
