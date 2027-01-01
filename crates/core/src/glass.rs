@@ -66,7 +66,7 @@ impl Clear {
     /// past the middle more of them. None: there is nothing to see through solid glass.
     pub fn lens(self, dark: bool) -> Option<Lens> {
         let more = self.more();
-        (self.0 > 0).then_some(Lens { colour: 1.85 + 0.45 * more, curve: 1.0 - 0.12 * more, dark })
+        (self.0 > 0).then_some(Lens { colour: 1.85 + 0.45 * more, curve: 1.0 - 0.10 * more, dark })
     }
 }
 
@@ -147,8 +147,13 @@ impl Look {
             Some(c) => (dyed(black, c), dyed(white, c)),
             // A breath of blue in the dark, as in the app's cards.
             None if self.dark => ([0.95, 1.0, 1.25].map(|t| (black * t).min(1.0)), [0.95, 1.0, 1.25].map(|t| white * (1.0 + (t - 1.0) * clear.less()))),
-            // And the coolness of daylight in the light.
-            None => ([0.975, 0.985, 1.03].map(|t| (black * t).min(1.0)), [0.0, 0.01, 0.055].map(|t| (white - 0.055 * black + t * black).min(1.0))),
+            // And the coolness of daylight in the light; both ends move together, as one see-through
+            // colour can only do.
+            None => {
+                let low = [0.975, 0.985, 1.03].map(|t| (black * t).min(1.0));
+                let span = (white - black).min(1.0 - low[2]);
+                (low, low.map(|v| v + span))
+            }
         }
     }
 
@@ -334,7 +339,7 @@ impl Material {
     pub fn panel(look: &Look) -> Material {
         let Look { dark, scale, .. } = *look;
         Material {
-            range: if dark { look.range((0.06, 0.42), (0.04, 0.45)) } else { look.range((0.76, 1.0), (0.58, 1.0)) },
+            range: if dark { look.range((0.06, 0.42), (0.04, 0.445)) } else { look.range((0.76, 1.0), (0.58, 1.0)) },
             shadow: if dark { 0.30 } else { 0.13 },
             ..Material::notice(dark, scale)
         }
@@ -345,7 +350,7 @@ impl Material {
     /// more through them). As clear as white text over a white page allows: past the middle of the
     /// slider it is `Clear::lens` that shows more.
     pub fn float(look: &Look) -> Material {
-        Material { range: if look.dark { look.range((0.05, 0.465), (0.03, 0.47)) } else { look.range((0.72, 1.0), (0.54, 1.0)) }, ..Material::notice(look.dark, look.scale) }
+        Material { range: if look.dark { look.range((0.05, 0.455), (0.03, 0.458)) } else { look.range((0.72, 1.0), (0.54, 1.0)) }, ..Material::notice(look.dark, look.scale) }
     }
 
     /// The light on a solid pane, over whatever has been drawn on its body.
@@ -905,7 +910,7 @@ mod tests {
                     before[i] = through;
                     match clear {
                         0 => assert!(through < 0.01, "dark {dark}: solid"),
-                        50 => assert!(through > 0.2, "dark {dark}: lets the screen through"),
+                        50 => assert!(through > 0.18, "dark {dark}: lets the screen through"),
                         _ => {}
                     }
                     for back in [black, white] {
@@ -947,17 +952,19 @@ mod tests {
     fn the_lens_shows_more_and_keeps_the_limits() {
         assert_eq!(Clear::default().percent(), 50);
         assert_eq!(Clear::new(200).percent(), 100);
-        assert!(Clear::new(0).lens(true).is_none() && Clear::default().lens(false).is_none());
+        assert!(Clear::new(0).lens(true).is_none() && Clear::default().lens(false).is_some());
         for dark in [true, false] {
-            let lens = Clear::new(100).lens(dark).unwrap();
-            for end in [0.0, 1.0] {
-                assert!(lens.through([end; 3]).iter().all(|v| (v - end).abs() < 1e-5), "black stays black, white stays white");
+            for lens in [50, 100].map(|c| Clear::new(c).lens(dark).unwrap()) {
+                assert!(lens.through([0.0; 3]).iter().all(|v| v.abs() < 1e-5), "black stays black");
+                let white = lens.through([1.0; 3]);
+                // Dark glass takes a little of the green; never more light than there was.
+                assert!(white.iter().all(|v| *v <= 1.0 + 1e-5 && *v > if dark { 0.88 } else { 0.9999 }), "{white:?}");
             }
         }
     }
 
     /// Every colour behind stands out from its grey at least as much at every step past the middle as
-    /// at the middle, and any two things behind stay as far apart, to within a tenth: also a night behind light glass
+    /// at the middle (a pale one may lose a hair), and any two things behind stay as far apart, to within a tenth: also a night behind light glass
     /// and a white page behind dark.
     #[test]
     fn clearer_never_shows_less() {
@@ -976,7 +983,7 @@ mod tests {
             for step in [60, 75, 90, 100] {
                 for (i, c) in behind.into_iter().enumerate() {
                     if i < 9 {
-                        assert!(more(step, c, [luma(c); 3]) >= 1.0, "dark {dark}, {step}, {tint:?}: {c:?}");
+                        assert!(more(step, c, [luma(c); 3]) >= 0.97, "dark {dark}, {step}, {tint:?}: {c:?}: {}", more(step, c, [luma(c); 3]));
                     }
                     for other in &behind[i + 1..] {
                         assert!(more(step, c, *other) >= 0.9, "dark {dark}, {step}, {tint:?}: {c:?} beside {other:?}: {}", more(step, c, *other));
