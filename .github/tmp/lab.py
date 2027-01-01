@@ -232,6 +232,30 @@ def fresh():
     for name,more,exe in [("main","","main"),("new","","new"),("mine",MINE,"new")]:
         a=App("fresh-"+name,conf("en",more=more+"settings_style = board\n"),exe); a.cmd("r","settings=1",3); a.sw=a.win("Settings"); a.pic(name)
         print(open(a.dir+"/demo/note.txt",encoding="utf-8").read()); a.stop()
+BOX="""import tkinter as t,sys,ctypes
+ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+r=t.Tk(); r.title('typing'); full=sys.argv[1]=='full'
+r.geometry('%dx%d+0+0'%(r.winfo_screenwidth(),r.winfo_screenheight()) if full else '500x200+600+300')
+if full: r.overrideredirect(1); r.attributes('-topmost',1)
+e=t.Text(r,font=('Segoe UI',30)); e.pack(fill='both',expand=1); e.insert('1.0','\u0627\u062b\u0645\u0645\u062e'); e.tag_add('sel','1.0','end-1c')
+def go(): r.focus_force(); e.focus_force(); e.tag_add('sel','1.0','end-1c')
+def note(): open(sys.argv[2],'w',encoding='utf-8').write(e.get('1.0','end-1c')); r.after(200,note)
+e.bind('<Control-k>',lambda _:'break'); r.after(300,go); note(); r.mainloop()"""
+def typing(a,what,full):
+    """Ctrl+K on a word typed in the wrong layout, in a plain window or one over the whole screen."""
+    f=a.dir+"/typed.txt"; p=subprocess.Popen([sys.executable,"-c",BOX,"full" if full else "window",f]); time.sleep(3)
+    x,y=(SW//2,SH//2+200) if full else (850,450); a.key(0x11,0x4B); time.sleep(2.5); a.say(what,"->",open(f,encoding="utf-8").read()); p.kill(); time.sleep(1.5)
+def joined():
+    """The shortcut in games and Customise together."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light); a=App(f"joined-{lang}",conf(lang)); a.settings(940,700,page=6); m=f"{lang}-{'light' if light else 'dark'}"; a.pic(m+"-keyboard")
+        a.ctl("games on",870 if lang=="en" else 70,512); a.pic(m+"-keyboard-on"); a.go(8,3); a.pic(m+"-pages"); a.stop()
+    theme(0)
+    for name,more in [("plain",""),("games","fix_in_games = true\n"),("hidden","fix_in_games = true\nlayout_fix = true\n"+MINE)]:
+        a=App("keys-"+name,conf("en",more=more)); typing(a,"window",False); typing(a,"whole screen",True)
+        if name=="hidden": a.settings(940,900,page=8,tab=3); a.pic("keyboard-hidden"); a.say([l for l in a.read() if "pages" in l or "games" in l])
+        a.stop()
 def use():
     """By hand: hide, move, put back; and what the menu, the taskbar and the right-click menu make of it."""
     prepare(); theme(0); a=App("use",conf("en")); a.menu("0-menu"); a.shut(); a.bar("0-bar"); a.context("0-context")
