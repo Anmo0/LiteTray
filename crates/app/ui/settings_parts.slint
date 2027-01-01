@@ -509,7 +509,8 @@ export component IconButton inherits Press {
     in property <string> icon;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
+    ring: 16px;
+    border-radius: 16px;
     background: root.has-hover ? Tone.hover : transparent;
     Glyph { text: root.icon; font-size: 14px; color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.3); }
 }

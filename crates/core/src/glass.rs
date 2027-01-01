@@ -404,13 +404,18 @@ impl Material {
         let facing = nx * LIGHT.0 + ny * LIGHT.1;
         let (near, far) = (facing.max(0.0), (-facing).max(0.0));
         // Behind the bright edge the thick glass turns away and is a shade darker.
-        let turn = gauss((depth - 3.4 * s) / (1.7 * s)) * if self.dark { 0.20 } else { 0.05 };
-        (c0, c1) = (c0.map(|v| v * (1.0 - turn)), c1.map(|v| v * (1.0 - turn)));
+        if depth < 8.0 * s {
+            let turn = gauss((depth - 3.4 * s) / (1.7 * s)) * if self.dark { 0.20 } else { 0.05 };
+            (c0, c1) = (c0.map(|v| v * (1.0 - turn)), c1.map(|v| v * (1.0 - turn)));
+        }
         // The edge itself is clear: what is behind shows in its own colour.
         let w = s.max(1.0);
         let way = 0.45 + 0.55 * (near + far);
         let clear = self.edge * way * (gauss((depth - 0.45 * w) / (1.25 * w)) + GLOW * (-depth / (3.2 * s)).exp() * smooth(RIM * s, RIM * 0.5 * s, depth)).min(1.0);
         (c0, c1) = (mix(c0, rim.0, clear), mix(c1, rim.1, clear));
+        if depth >= 2.5 * w {
+            return (c0, c1);
+        }
         // The light from above catches it, strongest left of the middle, and comes out again below.
         let across = gauss((at.along + 0.30) / 0.80);
         let spark = self.spark * gauss((depth - 0.5 * w) / (0.62 * w)) * (LINE + near * near * (0.25 + 0.75 * across) + 0.42 * far * far * (0.35 + 0.65 * gauss((at.along - 0.35) / 0.7)));

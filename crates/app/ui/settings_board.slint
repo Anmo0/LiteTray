@@ -166,7 +166,7 @@ export component PrayerList inherits Rectangle {
     for p[i] in Prefs.prayer-times: Rectangle {
         x: -10px; y: i * root.tall;
         width: root.width + 20px; height: root.tall;
-        border-radius: 8px;
+        border-radius: 12px;
         background: p.next ? Tone.chosen : transparent;
         HorizontalLayout {
             padding-left: 10px; padding-right: 10px;

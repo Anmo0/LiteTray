@@ -110,7 +110,7 @@ component ListFromRight inherits Rectangle {
     background: ta.has-hover ? Palette.foreground.with-alpha(0.09) : Palette.control-background;
     border-radius: 3px;
     border-width: 1px;
-    border-color: Palette.border;
+    border-color: Palette.foreground.with-alpha(0.09);
 
     keys := FocusScope {
         key-pressed(e) => {

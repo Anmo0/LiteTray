@@ -3,7 +3,7 @@
 use crate::*;
 
 /// The battery card's corners, as the menu's panes.
-const CARD_RADIUS: f32 = 14.0;
+const CARD_RADIUS: f32 = 20.0;
 
 impl App {
     pub(crate) fn on_batteries(&mut self, mut v: Vec<batteries::Status>) {
