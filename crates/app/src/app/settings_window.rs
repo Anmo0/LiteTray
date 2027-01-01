@@ -396,6 +396,7 @@ impl App {
             pomodoro,
             plain(if s.layout_fix { &s.fix_hotkeys[0] } else { tr("Off") }),
             plain(&title),
+            plain(if self.as_it_came() { tr("Original") } else { tr("Changed by you") }),
         ];
         sync(out.get_live(), live, |m| out.set_live(m));
         self.update_levels();
