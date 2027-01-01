@@ -341,4 +341,135 @@ def same():
             x,y=got[f"{lang}-main",w],got[f"{lang}-new",w]
             if x.size!=y.size: print(lang,w,"SIZE",x.size,y.size); continue
             d=ImageChops.difference(x.convert("RGB"),y.convert("RGB")).convert("L"); print(lang,w,"SAME" if d.getextrema()[1]<=3 else f"DIFFERS most {d.getextrema()[1]} at {d.point(lambda v:255 if v>3 else 0).getbbox()} of {x.size}",flush=True)
+
+CTRL,ALT,SHIFT=0x11,0x12,0x10
+def kbd(t):
+    for c in t:
+        v=u.VkKeyScanW(C.c_wchar(c)); sh=v>>8&1
+        if sh: u.keybd_event(SHIFT,0,0,0)
+        u.keybd_event(v&255,0,0,0); u.keybd_event(v&255,0,2,0)
+        if sh: u.keybd_event(SHIFT,0,2,0)
+        time.sleep(.03)
+def says(a,what,*keys,wait=.35):
+    """Presses a shortcut and tells whether LiteTray answers."""
+    t=time.time()
+    while a.notice() and time.time()-t<6: time.sleep(.05)
+    a.key(*keys); time.sleep(wait); n=a.notice(); a.say(what,"-> ANSWERS" if n else "-> nothing"); return n
+ROW=dict(cycle=166,mute=227,mic=288,up=402,down=463,fix=688,ar=749,en=810,undo=871)
+FX,CX,OX=734,880,846
+def taking():
+    """New keys by pressing them, with what can go wrong."""
+    prepare(); theme(0); a=App("taking",conf("en")); a.stay=1
+    says(a,"Ctrl+Alt+S before",CTRL,ALT,0x53)
+    a.settings(940,960,page=6); S=lambda r,d=0: a.at(FX,ROW[r]+d)
+    a.click(*S("cycle")); time.sleep(.5); a.pic("1-waiting")
+    u.keybd_event(CTRL,0,0,0); u.keybd_event(ALT,0,0,0); time.sleep(.4); a.pic("2-held")
+    old=a.read(); u.keybd_event(0x4A,0,0,0); time.sleep(.05); u.keybd_event(0x4A,0,2,0); u.keybd_event(ALT,0,2,0); u.keybd_event(CTRL,0,2,0); time.sleep(.8); a.say("Ctrl+Alt+J pressed:",[l for l in a.read() if l not in old]); a.pic("3-set")
+    says(a,"Ctrl+Alt+J (new)",CTRL,ALT,0x4A); says(a,"Ctrl+Alt+S (old)",CTRL,ALT,0x53)
+    u.SetForegroundWindow(a.sw[0])
+    a.click(*S("mute")); time.sleep(.4); old=a.read(); a.key(CTRL,ALT,0x4A); time.sleep(.8); a.say("the same for Mute:",[l for l in a.read() if l not in old]); a.pic("4-own-clash")
+    a.ctl("Use it here instead",380,ROW["mute"]+23); a.pic("5-moved"); says(a,"Ctrl+Alt+J mutes",CTRL,ALT,0x4A)
+    a.ctl("Mute: original",OX,ROW["mute"]); a.ctl("Next setup: original",OX,ROW["cycle"]); a.pic("6-originals"); says(a,"Ctrl+Alt+S again",CTRL,ALT,0x53)
+    a.ctl("clear Undo",CX,ROW["undo"]); a.pic("7-cleared"); a.ctl("Undo: original",OX,ROW["undo"])
+    for what,keys in [("Ctrl+V",(CTRL,0x56)),("K alone",(0x4B,)),("Shift+K",(SHIFT,0x4B)),("volume key",(0xAF,))]:
+        u.SetForegroundWindow(a.sw[0]); a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(*keys); time.sleep(.5); a.say(what,[l for l in a.read() if l not in old]); a.pic("8-"+what.replace(" ","-").replace("+","-")); a.key(0x1B); time.sleep(.4)
+    a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(CTRL,0x47); time.sleep(.7); a.say("Ctrl+G",[l for l in a.read() if l not in old]); a.pic("9-common")
+    a.click(*S("mic")); time.sleep(.4); old=a.read(); a.key(0x7C); time.sleep(.7); a.say("F13",[l for l in a.read() if l not in old])
+    a.click(*S("mic")); time.sleep(.4); a.key(0x1B); time.sleep(.4); a.pic("10-esc"); says(a,"Ctrl+Alt+S after Esc",CTRL,ALT,0x53)
+    # Away while it listens: another window, closing, the end of the process.
+    a.click(*S("mic")); time.sleep(.4); a.click(1700,300); time.sleep(.6); says(a,"after a click elsewhere",CTRL,ALT,0x53)
+    u.SetForegroundWindow(a.sw[0]); time.sleep(.3); a.click(*S("mic")); time.sleep(.4); u.PostMessageW(a.sw[0],0x10,0,0); time.sleep(1); says(a,"after closing Settings",CTRL,ALT,0x53)
+    a.settings(940,960,page=6); a.click(*S("mic")); time.sleep(.4); says(a,"while it listens",CTRL,0x12); k_=a.kids(); a.say("windows process",k_); subprocess.run(["taskkill","/F","/PID",str(k_[0])],capture_output=True); time.sleep(1); says(a,"after its windows were ended",CTRL,ALT,0x53)
+    a.stop()
+def taken():
+    """Another program has them: from the start, and while new ones are pressed."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light); m=f"{lang}"; h=holder("3:83","3:66")
+        fx,cx,ox=(FX,CX,OX) if lang=="en" else tuple(940-v for v in (FX,CX,OX))
+        a=App("taken-"+lang,conf(lang),wait=1); t=time.time()
+        while not a.notice() and time.time()-t<8: time.sleep(.1)
+        time.sleep(.5); shot(m+"-1-told",(560,760,1360,1080)); a.say("told at start",a.notice()); time.sleep(4)
+        a.stay=1; a.settings(940,960,page=6); a.pic(m+"-2-page"); up=99
+        a.click(*a.at(fx,ROW["mic"]+up)); time.sleep(.5); old=a.read(); a.key(CTRL,ALT,0x42); time.sleep(.8); a.say("Ctrl+Alt+B, which another program has:",[l for l in a.read() if l not in old]); a.pic(m+"-3-refused"); says(a,"Ctrl+Alt+M still",CTRL,ALT,0x4D); u.SetForegroundWindow(a.sw[0])
+        says(a,"Ctrl+Alt+S, the other program's",CTRL,ALT,0x53)
+        h.kill(); time.sleep(3); a.pic(m+"-4-freed"); says(a,"Ctrl+Alt+S once it closed",CTRL,ALT,0x53); u.SetForegroundWindow(a.sw[0])
+        # And with Settings shut: a change of window in front is enough.
+        h=holder("3:86"); a.stop(); a=App("later-"+lang,conf(lang),wait=6); says(a,"Ctrl+Alt+V, taken",CTRL,ALT,0x56); h.kill(); a.click(1700,300); time.sleep(.5); p=subprocess.Popen(["notepad.exe"]); time.sleep(3); says(a,"Ctrl+Alt+V once free",CTRL,ALT,0x56); p.kill(); a.stop()
+def tops():
+    o=[]
+    @C.WINFUNCTYPE(C.c_bool,H,W.LPARAM)
+    def f(h,_):
+        if u.IsWindowVisible(h):
+            p=W.DWORD(); u.GetWindowThreadProcessId(h,C.byref(p)); t=C.create_unicode_buffer(200); u.GetWindowTextW(h,t,200); c=C.create_unicode_buffer(200); u.GetClassNameW(h,c,200)
+            if t.value: o.append((h,p.value,c.value,t.value))
+        return True
+    u.EnumWindows(f,0); return o
+def elevated(pid):
+    k.OpenProcess.restype=W.HANDLE; h=k.OpenProcess(0x1000,0,pid); t=W.HANDLE(); ad=C.windll.advapi32
+    if not ad.OpenProcessToken(W.HANDLE(h),8,C.byref(t)): return "?"
+    e=W.DWORD(); n=W.DWORD(); ad.GetTokenInformation(t,20,C.byref(e),4,C.byref(n)); return bool(e.value)
+def opened(a,what,go,wait=5):
+    before=tops(); pids={p for p,_,_ in procs()}; go(); t=time.time(); new=[]
+    while time.time()-t<wait:
+        new=[w for w in tops() if w[0] not in [b[0] for b in before] and w[1]!=a.pid and w[1] not in a.kids()]
+        if new: break
+        time.sleep(.02)
+    dt=time.time()-t; names={p:(pp,n) for p,pp,n in procs()}
+    a.say(what,f"{dt:.2f} s",[(w[2],w[3],names.get(w[1],(0,"?"))[1],"elevated" if elevated(w[1]) is True else elevated(w[1]),"child of",names.get(names.get(w[1],(0,""))[0],(0,"?"))[1]) for w in new]); f=u.GetForegroundWindow(); a.say("  in front:",[w[2:] for w in tops() if w[0]==f]); return new
+def add():
+    """A program, a website and a folder by hand, then used from the menu."""
+    prepare(); theme(0); a=App("add",conf("en")); a.stay=1; a.settings(940,960,x=300,y=10,page=8); at=lambda x,y:a.at(x,y)
+    B=dict(program=713,folder=786,website=857); y=582
+    a.click(*at(B["program"],y)); time.sleep(.25); a.pic("1-programs-at-once"); time.sleep(6); a.pic("2-programs"); kbd("regi"); time.sleep(1.5); a.pic("3-search"); kbd("xx"); time.sleep(.8); a.pic("3-none")
+    for _ in range(2): a.key(8)
+    time.sleep(.5); old=a.read(); a.key(13); time.sleep(1.2); a.say("first of the search:",[l for l in a.read() if l not in old]); a.pic("4-added")
+    y2=y+64; a.click(*at(B["website"],y2)); time.sleep(.6); a.pic("5-website"); kbd("not a site"); a.key(13); time.sleep(.6); a.pic("6-refused"); a.key(CTRL,0x41); kbd("github.com"); old=a.read(); a.key(13); time.sleep(5); a.say("website:",[l for l in a.read() if l not in old]); a.pic("7-website-added")
+    y3=y2+64; a.click(*at(B["folder"],y3)); time.sleep(3); a.say("dialog",[w for w in a.windows()]); shot("8-folder-dialog"); kbd("C:\\Windows"); a.key(13); time.sleep(1.5); shot("8-folder-dialog-2")
+    for _ in range(3):
+        if [w for w in a.windows() if w[1]=="#32770"]: a.key(13); time.sleep(1.2)
+    time.sleep(1); a.say("folder:",a.read()[-16:]); a.pic("9-folder-added")
+    a.click(*at(B["program"],y3+64)); time.sleep(2.5); a.say("browse"); a.click(*at(778,y3+64)); time.sleep(3); shot("10-browse"); kbd("C:\\Windows\\System32\\notepad.exe"); a.key(13); time.sleep(2); a.pic("11-four"); a.say(a.read()[-21:])
+    json.dump(a.read(),open(out+"/add.json","w")); a.menu("12-menu"); a.stop()
+def press():
+    """The buttons in the menu, pressed: both ways of opening."""
+    prepare(); theme(0); more="".join(btn(*b) for b in [("Notepad","program",W_+"System32\\notepad.exe"),("Fonts folder","folder","C:\\Windows\\Fonts"),("A site","site","https://example.com"),("Gone game","program","C:\\Games\\gone.exe")])
+    for plain in (0,1):
+        if plain: os.environ["LITETRAY_PLAIN"]="1"
+        a=App(f"press-{plain}",conf("en")+more); 
+        for i,what in enumerate(["notepad","folder","site","gone"]):
+            a.post(FLY); w=a.win("LiteTray"); time.sleep(1); r=a.win("LiteTray")[3]
+            if i==0: shot(f"{plain}-menu",(r[0]-20,r[1]-20,SW,SH)); a.say("menu",r)
+            x=r[0]+(r[2]-r[0])*(2*i+1)/8; y_=r[3]-50
+            new=opened(a,what,lambda: a.click(x,y_),12 if what=="site" else 5); time.sleep(.6); shot(f"{plain}-{what}")
+            a.say("  menu still there:",[w for w in a.windows() if w[2]=="LiteTray"],"notice:",bool(a.notice()))
+            for w in new: u.PostMessageW(w[0],0x10,0,0)
+            time.sleep(1.5)
+        a.stop()
+def arrange():
+    """Rename, move, hide, remove and undo; more than fit."""
+    prepare(); theme(0); a=App("arrange",conf("en")+own(5)); a.stay=1; a.settings(940,960,x=300,y=10,page=8); time.sleep(3); R=lambda i: 641+64*i
+    a.click(*a.at(600,R(0)-9)); time.sleep(.2); a.key(CTRL,0x41); kbd("My notes"); time.sleep(.6); a.say("renamed:",[l for l in a.read() if l.startswith("name")]); a.pic("1-renamed")
+    a.drag(*a.at(315,R(0)),a.at(315,R(2))[1]+6); a.pic("2-held"); a.drop(); time.sleep(.6); a.say("moved:",[l for l in a.read() if l.startswith("name")]); a.pic("3-moved")
+    a.ctl("hide the second",830,R(1)); a.ctl("remove the first",875,R(0)); a.pic("4-removed"); a.say([l for l in a.read() if l.startswith("name")]); a.menu("5-menu"); a.shut()
+    u.SetForegroundWindow(a.sw[0]); u.SetWindowPos(a.sw[0],None,300,10,956,999,4); a.move(*a.at(600,700)); u.mouse_event(0x800,0,0,-1200,0); time.sleep(1); a.pic("6-bottom"); a.stop()
+    a=App("full",conf("ar")+own(12)); a.settings(big=True); time.sleep(3); a.pic("7-full-ar"); a.stop()
+    a=App("nothing-else",conf("en",more="menu = buttons, -sound, -display, -batteries, -switches\n")+own(8)); a.menu("8-only-buttons"); a.stop()
+def board():
+    """The other look, and very large and small windows."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light); h=holder("3:83") if light else None
+        a=App("board-"+lang,conf(lang,more="settings_style = board\n")+own(5)); a.settings(big=True,page=-1); a.pic(lang+"-board"); a.go(6); a.pic(lang+"-board-keys"); u.ShowWindow(a.sw[0],9); time.sleep(.5); u.SetWindowPos(a.sw[0],None,300,20,796,559,4); time.sleep(1.2); a.go(-1); a.pic(lang+"-board-small"); a.stop()
+        a=App("side-"+lang,conf(lang)+own(5)); a.settings(big=True,page=6); a.pic(lang+"-1920-keys"); a.go(8,0); time.sleep(2); a.pic(lang+"-1920-menu"); u.ShowWindow(a.sw[0],9); take=huge(a,lang)
+        for n,p,t in [("keys",6,None),("menu",8,0),("sound",1,None)]: a.go(p,t); take(f"2560-{lang}-{n}")
+        a.stop()
+        if h: h.kill()
+def idle():
+    """Left alone: processor time and memory of both."""
+    prepare()
+    for turn in range(2):
+        for exe,more in [("main",""),("new",""),("new",own(12))]:
+            a=App(f"idle-{exe}-{turn}",conf("ar")+more,exe,wait=60)
+            r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say("12 buttons" if more else "as it comes",r.splitlines()[:2]); a.stop()
 globals()[sys.argv[1]]()

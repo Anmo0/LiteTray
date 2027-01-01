@@ -18,3 +18,6 @@ sub("main.rs",("    paths::log(\"start: event loop\");\n","    let demo = pump::
 sub("app/settings_glass.rs",("    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n","    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n        crate::app::demo::note(format!(\"tile {n} {at:?} glass {}\", self.glass.is_some()));\n"),
  ("        let _ = g.tx.send(Ask {","        crate::app::demo::note(format!(\"ask {gen} page {} panes {}\", p.get_page(), panes.len()));\n        let _ = g.tx.send(Ask {"),
  ("            g.shown_gen = gen;\n","            g.shown_gen = gen;\n            crate::app::demo::note(format!(\"shown {gen}\"));\n"))
+# Runners are administrators; LITETRAY_PLAIN takes the way of a usual account.
+import os.path
+if os.path.exists(a+"opener.rs"): sub("opener.rs",("fn is_elevated() -> bool {\n",'fn is_elevated() -> bool {\n    if std::env::var_os("LITETRAY_PLAIN").is_some() { return false; }\n'))
