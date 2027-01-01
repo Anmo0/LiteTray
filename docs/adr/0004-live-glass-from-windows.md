@@ -27,7 +27,7 @@ Tried and left: one sheet of glass for the whole menu (calmer, but the parts ran
 
 **Settings** got two things for it (`app/settings_frame.rs`):
 
-- A pane of the same live glass right under the window, as the window's own blur takes no effects. Both at once cost the compositor a third more while the window moved, so the window's own blur is off while the pane is there, and back for the moments when Windows moves the window by itself (maximizing, minimizing, snapping), which a second window can't follow.
+- A pane of the same live glass right under the window, as the window's own blur takes no effects. Both at once cost the compositor a third more while the window moved, and the pane alone costs no more than the window's own blur did. So that is off while the pane is there, and back for the moments when Windows moves the window by itself (maximizing, minimizing, snapping), which a second window can't follow.
 - Its title bar is part of the glass. Windows paints one in a single colour, a seam over the glass, so the window reaches up to its top edge and LiteTray draws the three buttons; Windows is still told which is which, so snapping, the layouts at the maximize button and the title bar's menu work.
 
 ## Consequences

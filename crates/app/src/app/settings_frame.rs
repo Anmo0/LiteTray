@@ -8,8 +8,8 @@
 //! It also keeps a pane of live glass (`live_glass::Pane`) right under the window. The blur Windows
 //! gives the window itself takes no effects, and colours die under the tone that text needs; the pane
 //! gives what is behind in stronger ones. The window's own blur is off while the pane is there: the
-//! two together took the compositor a third more work than one, and the pane alone takes less than
-//! half of what the window's own does. Where the pane is away for a moment (Windows is moving the
+//! two together took the compositor a third more work than one, and the pane alone takes no more than
+//! the window's own. Where the pane is away for a moment (Windows is moving the
 //! window by itself: maximizing, minimizing), the window's own blur is back.
 
 use crate::*;
