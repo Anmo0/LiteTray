@@ -22,7 +22,8 @@ pub(crate) fn sonar(s: Option<sonar::State>) -> Option<sonar::State> {
 }
 impl App {
     pub(crate) fn demo_monitors(&mut self) {
-        if on() && self.monitors.is_empty() {
+        if on() {
+            self.monitors.clear();
             for (e, n) in [("AAA", "Main monitor"), ("BBB", "Side monitor")] { self.monitors.push(Mon { edid: e.into(), name: n.into(), tx: None, level: 60, hw_max: 100, pending_delta: 0 }); }
         }
     }
@@ -40,9 +41,9 @@ impl App {
                 "huge" => if let Some(w) = &self.settings_win { use slint::winit_030::WinitWindowAccessor; w.window().with_winit_window(|x| x.set_max_inner_size(Some(slint::winit_030::winit::dpi::PhysicalSize::new(4000u32, 3000u32)))); },
                 "snap" => if let Some(w) = &self.settings_win {
                     if let Ok(b) = w.window().take_snapshot() {
-                        let mut out = format!("P6 {} {} 255\n", b.width(), b.height()).into_bytes();
-                        for p in b.as_slice() { out.extend_from_slice(&[p.r, p.g, p.b]); }
-                        let _ = std::fs::write(dir().unwrap().join(format!("{v}.ppm")), out);
+                        let mut out = Vec::new();
+                        for p in b.as_slice() { out.extend_from_slice(&[p.r, p.g, p.b, p.a]); }
+                        let _ = std::fs::write(dir().unwrap().join(format!("{v}-{}x{}.rgba", b.width(), b.height())), out);
                     }
                 },
                 "low" => { let v = vec![batteries::Status { key: "k".into(), name: "Keyboard".into(), kind: batteries::Kind::Keyboard, level: batteries::Level::Battery(litetray_core::battery::Reading { percent: 8, charging: false }) }]; self.low_armed.clear(); self.demo_low(v) }

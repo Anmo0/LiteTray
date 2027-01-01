@@ -117,7 +117,7 @@ class App:
         t=time.time()
         while time.time()-t<limit:
             for w in s.windows():
-                if w[2]==title: return w
+                if (w[1]=='Window Class' and w[3][2]-w[3][0]>700) if title=='Settings' else w[2]==title: return w
             time.sleep(.05)
         s.say("no window",title,s.windows()); return None
     def notice(s): return [w for w in s.windows() if w[1]=="LiteTrayNotice"]
@@ -135,7 +135,7 @@ class App:
         for x in reversed(v): u.keybd_event(x,0,2,0)
     # Settings
     def settings(s,w=940,h=900,x=None,y=None,page=8,tab=0,big=False):
-        s.cmd("r","settings=1",1.5); s.sw=s.win("LiteTray Settings")
+        s.cmd("r","settings=1",1.5); s.sw=s.win("Settings")
         if not s.sw: return
         h_=s.sw[0]
         if big: u.ShowWindow(h_,3)
@@ -147,7 +147,7 @@ class App:
     def read(s): return open(s.ini,encoding="utf-8").read().splitlines()
     def ctl(s,what,x,y,wait=.9):
         old=s.read(); s.click(*s.at(x,y)); time.sleep(wait); new=s.read(); s.say(what+":",[l for l in old if l not in new],"->",[l for l in new if l not in old])
-    def pic(s,n): s.move(SW-20,SH//2) if not getattr(s,"stay",0) else None; time.sleep(.3); r=s.win("LiteTray Settings")[3]; shot(n,(max(0,r[0]-10),max(0,r[1]-10),min(SW,r[2]+10),min(SH,r[3]+10)))
+    def pic(s,n): s.move(SW-20,SH//2) if not getattr(s,"stay",0) else None; time.sleep(.3); r=s.win("Settings")[3]; shot(n,(max(0,r[0]-10),max(0,r[1]-10),min(SW,r[2]+10),min(SH,r[3]+10)))
     def menu(s,n):
         s.post(FLY); w=s.win("LiteTray"); time.sleep(1.6)
         if w: r=s.win("LiteTray")[3]; s.say(n,"menu",r); shot(n,(r[0]-20,r[1]-20,min(SW,r[2]+20),SH))
@@ -159,7 +159,7 @@ class App:
         r=W.RECT(); u.GetWindowRect(h,C.byref(r)); s.say(n,"strip",(r.left,r.top,r.right,r.bottom)); return shot(n,(0,r.top,max(760,r.right+20),r.bottom))
     def context(s,n):
         # A click of our own first, or the menu may not come to the front.
-        s.move(600,300); s.post(TRAY,0,0x7B); time.sleep(1); shot(n,(560,0,1000,340)); s.key(0x1B); time.sleep(.5)
+        s.move(600,300); s.post(TRAY,0,0x7B); time.sleep(1); shot(n,(560,0,1000,340)); s.post(0x1F); time.sleep(.5)
 def shot(name,box=None):
     im=ImageGrab.grab(include_layered_windows=True,all_screens=True).convert("RGB"); im=im.crop([int(v) for v in box]) if box else im; im.save(f"{out}/{name}.png"); return im
 
@@ -201,15 +201,28 @@ menu_parts = setups, -outputs, apps, -awake, apollo
 taskbar = pomodoro, prayer, -batteries
 message_place = top-right
 """
+def huge(a,name,w=2560,h=1400):
+    """Larger than the runner's screen: the window paints itself into a file, laid over the blurred ground."""
+    from PIL import ImageFilter
+    a.cmd("w","huge=1",.5); u.SetWindowPos(a.sw[0],None,0,0,w,h,0x414); time.sleep(2); r=W.RECT(); u.GetWindowRect(a.sw[0],C.byref(r)); a.say(name,"window",(r.right-r.left,r.bottom-r.top))
+    def take(n):
+        a.cmd("w","snap=x",1)
+        for f in os.listdir(a.dir+"/demo"):
+            if f.endswith(".rgba"):
+                size=tuple(int(v) for v in f[2:-5].split("x")); p=a.dir+"/demo/"+f; im=Image.frombuffer("RGBA",size,open(p,"rb").read(),"raw","RGBA",0,1); os.remove(p)
+                print(n,size,"alpha",im.getchannel("A").getextrema()); g=Image.open(here+"/wall.png").convert("RGB").resize(size).filter(ImageFilter.GaussianBlur(40)); g.paste(im.convert("RGB"),(0,0),im.getchannel("A")) if im.getchannel("A").getextrema()[0]<255 else g.paste(im.convert("RGB")); g.save(f"{out}/{n}.png")
+    return take
 def wide():
-    """Maximised on 2560x1440 where the runner has it, and on 1920x1080; the board with pages hidden."""
-    prepare(2560,1440); big=SW==2560; n="2560" if big else "1920"
+    """Maximised on 1920x1080 and as large as 2560x1440; the board with pages hidden."""
+    prepare(); n="1920"
     for light,lang in [(0,"ar"),(1,"en")]:
         theme(light); a=App(f"wide-{lang}",conf(lang)); a.settings(big=True); m=f"{n}-{lang}"
         for t in range(4): a.go(8,t); a.pic(f"{m}-tab{t}")
+        u.ShowWindow(a.sw[0],9); take=huge(a,m)
+        for t in range(4): a.go(8,t); take(f"2560-{lang}-tab{t}")
         a.stop()
     theme(0); a=App("wide-mine",conf("en",more=MINE)); a.settings(big=True); a.pic(f"{n}-mine-tab0"); a.stop()
-    a=App("board-mine",conf("ar",more=MINE+"settings_style = board\n")); a.settings(big=True,page=-1); a.pic(f"{n}-board-mine"); a.stop()
+    a=App("board-mine",conf("ar",more=MINE+"settings_style = board\n")); a.settings(big=True,page=-1); a.pic(f"{n}-board-mine"); u.ShowWindow(a.sw[0],9); huge(a,"board")("2560-board-mine"); a.stop()
     a=App("board",conf("en",more="settings_style = board\n")); a.settings(big=True,page=-1); a.pic(f"{n}-board"); u.ShowWindow(a.sw[0],9); time.sleep(.5); u.SetWindowPos(a.sw[0],None,300,100,956,700,4); time.sleep(1.2); a.pic("board-small")
     a.go(8,3); a.pic("board-customise"); a.stop()
     a=App("board-small-mine",conf("en",more=MINE+"settings_style = board\n")); a.settings(940,660,page=-1); a.pic("board-small-mine"); a.stop()
