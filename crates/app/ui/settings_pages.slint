@@ -773,7 +773,7 @@ export component KeyboardPage inherits Columns {
             Card {
                 Row {
                     title: @tr("Work in games too");
-                    description: @tr("When off, the shortcuts go to the full-screen game. When on, they fix text in games whose chat can copy and paste.");
+                    description: @tr("When off, the game gets the shortcuts. When on, they fix text in games that can copy and paste.");
                     Toggle { label: @tr("Work in games too"); checked <=> Prefs.fix-in-games; toggled => { Prefs.fix-in-games-toggled(self.checked); } }
                 }
             }
