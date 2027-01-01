@@ -317,6 +317,10 @@ impl App {
     }
 
     pub(crate) fn exit(&mut self) {
+        if in_windows() {
+            self.hide_menu();
+            return self.tell_only(Act::Exit);
+        }
         if let Some(h) = self.fg_hook.take() {
             unsafe {
                 let _ = windows::Win32::UI::Accessibility::UnhookWinEvent(h);

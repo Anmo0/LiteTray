@@ -19,6 +19,7 @@ pub(crate) fn wire_flyout(f: &Flyout) {
     f.on_keep_awake_toggled(|on| with_app(move |a| a.set_keep_awake(on)));
     f.on_apollo_toggled(|on| with_app(move |a| a.set_apollo(on)));
     f.on_settings(|page| with_app(move |a| a.settings_from_menu(page)));
+    f.on_quit(|| with_app(|a| a.exit()));
     f.on_own_clicked(|id| with_app(move |a| a.open_button(id)));
     f.on_list(|on| with_app(move |a| {
         a.flyout.set_listing(on);

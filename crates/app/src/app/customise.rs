@@ -192,6 +192,7 @@ impl App {
         let order = self.menu_order().into_iter().filter(|p| *p != custom::BATTERIES as i32 || !self.shown_batteries().is_empty()).collect();
         sync(c.get_menu_order(), order, |m| c.set_menu_order(m));
         c.set_awake_shown(self.awake_shown());
+        c.set_close_shown(self.in_menu(custom::CLOSE));
         self.fill_buttons();
 
         // The right-click menu. What belongs to a tool that is off comes with it.
