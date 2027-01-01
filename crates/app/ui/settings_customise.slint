@@ -156,7 +156,7 @@ component Arrange inherits Movable {
 component OwnList inherits Movable {
     list: 4;
     count: Custom.own.length;
-    tall: 64px;
+    tall: 78px;
     for p[i] in Custom.own: Rectangle {
         property <bool> lifted: root.held == p.id || root.keyed == p.id;
         y: i * root.tall;
@@ -195,7 +195,9 @@ component OwnList inherits Movable {
                 horizontal-stretch: 1;
                 min-width: 0px;
                 alignment: center;
-                spacing: 3px;
+                // The line under the box has air of its own below it.
+                padding-top: 2px;
+                spacing: 4px;
                 box := LineEdit {
                     horizontal-alignment: Dir.start;
                     text: p.name;
@@ -378,6 +380,7 @@ component MenuPicture inherits Desk {
     property <length> all: root.takes(0) + root.takes(1) + root.takes(2) + root.takes(3) + root.takes(4);
     // It stands on the taskbar, as the real one.
     property <length> foot: Custom.close-shown ? 14px + root.gap : 0px;
+    out property <length> needs: root.all + root.foot + root.bar + 16px;
     property <length> start: root.height - root.bar - 4px - root.all - root.foot;
     pure function top(k: int) -> length { return root.start + (k > 0 ? root.takes(0) : 0px) + (k > 1 ? root.takes(1) : 0px) + (k > 2 ? root.takes(2) : 0px) + (k > 3 ? root.takes(3) : 0px); }
 
@@ -530,7 +533,7 @@ component MenuTab inherits Columns {
     first := Stack {
         Group {
             title: @tr("The menu");
-            if root.narrow: MenuPicture { height: 262px; }
+            if root.narrow: MenuPicture { height: max(262px, self.needs); }
             HorizontalLayout {
                 spacing: 16px;
                 if !root.narrow: MenuPicture { layout-order: Dir.at(0); width: Room.column > 700px ? 240px : 204px; min-height: 262px; }
