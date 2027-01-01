@@ -4,7 +4,7 @@ from PIL import Image, ImageGrab, ImageDraw, ImageChops
 sys.stdout.reconfigure(encoding="utf-8",errors="replace")
 u=C.WinDLL("user32",use_last_error=True); k=C.WinDLL("kernel32"); u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 H=W.HWND
-for f,r,a in [("FindWindowW",H,[W.LPCWSTR,W.LPCWSTR]),("FindWindowExW",H,[H,H,W.LPCWSTR,W.LPCWSTR]),("PostMessageW",W.BOOL,[H,W.UINT,W.WPARAM,W.LPARAM]),("GetWindowThreadProcessId",W.DWORD,[H,C.c_void_p]),("GetWindowRect",W.BOOL,[H,C.c_void_p]),("ClientToScreen",W.BOOL,[H,C.c_void_p]),("IsWindowVisible",W.BOOL,[H]),("GetClassNameW",C.c_int,[H,W.LPWSTR,C.c_int]),("GetWindowTextW",C.c_int,[H,W.LPWSTR,C.c_int]),("SetWindowPos",W.BOOL,[H,H,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT]),("ShowWindow",W.BOOL,[H,C.c_int]),("IsIconic",W.BOOL,[H]),("SetForegroundWindow",W.BOOL,[H])]:
+for f,r,a in [("FindWindowW",H,[W.LPCWSTR,W.LPCWSTR]),("FindWindowExW",H,[H,H,W.LPCWSTR,W.LPCWSTR]),("PostMessageW",W.BOOL,[H,W.UINT,W.WPARAM,W.LPARAM]),("GetWindowThreadProcessId",W.DWORD,[H,C.c_void_p]),("GetWindowRect",W.BOOL,[H,C.c_void_p]),("ClientToScreen",W.BOOL,[H,C.c_void_p]),("IsWindowVisible",W.BOOL,[H]),("GetClassNameW",C.c_int,[H,W.LPWSTR,C.c_int]),("GetWindowTextW",C.c_int,[H,W.LPWSTR,C.c_int]),("SetWindowPos",W.BOOL,[H,H,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT]),("ShowWindow",W.BOOL,[H,C.c_int]),("IsIconic",W.BOOL,[H]),("SetForegroundWindow",W.BOOL,[H]),("IsZoomed",W.BOOL,[H])]:
     getattr(u,f).restype=r; getattr(u,f).argtypes=a
 FLY,STRIP,TRAY=0x8002,0x8003,0x8001
 out=os.path.abspath("out"); os.makedirs(out,exist_ok=True); here=os.path.dirname(os.path.abspath(__file__))
@@ -303,4 +303,109 @@ def idle():
         for exe,more in [("main",""),("new",""),("new",MINE+"main_taskbar = true\n")]:
             a=App(f"idle-{exe}-{turn}",conf("ar",more=more),exe,wait=60); del a.env["LITETRAY_DEMO"]
             r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say("arranged" if more else "as it comes",r.splitlines()[:2]); a.stop()
+def title_drag(a,dx,dy,steps=40,every=0):
+    """Drags Settings by its title bar; now and then a picture, to see whether its glass keeps up."""
+    r=a.win("Settings")[3]; x,y=r[0]+300,r[1]+16; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0); time.sleep(.1); got=[]
+    for i in range(1,steps+1):
+        a.move(x+dx*i/steps,y+dy*i/steps); time.sleep(.012)
+        if every and i%every==0: got.append((ImageGrab.grab(include_layered_windows=True,all_screens=True).convert("RGB"),a.win("Settings")[3]))
+    u.mouse_event(4,0,0,0,0); time.sleep(.5); return got
+def look():
+    """Everything of glass, old and new, over several wallpapers: full screens, and the parts alone."""
+    what=sys.argv[2] if len(sys.argv)>2 else "dark"; light=int(what=="light"); prepare(); theme(light)
+    for exe in EXES:
+        a=App(f"look-{exe}-{what}",conf("en",more="apollo = true\n"),exe)
+        for w in ("dusk","bright","dark","busy","white"):
+            ground(w); a.menu(f"{exe}-{what}-{w}-menu"); a.shut()
+            a.key(0x11,0x12,0x26); time.sleep(.8); shot(f"{exe}-{what}-{w}-notice",(560,760,1360,1031)); time.sleep(1.5)
+        a.post(STRIP,a.strip() or 0,0); time.sleep(2); w=a.win("LiteTray Batteries"); w and shot(f"{exe}-{what}-card",[w[3][0]-20,w[3][1]-20,w[3][2]+20,w[3][3]+20]); a.post(STRIP,a.strip() or 0,0); time.sleep(1)
+        ground("dusk"); a.settings(980,760,x=300,y=120,page=1)
+        for w in ("dusk","bright","dark","busy"):
+            ground(w); u.SetForegroundWindow(a.sw[0]); time.sleep(.5); a.pic(f"{exe}-{what}-{w}-settings")
+        for p in (0,5,8): a.go(p,3 if p==8 else None); a.pic(f"{exe}-{what}-page{p}")
+        a.stop()
+def arabic():
+    prepare()
+    for light in (0,1):
+        theme(light); a=App(f"ar-{light}",conf("ar")); ground("bright" if light else "dusk"); a.menu(f"ar-{light}-menu"); a.shut(); a.settings(980,760,x=300,y=120,page=1); a.pic(f"ar-{light}-settings"); a.go(4); a.pic(f"ar-{light}-prayer"); a.stop()
+        a=App(f"arb-{light}",conf("ar",more="settings_style = board\n")); a.settings(980,760,x=300,y=120,page=-1); a.pic(f"ar-{light}-board"); a.stop()
+def board():
+    prepare()
+    for light in (0,1):
+        theme(light)
+        for exe in EXES:
+            a=App(f"board-{exe}-{light}",conf("en",more="settings_style = board\n"),exe); ground("bright" if light else "dusk"); a.settings(980,760,x=300,y=120,page=-1); a.pic(f"{exe}-{light}-small"); u.ShowWindow(a.sw[0],3); time.sleep(1.5); shot(f"{exe}-{light}-full"); a.stop()
+def frame():
+    """The title bar by hand: its buttons, moving, sizing, maximizing, snapping; and the glass under it."""
+    prepare(); theme(0); ground("busy"); a=App("frame",conf("en")); a.settings(980,700,x=100,y=60,page=1); a.pic("0-there")
+    r0=a.win("Settings")[3]
+    for i,(im,r) in enumerate(title_drag(a,700,200,60,12)): im.save(f"{out}/1-moving-{i}.png")
+    r1=a.win("Settings")[3]; a.say("moved by",r1[0]-r0[0],r1[1]-r0[1]); a.pic("2-moved")
+    for n,dx in (("min",-115),("max",-69),("close",-23)):
+        r=a.win("Settings")[3]; a.move(r[2]-8+dx,r[1]+16); time.sleep(.5); shot(f"3-over-{n}",(r[2]-260,r[1],r[2]+10,r[1]+60))
+    a.move(5,5); time.sleep(.4); r=a.win("Settings")[3]; shot("3-over-none",(r[2]-260,r[1],r[2]+10,r[1]+60))
+    a.click(r[2]-8-69,r[1]+16); time.sleep(.12); shot("4-maximizing"); time.sleep(1.2); a.say("maximized",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); a.move(5,500); shot("4-maximized")
+    r=a.win("Settings")[3]; a.click(SW-69,12); time.sleep(.12); shot("5-restoring"); time.sleep(1.2); a.say("back",bool(u.IsZoomed(a.sw[0])),a.win("Settings")[3]); shot("5-restored")
+    r=a.win("Settings")[3]; a.click(r[0]+400,r[1]+16); time.sleep(.05); u.mouse_event(2,0,0,0,0); u.mouse_event(4,0,0,0,0); time.sleep(1.2); a.say("double click on the title:",bool(u.IsZoomed(a.sw[0]))); u.ShowWindow(a.sw[0],9); time.sleep(1)
+    r=a.win("Settings")[3]; x,y=r[2]-8,r[3]-9; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    for i in range(20): a.move(x-i*8,y-i*6); time.sleep(.02)
+    shot("6-sizing"); u.mouse_event(4,0,0,0,0); time.sleep(.6); r2=a.win("Settings")[3]; a.say("sized by",r2[2]-r[2],r2[3]-r[3]); shot("6-sized")
+    r=a.win("Settings")[3]; x,y=r[0]+500,r[1]+1; a.move(x,y); time.sleep(.2); u.mouse_event(2,0,0,0,0)
+    for i in range(10): a.move(x,y-i*4); time.sleep(.02)
+    u.mouse_event(4,0,0,0,0); time.sleep(.6); r2=a.win("Settings")[3]; a.say("top edge moved by",r2[1]-r[1],"bottom",r2[3]-r[3])
+    a.click(r2[0]+500,r2[1]+16,right=True); time.sleep(.8); shot("7-title-menu"); a.key(0x1B); time.sleep(.4)
+    u.SetForegroundWindow(a.sw[0]); a.key(0x5B,0x25); time.sleep(1.5); shot("8-snapped"); a.key(0x1B); time.sleep(.5); a.say("snapped",a.win("Settings")[3]); u.ShowWindow(a.sw[0],9); time.sleep(.8)
+    r=a.win("Settings")[3]; a.click(r[2]-8-115,r[1]+16); time.sleep(.1); shot("9-minimizing"); time.sleep(1); a.say("minimized",bool(u.IsIconic(a.sw[0]))); shot("9-minimized"); u.ShowWindow(a.sw[0],9); time.sleep(.1); shot("9-coming-back"); time.sleep(1); shot("9-back")
+    # Another window in front, then back.
+    p=subprocess.Popen(["notepad.exe"]); time.sleep(3); shot("10-behind"); u.SetForegroundWindow(a.sw[0]); time.sleep(.6); shot("10-front"); subprocess.run(["taskkill","/F","/IM","notepad.exe"],capture_output=True); time.sleep(.5)
+    person(EnableTransparency=0); time.sleep(.8); shot("11-solid"); person(EnableTransparency=1); time.sleep(1.2); shot("11-glass")
+    a.say("left over windows before closing:",[w[1] for w in a.windows()]); r=a.win("Settings")[3]; a.click(r[2]-8-23,r[1]+16); time.sleep(1); a.say("after closing:",[w[1] for w in a.windows()]); shot("12-closed"); a.stop()
+def levels():
+    """The slider of Settings from solid to clear, and a colour."""
+    prepare(); ground("dusk")
+    for light in (0,1):
+        theme(light)
+        for g,c in ((0,"auto"),(25,"auto"),(50,"auto"),(75,"auto"),(100,"auto"),(50,"#3D7BFF"),(50,"#FF5C8A")):
+            n=f"{light}-{g}-{c.strip('#')}"; a=App("lv",conf("en",more=f"glass = {g}\nglass_colour = {c}\n"),wait=3); a.menu(n+"-menu"); a.shut(); a.settings(940,700,x=300,y=150,page=1); a.pic(n+"-settings"); a.stop()
+def big():
+    """Maximized on 2560x1440, where the runner has such a screen; else as large as that."""
+    prepare(2560,1440); print("screen",SW,SH)
+    for light in (0,1):
+        theme(light); ground("bright" if light else "dusk")
+        for st,pg in (("sidebar",1),("board",-1)):
+            a=App(f"big-{light}-{st}",conf("en",more=f"settings_style = {st}\n")); a.settings(big=True,page=pg); time.sleep(.5); shot(f"{light}-{st}"); a.stop()
+def notices():
+    prepare()
+    for light in (0,1):
+        theme(light); ground("bright" if light else "dusk")
+        for st in ("classic","clear","fill","ring","capsule"):
+            for exe in EXES:
+                a=App("nt",conf("en",more=f"notice_style = {st}\nbright_step = 10\n"),exe,wait=3); a.key(0x11,0x12,0x26); time.sleep(.8); shot(f"{light}-{st}-{exe}",(560,700,1360,1031)); a.stop()
+def speed():
+    """How long the menu and Settings take to open, first and again; memory and the compositor's work."""
+    prepare(); theme(0); ground("dusk"); import re
+    def cpu(pid):
+        h=k.OpenProcess(0x1000,0,pid); t=[W.FILETIME() for _ in range(4)]; k.GetProcessTimes(h,*[C.byref(x) for x in t]); k.CloseHandle(h); return sum((x.dwHighDateTime<<32|x.dwLowDateTime) for x in t[2:])/1e4
+    k.OpenProcess.restype=W.HANDLE; k.GetProcessTimes.argtypes=[W.HANDLE]+[C.c_void_p]*4; k.CloseHandle.argtypes=[W.HANDLE]
+    class PM(C.Structure): _fields_=[("cb",W.DWORD),("pf",W.DWORD)]+[(f"x{i}",C.c_size_t) for i in range(8)]+[("priv",C.c_size_t),("pws",C.c_size_t),("shared",C.c_uint64)]
+    def mem(pid):
+        h=k.OpenProcess(0x1410,0,pid); m=PM(); m.cb=C.sizeof(PM); C.WinDLL("psapi").GetProcessMemoryInfo(W.HANDLE(h),C.byref(m),m.cb); k.CloseHandle(h); return round(m.priv/1048576,1),round(m.pws/1048576,1)
+    dwm=[p for p,pp,n in procs() if n.lower()=="dwm.exe"][0]
+    for turn in range(3):
+        for exe in (EXES if turn%2==0 else EXES[::-1]):
+            a=App(f"speed-{exe}-{turn}",conf("en"),exe,wait=6); log=a.dir+"/LiteTray/log.txt"
+            for i in range(4): a.post(FLY); time.sleep(1.2); i==2 and a.say("menu open, memory (private, in use alone)",[mem(p) for p in a.kids()+[a.pid]]); a.shut()
+            a.say("menu",re.findall(r"menu: painted at (\d+) ms, open at (\d+)",open(log,encoding="utf-8",errors="replace").read()))
+            t0=time.time(); a.cmd("r","settings=1",0); w=a.win("Settings"); a.sw=w; t1=time.time(); c=W.DWORD(1)
+            while time.time()-t1<4:
+                C.WinDLL("dwmapi").DwmGetWindowAttribute(H(w[0]),14,C.byref(c),4)
+                if not c.value: break
+                time.sleep(.004)
+            a.say(f"settings on screen after {1000*(time.time()-t0):.0f} ms"); time.sleep(1.5); a.say("settings open, memory",[mem(p) for p in a.kids()+[a.pid]])
+            x=cpu(dwm); y=sum(cpu(p) for p in a.kids()+[a.pid]); time.sleep(5); a.say(f"settings open and still, 5 s: dwm {cpu(dwm)-x:.0f} ms, LiteTray {sum(cpu(p) for p in a.kids()+[a.pid])-y:.0f} ms")
+            x=cpu(dwm); title_drag(a,300,100,150); a.say(f"dragging it: dwm {cpu(dwm)-x:.0f} ms"); a.stop()
+def idle2():
+    prepare()
+    for exe in EXES: a=App(f"idle-{exe}",conf("ar"),exe,wait=60); r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say(r.splitlines()[:3]); a.stop()
+EXES=[x[:-4] for x in ("main.exe","new.exe") if os.path.exists("bin/"+x)]
 globals()[sys.argv[1]]()

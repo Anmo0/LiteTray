@@ -1,4 +1,4 @@
-what=["probe"]
+what=["look dark","look light","frame","speed","arabic","board"]
 reuse=
-build=[]
+build=["new","main"]
 test=0
