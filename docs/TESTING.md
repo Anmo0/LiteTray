@@ -300,3 +300,28 @@ Measured on the owner's PC (16 cores, dual monitors 2560×1440 + 1920×1080, Ste
 | `cargo test --workspace --locked` | 220 passed, 0 failed (including `optimized_glass_is_byte_identical_to_reference`, `optimized_notice_is_byte_identical_to_reference`, `slider_drags_coalesce_while_preserving_barriers`, `every_text_has_its_arabic`). |
 | Live hardware probes (`--release`) | `audio_probe`, `hid_list`, `device_report` read all 10 outputs, 7 sessions, 9 HID devices, Viper V3 Pro and Arctis Nova 7 cleanly. |
 | Visual check | `demo_shots` and `settings_shots` inspected in English (LTR) and Arabic (RTL) including the clickable master mute speaker/percentage button and Settings → Sound system mute hotkey section. |
+
+## Layout fix in ChatGPT and in games (2027-01-01)
+On GitHub's Windows machine, v2.4.0 beside the new build. ChatGPT itself can't be signed in to there, so a stand-in was used: Electron with a ProseMirror message box, as ChatGPT's is, its window given the style measured on the real app.
+
+**Cause in ChatGPT.** Its window drops its title bar while maximised (style `0x14C70000` to `0x15070000`; measured by three people in openai/codex issue 63890) and covers exactly the work area. Where the taskbar hides itself the work area is the whole screen, so LiteTray took ChatGPT for a full-screen game and let its shortcuts go; `Ctrl+K` then opened ChatGPT's own search. A maximised window with a sizing border is an app now (`placement::is_fullscreen`).
+
+| Stand-in chat app | v2.4.0 | New |
+|---|---|---|
+| In a window; maximised with its title bar | converted | converted |
+| Maximised as ChatGPT is, the taskbar hides itself | **nothing; Ctrl+K reached the app** | converted, also with Ctrl+Alt+A and Ctrl+Alt+E |
+| The same, the taskbar always there | not run | converted |
+| Nothing selected; two lines; Arabic to English; undo; clipboard afterwards | as they should be | the same |
+
+| Stand-in games (borderless, over the whole screen) | Option off | Option on |
+|---|---|---|
+| Keys from window messages | the game gets Ctrl+K, as in v2.4.0 | converted in about 0.33 s, undone, clipboard kept |
+| Raw input, ordinary messages off | the same | the same |
+| Keys looked at once a frame (60 a second) | the same | the same; the game also sees the Ctrl+K itself. Ctrl+C with no pause between its keys was never seen, so in a game each key is held for two frames. |
+| SDL (pygame), full screen | the same | the same; "select the text first" shows over the game |
+
+| Check | Result |
+|---|---|
+| The switch in Settings, both languages and looks | Followed at once by the game in front, on and off. Off for anyone who updates. |
+| Idle, one minute, v2.4.0 / new / new with the switch on | 0.0110 / 0.0106 / 0.0108% of one core; 2.52 / 2.47 / 2.51 MB committed |
+| Not checked | The real ChatGPT app and any real game. A game run as administrator (LiteTray says it can't type there), one whose chat can't select, copy or paste, and one that refuses keys sent by programs stay out of reach. |
