@@ -194,7 +194,7 @@ component BatteryCell inherits Rectangle {
     if b.level < 0: Ring { x: (root.width - self.width) / 2; y: 0; size: root.size; value: 0; }
     Gauge { x: (root.width - self.width) / 2; y: 0; b: b; size: root.size; number: true; }
     Text { y: 61px; width: 100%; height: 15px; text: b.name; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-    Text { y: 76px; width: 100%; height: 14px; text: root.note; font-size: 11px; color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    Text { y: 75px; width: 100%; height: 17px; text: root.note; font-size: 11px; color: b.low ? Tone.red : (b.charging ? Tone.green : Tone.dim); horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
 }
 
 export component Flyout inherits Window {
@@ -281,7 +281,7 @@ export component Flyout inherits Window {
     property <bool> beside: root.cells > 0 && root.cells < 4 && root.quick-place >= 0 && abs(root.batteries-place - root.quick-place) == 1;
     property <bool> quick-first: root.quick-place < root.batteries-place;
     property <int> cell-cols: root.beside ? root.cells : min(5, max(1, root.cells));
-    property <length> batteries-h: root.cells == 0 ? 0px : Fit.head + ceil(root.cells / root.cell-cols) * 94px + 6px;
+    property <length> batteries-h: root.cells == 0 ? 0px : Fit.head + ceil(root.cells / root.cell-cols) * 94px + 10px;
     property <bool> both: root.awake-shown && root.apollo-shown;
     property <length> quick-w: root.beside ? 128px : (root.both ? (root.inner - Fit.gap) / 2 : root.inner);
     property <length> quick-h: root.beside ? (root.both ? (root.batteries-h - Fit.gap) / 2 : root.batteries-h) : 46px;
@@ -404,7 +404,7 @@ export component Flyout inherits Window {
                 x: Dir.x(8px + mod(i, root.cell-cols) * self.w, self.w, parent.width);
                 y: Fit.head + 4px + floor(i / root.cell-cols) * 94px;
                 width: self.w;
-                height: 90px;
+                height: 92px;
                 b: b;
             }
         }

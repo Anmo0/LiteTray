@@ -583,13 +583,13 @@ component Tab inherits Press {
     in property <bool> on;
     label: root.text;
     height: 30px;
-    ring: 8px;
-    border-radius: 8px;
-    background: root.on ? Palette.foreground.with-alpha(Tone.dark ? 0.20 : 0.14) : (self.has-hover ? Tone.hover : transparent);
+    ring: 15px;
+    border-radius: 15px;
+    background: root.on ? Tone.pick : (self.has-hover ? Tone.hover : transparent);
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
-        Text { text: root.text; font-size: 13px; font-weight: root.on ? 600 : 400; color: root.on ? Tone.ink : Tone.dim; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: root.text; font-size: 13px; font-weight: root.on ? 600 : 400; color: root.on ? Tone.pick-ink : Tone.dim; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
 
@@ -600,7 +600,7 @@ export component CustomisePage inherits VerticalLayout {
         spacing: 12px;
         Rectangle {
             horizontal-stretch: 0;
-            border-radius: 11px;
+            border-radius: 19px;
             background: Palette.foreground.with-alpha(0.07);
             HorizontalLayout {
                 padding: 4px;

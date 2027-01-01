@@ -30,7 +30,7 @@ export global Tone {
     out property <brush> rule: self.dark ? #ffffff17 : #00000014;
     out property <brush> track: Palette.foreground.with-alpha(0.16);
     out property <brush> hover: Palette.foreground.with-alpha(0.06);
-    out property <brush> chosen: self.dark ? #ffffff26 : #15171c24;
+    out property <brush> chosen: self.dark ? #ffffff26 : #15171c1c;
     // Each state in a shade that reads on that theme's glass.
     out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.5 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.5 * Glass.more);
     out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.5 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.5 * Glass.more);
@@ -509,7 +509,8 @@ export component IconButton inherits Press {
     in property <string> icon;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
+    ring: 16px;
+    border-radius: 16px;
     background: root.has-hover ? Tone.hover : transparent;
     Glyph { text: root.icon; font-size: 14px; color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.3); }
 }

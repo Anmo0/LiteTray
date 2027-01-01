@@ -7,12 +7,13 @@
 //!
 //! It also keeps a pane of live glass (`live_glass::Pane`) right under the window. The blur Windows
 //! gives the window itself takes no effects, and colours die under the tone that text needs; the pane
-//! gives what is behind in stronger ones, and the window's own blur lies over that. Where the pane
-//! is away for a moment (Windows is moving the window by itself: maximizing, minimizing), the
-//! window's own blur is still there.
+//! gives what is behind in stronger ones. The window's own blur is off while the pane is there: the
+//! two together took the compositor a third more work than one, and the pane alone takes less than
+//! half of what the window's own does. Where the pane is away for a moment (Windows is moving the
+//! window by itself: maximizing, minimizing), the window's own blur is back.
 
 use crate::*;
-use litetray::live_glass::Pane;
+use litetray::live_glass::{behind_window, clear_window, Pane};
 use litetray_core::glass::Lens;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -25,15 +26,20 @@ const BUTTON: i32 = 46;
 /// Windows' rounding of a window's corners.
 const ROUND: f32 = 8.0;
 const TIMER: usize = 0x4C54;
+const FADED: usize = 0x4C55;
 /// What the taskbar sends a window to show its title bar's menu (not in the headers).
 const POPUP_SYSTEM_MENU: u32 = 0x313;
 /// How long Windows takes to move a window by itself.
 const SETTLE_MS: u32 = 280;
+/// Over how long the pane takes the place of the window's own blur then.
+const FADE_MS: u32 = 180;
 
 struct Frame {
     hwnd: isize,
     under: Option<Pane>,
     lens: Option<Lens>,
+    /// The window has been seen; until then its pane stays away too.
+    opened: bool,
     /// The pane lies under the window now.
     there: bool,
     /// The user is moving or sizing it.
@@ -53,7 +59,7 @@ fn with<R>(f: impl FnOnce(&mut Frame) -> R) -> Option<R> {
 
 /// Takes over the frame of a new Settings window.
 pub(super) fn start(hwnd: isize) {
-    FRAME.with(|f| *f.borrow_mut() = Some(Frame { hwnd, under: None, lens: None, there: false, held: false, over: 0, down: 0 }));
+    FRAME.with(|f| *f.borrow_mut() = Some(Frame { hwnd, under: None, lens: None, opened: false, there: false, held: false, over: 0, down: 0 }));
     let h = HWND(hwnd as _);
     unsafe {
         let _ = SetWindowSubclass(h, Some(frame_proc), TIMER, 0);
@@ -71,14 +77,29 @@ pub(super) fn look_through(lens: Option<Lens>) {
         f.lens = lens;
         match (&mut f.under, lens) {
             (Some(p), Some(_)) => p.look_through(lens),
-            (_, None) => (f.under, f.there) = (None, false),
-            _ => soon(f.hwnd),
+            (Some(_), None) => {
+                f.away();
+                f.under = None;
+            }
+            (None, Some(_)) => f.make(),
+            (None, None) => {}
+        }
+    });
+}
+
+/// The window is about to be seen for the first time: its pane with it.
+pub(super) fn open() {
+    with(|f| {
+        f.opened = true;
+        if f.lay() {
+            f.there = true;
+            clear_window(HWND(f.hwnd as _));
         }
     });
 }
 
 /// Has the pane come (back) when Windows is done moving the window.
-pub(super) fn soon(hwnd: isize) {
+fn soon(hwnd: isize) {
     unsafe {
         SetTimer(Some(HWND(hwnd as _)), TIMER, SETTLE_MS, None);
     }
@@ -118,6 +139,13 @@ fn inside(h: HWND) -> Option<RECT> {
 }
 
 impl Frame {
+    fn make(&mut self) {
+        self.under = Pane::below(self.lens).map_err(|e| paths::log(&format!("no glass under Settings: {e}"))).ok();
+        if self.under.is_some() && self.opened {
+            soon(self.hwnd);
+        }
+    }
+
     /// Puts the pane right under the window.
     fn lay(&mut self) -> bool {
         let h = HWND(self.hwnd as _);
@@ -129,6 +157,7 @@ impl Frame {
 
     fn away(&mut self) {
         if std::mem::take(&mut self.there) {
+            behind_window(HWND(self.hwnd as _), true);
             if let Some(p) = &self.under {
                 p.hide();
             }
@@ -241,16 +270,19 @@ unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, 
         WM_TIMER if wp.0 == TIMER => {
             let _ = KillTimer(Some(h), TIMER);
             with(|f| {
-                if f.under.is_none() && f.lens.is_some() {
-                    f.under = Pane::below(f.lens).map_err(|e| paths::log(&format!("no glass under Settings: {e}"))).ok();
-                }
-                if !f.there && f.lay() {
+                if f.opened && !f.there && f.lay() {
                     f.there = true;
                     if let Some(p) = &f.under {
-                        let _ = p.appear(180);
+                        let _ = p.appear(FADE_MS as u64);
                     }
+                    SetTimer(Some(h), FADED, FADE_MS + 40, None);
                 }
             });
+            return LRESULT(0);
+        }
+        WM_TIMER if wp.0 == FADED => {
+            let _ = KillTimer(Some(h), FADED);
+            with(|f| f.there && clear_window(h));
             return LRESULT(0);
         }
         WM_NCDESTROY => end(),
