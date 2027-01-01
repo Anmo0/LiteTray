@@ -2,7 +2,7 @@
 import { Dir } from "dir.slint";
 import { Slider, Switch, ScrollView, Palette } from "std-widgets.slint";
 import { Prefs, Custom } from "settings_state.slint";
-import { Tone, Toggle, IconButton } from "settings_parts.slint";
+import { Tone, Glyph, Toggle, IconButton } from "settings_parts.slint";
 import { Board, Panes } from "settings_board.slint";
 import { Pages, LiveNav } from "settings_nav.slint";
 import { Room, GeneralPage, SoundPage, DisplayPage, BatteriesPage, PrayerPage, PomodoroPage, IntegrationsPage } from "settings_pages.slint";
@@ -15,6 +15,22 @@ component Named inherits HorizontalLayout {
     spacing: 12px;
     Text { horizontal-alignment: Dir.start; text: root.text; font-size: 13px; color: Tone.dim; vertical-alignment: center; }
     @children
+}
+
+// A button of the title bar. Windows itself tells where the mouse is and when it is pressed.
+component BarButton inherits Rectangle {
+    in property <int> n;
+    in property <string> icon;
+    in property <string> label;
+    property <bool> over: Prefs.bar-over == root.n;
+    property <length> unit: Prefs.bar / 32;
+    width: 46 * root.unit;
+    height: Prefs.bar;
+    background: !root.over ? transparent : (root.n == 3 ? #c42b1c : Tone.spare-over);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { Prefs.bar-pressed(root.n); }
+    Glyph { width: 100%; height: 100%; text: root.icon; font-size: 10 * root.unit; color: root.over && root.n == 3 ? white : Tone.ink; }
 }
 
 export component SettingsWindow inherits Window {
@@ -52,16 +68,29 @@ export component SettingsWindow inherits Window {
         image-fit: fill;
     }
 
-    if root.home: Board { width: 100%; height: 100%; }
+    // Everything starts under the title bar, which is empty but for its buttons and the name.
+    property <length> under: max(0px, Prefs.bar - 6px);
+    if Prefs.bar > 0px: Rectangle {
+        y: 0;
+        height: Prefs.bar;
+        Image { x: 14px; width: 16px; height: 16px; source: @image-url("../../../assets/litetray_64.png"); }
+        Text { x: 40px; height: 100%; text: root.title; font-size: 12px; color: Tone.dim; vertical-alignment: center; }
+        BarButton { x: parent.width - 3 * self.width; y: 0; n: 1; icon: "\u{E921}"; label: @tr("Minimize"); }
+        BarButton { x: parent.width - 2 * self.width; y: 0; n: 2; icon: Prefs.filled ? "\u{E923}" : "\u{E922}"; label: Prefs.filled ? @tr("Restore") : @tr("Maximize"); }
+        BarButton { x: parent.width - 1 * self.width; y: 0; n: 3; icon: "\u{E8BB}"; label: @tr("Close"); }
+    }
 
-    if !root.home && Prefs.style == 0: LiveNav { x: Dir.x(0px, self.width, root.width); y: 0; height: 100%; }
+    if root.home: Board { y: root.under; width: 100%; height: parent.height - root.under; }
+
+    if !root.home && Prefs.style == 0: LiveNav { x: Dir.x(0px, self.width, root.width); y: root.under; height: parent.height - root.under; }
     if !root.home: Rectangle {
         x: Dir.x(root.nav, self.width, root.width);
+        y: root.under;
         width: root.free;
-        height: 100%;
+        height: parent.height - root.under;
         HorizontalLayout {
             x: Dir.x(root.left, root.wide, root.free);
-            y: 14px;
+            y: Prefs.bar > 0px ? 8px : 14px;
             width: root.wide;
             height: 44px;
             spacing: 8px;

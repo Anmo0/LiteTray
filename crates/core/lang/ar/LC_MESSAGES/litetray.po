@@ -1627,3 +1627,13 @@ msgstr "{}: اضغط المفاتيح الجديدة"
 
 msgid "{}: take its keys away"
 msgstr "{}: إزالة مفاتيحه"
+
+# The Settings window's own title bar buttons.
+msgid "Minimize"
+msgstr "تصغير"
+
+msgid "Maximize"
+msgstr "تكبير"
+
+msgid "Restore"
+msgstr "استعادة"

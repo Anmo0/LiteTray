@@ -4,12 +4,13 @@
 //! (Windows.UI.Composition's host backdrop brush, cut to rounded corners). It never takes the
 //! focus or the mouse.
 //!
-//! A whole window (Settings) gets its glass with `behind_window` instead: it then moves,
-//! resizes and minimizes with the window, corners included.
+//! A whole window (Settings) gets its glass with `behind_window`: it then moves, resizes and
+//! minimizes with the window, corners included. That blur takes no effects, so a pane lies under
+//! it for the colours (app/settings_frame.rs).
 
 use litetray_core::glass::Lens;
 use std::cell::RefCell;
-use windows::core::{implement, s, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR};
+use windows::core::{h, implement, s, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR};
 use windows::Foundation::{IPropertyValue, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::*;
@@ -143,7 +144,8 @@ fn blur(c: &Compositor, lens: Option<Lens>) -> Result<CompositionBrush> {
 }
 
 /// Has Windows blur what lies behind `hwnd` wherever its picture is see-through, or stops it. False
-/// when it doesn't: not wanted, transparency effects are off, or this Windows can't.
+/// when it doesn't: not wanted (what lies behind then shows as it is, for a window with a `Pane`
+/// right under it), transparency effects are off, or this Windows can't.
 ///
 /// The call isn't documented (nor is ADR 0002's); TranslucentTB and others rely on it. The
 /// documented system backdrop turns flat grey whenever the window isn't in front.
@@ -192,6 +194,15 @@ impl Pane {
     /// An invisible pane; `place` shows it. An error where Windows has no live glass to give, also
     /// while "Transparency effects" are off.
     pub fn new(lens: Option<Lens>) -> Result<Pane> {
+        Pane::make(lens, WS_EX_TOPMOST)
+    }
+
+    /// One for a window that isn't always on top.
+    pub fn below(lens: Option<Lens>) -> Result<Pane> {
+        Pane::make(lens, WINDOW_EX_STYLE(0))
+    }
+
+    fn make(lens: Option<Lens>, more: WINDOW_EX_STYLE) -> Result<Pane> {
         if !crate::sys::transparency() {
             return Err(E_NOTIMPL.into());
         }
@@ -200,7 +211,7 @@ impl Pane {
             let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
             let wc = WNDCLASSW { lpfnWndProc: Some(plain), hInstance: hinst, lpszClassName: w!("LiteTrayGlass"), ..Default::default() };
             RegisterClassW(&wc);
-            let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | more;
             let hwnd = CreateWindowExW(style, w!("LiteTrayGlass"), PCWSTR::null(), WS_POPUP, 0, 0, 10, 10, None, None, Some(hinst), None)?;
             let made = (|| {
                 let on = BOOL(1);
@@ -251,10 +262,26 @@ impl Pane {
         self.place_part(above, x, y, size, (0.0, 0.0, size.0 as f32, size.1 as f32), radius, there)
     }
 
+    /// Lets it appear over `ms`. Windows runs this by itself.
+    pub fn appear(&self, ms: u64) -> Result<()> {
+        let c = maker()?;
+        let way = c.CreateScalarKeyFrameAnimation()?;
+        way.InsertKeyFrame(0.0, 0.0)?;
+        way.InsertKeyFrame(1.0, 1.0)?;
+        way.SetDuration(std::time::Duration::from_millis(ms).into())?;
+        self.glass.StartAnimation(h!("Opacity"), &way)
+    }
+
+    pub fn hide(&self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+    }
+
     /// The same for the part of a pane that is inside its window: `whole` is the pane (x, y, width,
     /// height from that part's corner), so only its real corners are round.
     #[allow(clippy::too_many_arguments)]
-    fn place_part(&mut self, above: HWND, x: i32, y: i32, size: (i32, i32), whole: (f32, f32, f32, f32), radius: f32, there: f32) -> Result<()> {
+    pub fn place_part(&mut self, above: HWND, x: i32, y: i32, size: (i32, i32), whole: (f32, f32, f32, f32), radius: f32, there: f32) -> Result<()> {
         if self.size != size || self.whole != whole || (self.radius - radius).abs() > 0.001 {
             self.glass.SetSize(Vector2 { X: size.0 as f32, Y: size.1 as f32 })?;
             self.shape.SetOffset(Vector2 { X: whole.0, Y: whole.1 })?;
