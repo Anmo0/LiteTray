@@ -5,7 +5,7 @@
 import { Dir } from "dir.slint";
 import { Palette } from "std-widgets.slint";
 import { Prefs, KeyRow } from "settings_state.slint";
-import { Tone, Glyph, Press, Toggle, Keys, LayoutSample, Card, Divider, Row, Note, IconButton } from "settings_parts.slint";
+import { Tone, Button, Glyph, Press, Toggle, Keys, LayoutSample, Card, Divider, Row, Note, IconButton } from "settings_parts.slint";
 import { Columns, Stack, Group } from "settings_pages.slint";
 
 // The keys, as something to press; while it waits for new ones it shows those held down.
@@ -13,13 +13,13 @@ component Field inherits Press {
     in property <KeyRow> k;
     width: max(172px, inside.preferred-width);
     height: 36px;
-    ring: 9px;
-    border-radius: 9px;
+    ring: 18px;
+    border-radius: 18px;
     enabled: k.allowed;
     label: k.taking ? @tr("{}: press the new keys", k.name) : (k.on ? @tr("{0}: {1}. Change", k.name, k.said) : @tr("{}: not set. Set its keys", k.name));
-    background: Palette.foreground.with-alpha(k.taking ? 0.02 : (self.has-hover ? 0.12 : 0.05));
+    background: k.taking ? transparent : (self.has-hover ? Tone.spare-over : Tone.spare);
     border-width: k.taking ? 2px : 1px;
-    border-color: k.taking ? Tone.accent : (k.fails ? Tone.red : Palette.foreground.with-alpha(self.has-hover ? 0.30 : 0.16));
+    border-color: k.taking ? Tone.ink : (k.fails ? Tone.red : Palette.foreground.with-alpha(self.has-hover ? 0.30 : 0.16));
     clicked => { Prefs.key-pressed(k.id); }
     inside := HorizontalLayout {
         padding-left: 8px;
@@ -53,16 +53,7 @@ component KeyLine inherits Rectangle {
             if k.offer: HorizontalLayout {
                 alignment: Dir.lead;
                 padding-top: 3px;
-                Press {
-                    label: give.text;
-                    width: give.preferred-width + 24px;
-                    height: 28px;
-                    ring: 7px;
-                    border-radius: 7px;
-                    background: Palette.foreground.with-alpha(self.has-hover ? 0.15 : 0.09);
-                    clicked => { Prefs.key-offer-taken(k.id); }
-                    give := Text { text: @tr("Use it here instead"); font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-                }
+                Button { text: @tr("Use it here instead"); clicked => { Prefs.key-offer-taken(k.id); } }
             }
         }
         VerticalLayout { layout-order: Dir.at(1); alignment: center; Field { k: k; } }

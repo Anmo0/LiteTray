@@ -22,13 +22,13 @@ global Sheet {
 
 // One device in the battery card (after the Windows 11 Battery Status card):
 // device glyph, name, big percentage with a battery glyph, status underneath.
-// Radius 6px: the window rounds at 8px and tiles sit 12px in, past half of 8, so they keep
-// a small radius of their own rather than going square (concentric rule, large-gap case).
+// The card rounds at 20px and the tiles sit 12px in, so they round at 10px: a little more than
+// what is left of it.
 component BatteryTile inherits Rectangle {
     in property <BatteryRow> info;
     in property <bool> glass;
     height: 58px;
-    border-radius: 6px;
+    border-radius: 10px;
     property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     background: root.glass ? Sheet.fill(root.dark) : Palette.control-background;
     border-width: root.glass ? 1px : 0px;
@@ -45,7 +45,7 @@ component BatteryTile inherits Rectangle {
                 alignment: Dir.trail;
                 spacing: 6px;
                 Text { horizontal-alignment: Dir.start; text: root.info.percent; font-size: 20px; font-weight: 600; vertical-alignment: center; }
-                if root.info.battery != "": Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.tint; vertical-alignment: center; }
+                if root.info.battery != "": Text { layout-order: Dir.at(1); horizontal-alignment: Dir.start; text: root.info.battery; font-family: "Segoe Fluent Icons"; font-size: 16px; color: root.info.charging || root.info.low ? root.info.tint : Palette.foreground; vertical-alignment: center; }
             }
             Text { text: root.info.status; font-size: 11px; horizontal-alignment: Dir.end; color: Palette.foreground.with-alpha(Glass.firm(0.84)); }
         }
@@ -67,7 +67,7 @@ component BarTile inherits Rectangle {
     in property <BatteryRow> b;
     in property <bool> glass;
     height: 70px;
-    border-radius: 8px;
+    border-radius: 10px;
     background: root.glass ? Sheet.fill(true) : #2b2b2b;
     border-width: root.glass ? 1px : 0px;
     border-color: Sheet.line(true);
@@ -194,7 +194,7 @@ component MouseKey inherits Rectangle {
     in property <color> ink;
     callback clicked;
     height: 30px;
-    border-radius: 6px;
+    border-radius: 15px;
     background: root.ink.with-alpha(root.active ? 0.20 : (touch.pressed ? 0.05 : (touch.has-hover ? 0.13 : 0.07)));
     border-width: keys.has-focus ? 2px : 0px;
     border-color: root.ink;
@@ -249,7 +249,7 @@ component MousePart inherits Rectangle {
                 layout-order: Dir.at(2);
                 width: 78px;
                 height: 30px;
-                border-radius: 6px;
+                border-radius: 15px;
                 border-width: 1px;
                 border-color: root.ink.with-alpha(field.has-focus ? 0.8 : 0.25);
                 field := TextInput {
@@ -385,7 +385,7 @@ export component BatteryCard inherits Window {
             rates: root.rates;
             note: root.mouse-note;
             ink: root.style == 0 ? Palette.foreground : white;
-            border-radius: root.style == 0 ? 6px : root.style == 1 ? 8px : 12px;
+            border-radius: root.style == 0 ? 10px : root.style == 1 ? 10px : 12px;
             border-width: root.painted ? 1px : 0px;
             border-color: Sheet.line(root.dark);
             background: root.painted ? Sheet.fill(root.dark) : root.style == 0 ? Palette.control-background : root.style == 1 ? #2b2b2b : #ffffff0f;

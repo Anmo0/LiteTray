@@ -5,9 +5,9 @@
 // (or with the arrow keys on it) and shown or hidden with its switch.
 import { Dir } from "dir.slint";
 import { Drop } from "from_right.slint";
-import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { LineEdit, ListView, Palette } from "std-widgets.slint";
 import { Prefs, Custom, Part, PartChip, MessageKind } from "settings_state.slint";
-import { Tone, Glyph, Press, Toggle, Rule, Card, Divider, Row, Note, IconButton, Ring } from "settings_parts.slint";
+import { Tone, Button, Glyph, Press, Toggle, Rule, Card, Divider, Row, Note, IconButton, Ring } from "settings_parts.slint";
 import { GlassCard } from "glass_picker.slint";
 import { Room, Columns, Stack, Group, Look, Choice } from "settings_pages.slint";
 
@@ -229,14 +229,15 @@ component Programs inherits VerticalLayout {
     if Custom.programs-note != "": Text { horizontal-alignment: Dir.start; text: Custom.programs-note; font-size: 12px; color: Tone.dim; wrap: word-wrap; }
     if Custom.programs.length > 0: Rectangle {
         height: min(6, Custom.programs.length) * 40px;
-        border-radius: 9px;
+        border-radius: 14px;
         clip: true;
         background: Palette.foreground.with-alpha(0.04);
         ListView {
             for p in Custom.programs: Press {
                 height: 40px;
                 width: 100%;
-                ring: 9px;
+                ring: 14px;
+                border-radius: 14px;
                 label: p.name;
                 background: self.has-hover ? Tone.hover : transparent;
                 clicked => { Custom.own-program(p.n); }
@@ -334,7 +335,7 @@ component MiniLevel inherits Rectangle {
     height: 3px;
     border-radius: 1.5px;
     background: Tone.track;
-    Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * root.level; border-radius: 1.5px; background: Tone.accent; }
+    Rectangle { x: Dir.x(0px, self.width, parent.width); width: parent.width * root.level; border-radius: 1.5px; background: Tone.ink; }
 }
 
 component MiniSwitch inherits Rectangle {
@@ -389,8 +390,8 @@ component MenuPicture inherits Desk {
         x: root.left; y: root.top(root.sound); width: root.inner; height: root.sound-h;
         Pale { x: Dir.x(24px, self.width, parent.width); y: 10px; width: 34px; height: 4px; strength: 0.35; }
         MiniLevel { x: 9px; y: 25px; width: parent.width - 18px; level: 0.7; }
-        if Custom.menu-has[0]: HorizontalLayout { x: 9px; y: 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 3px; background: i == 0 ? Tone.accent : Tone.track; } }
-        if Custom.menu-has[1]: HorizontalLayout { x: 9px; y: Custom.menu-has[0] ? 50px : 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 3px; background: Palette.foreground.with-alpha(i == 1 ? 0.24 : 0.10); } }
+        if Custom.menu-has[0]: HorizontalLayout { x: 9px; y: 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 5.5px; background: i == 0 ? Tone.pick : Tone.track; } }
+        if Custom.menu-has[1]: HorizontalLayout { x: 9px; y: Custom.menu-has[0] ? 50px : 35px; width: parent.width - 18px; height: 11px; spacing: 4px; for i in 2: Rectangle { layout-order: Dir.at(i); border-radius: 5.5px; background: i == 1 ? Tone.pick : Palette.foreground.with-alpha(0.10); } }
         if Custom.menu-has[2]: Rectangle {
             x: 9px; y: parent.height - 38px; width: parent.width - 18px; height: 36px;
             for i in 3: Rectangle {
@@ -759,13 +760,13 @@ component Tab inherits Press {
     in property <bool> on;
     label: root.text;
     height: 30px;
-    ring: 8px;
-    border-radius: 8px;
-    background: root.on ? Palette.foreground.with-alpha(Tone.dark ? 0.20 : 0.14) : (self.has-hover ? Tone.hover : transparent);
+    ring: 15px;
+    border-radius: 15px;
+    background: root.on ? Tone.pick : (self.has-hover ? Tone.hover : transparent);
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
-        Text { text: root.text; font-size: 13px; font-weight: root.on ? 600 : 400; color: root.on ? Tone.ink : Tone.dim; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: root.text; font-size: 13px; font-weight: root.on ? 600 : 400; color: root.on ? Tone.pick-ink : Tone.dim; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
 
@@ -776,7 +777,7 @@ export component CustomisePage inherits VerticalLayout {
         spacing: 12px;
         Rectangle {
             horizontal-stretch: 0;
-            border-radius: 11px;
+            border-radius: 19px;
             background: Palette.foreground.with-alpha(0.07);
             HorizontalLayout {
                 padding: 4px;

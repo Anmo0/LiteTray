@@ -229,6 +229,7 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
     }));
     // Posted: the list it was picked from is replaced by the other language's.
     w.on_language_changed(|i| post(move |a| a.set_language(i == 1)));
+    w.on_bar_pressed(super::settings_frame::press);
     w.on_start_with_windows_toggled(|on| with_app(move |a| {
         if sys::set_start_with_windows(on).is_ok() {
             a.startup_cache.set(Some(on));

@@ -37,6 +37,13 @@ export global Prefs {
     // Drawn this much larger than the monitor asks for (a very large window).
     in property <float> zoom: 1;
     callback settings-style-changed(int);
+    // The title bar is part of the glass: how tall it is, the button under the mouse (1 minimize,
+    // 2 maximize, 3 close; 0 none), and whether the window fills the screen
+    // (app/settings_frame.rs).
+    in property <length> bar;
+    in property <int> bar-over;
+    in property <bool> filled;
+    callback bar-pressed(int);
 
     // ---- Now ----
     in property <[LiveInfo]> live;

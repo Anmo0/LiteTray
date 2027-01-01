@@ -27,12 +27,11 @@ component Item inherits Press {
     in property <bool> bars;
     property <bool> on: Prefs.page == root.n;
     label: Pages.all[root.n].text;
-    ring: 10px;
+    ring: 12px;
     clicked => { Prefs.page = root.n; }
     Rectangle {
-        border-radius: 10px;
+        border-radius: 12px;
         background: root.on ? Tone.chosen : (parent.has-hover ? Tone.hover : transparent);
-        if root.on: Rectangle { x: Dir.x(0px, self.width, parent.width); width: 3px; height: 20px; border-radius: 1.5px; background: Tone.accent; }
         HorizontalLayout {
             padding-left: Dir.rtl ? 14px : 16px;
             padding-right: Dir.rtl ? 16px : 14px;
