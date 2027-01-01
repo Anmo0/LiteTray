@@ -245,7 +245,7 @@ LiteTray has no account, no telemetry and no ads. It goes online for three thing
 
 - **Updates:** every 3 days it asks GitHub (`api.github.com`) for the latest release, and downloads it from GitHub when you choose to update. You can turn the check off in Settings → General → *Check automatically*.
 - **Finding a city for prayer times:** when you press *Search*, the name you typed goes to `open-meteo.com`. Cities in the list, and the prayer times themselves, need no internet.
-- **The icon of a website you made a button for:** it is asked of that website itself, once, and kept. No other service learns which sites you have buttons for.
+- **The icon of a website you made a button for:** it is asked of that website itself, or of the address its own page gives for the icon, and then kept. No other service learns which sites you have buttons for.
 
 None of them says anything about you or your PC beyond what any web request carries. Otherwise it only talks to programs on your own PC that you turn on as integrations: SteelSeries GG/Sonar's local API and OBS's local WebSocket server. Its settings stay in `%APPDATA%\LiteTray`.
 
