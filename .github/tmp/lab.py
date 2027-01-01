@@ -237,7 +237,8 @@ def use():
     a.ctl("apps chip off",755,431); a.ctl("right-click: start with Windows off",870,586+0); a.pic("5-more"); a.menu("5-menu"); a.shut(); a.context("5-context")
     a.ctl("Original",880,91); a.pic("6-original"); a.menu("6-menu"); a.shut(); a.ctl("Undo",885,91); a.pic("7-undone")
     # Keep awake on while it is hidden: it shows itself.
-    a.go(2); a.say("keep awake is switched on by its page"); a.pic("8-display"); a.awake=1
+    a.go(2); u.SetForegroundWindow(a.sw[0]); a.click(*a.at(870,520)); time.sleep(.6); a.pic("8-display"); a.say("keep awake on, by its page")
+    a.menu("8-menu-on"); a.shut(); a.context("8-context-on"); a.go(8,0); a.pic("8-customise-on"); a.go(2); u.SetForegroundWindow(a.sw[0]); a.click(*a.at(870,520)); time.sleep(.6); a.say("keep awake off again"); a.menu("8-menu-off"); a.shut()
     a.go(8,1); a.ctl("taskbar: hide prayer",870,338); a.bar("9-bar"); a.pic("9-tab")
     a.drag(*a.at(315,402),a.at(315,274)[1]-6); a.drop(); time.sleep(.5); a.bar("10-bar"); a.pic("10-tab"); a.say([l for l in a.read() if l.startswith("taskbar")])
     a.ctl("hide batteries",870,338); a.ctl("hide pomodoro",870,274); a.bar("11-bar"); a.ctl("show pomodoro",870,274); a.bar("12-bar")
