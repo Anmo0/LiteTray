@@ -334,7 +334,7 @@ def same():
     for light,lang in [(0,"en"),(1,"ar")]:
         theme(light)
         for exe in ("main","new"):
-            a=App(f"same-{exe}-{lang}",conf(lang,"false"),exe); t=f"{lang}-{exe}"
+            a=App(f"same-{exe}-{lang}",conf(lang,"false","menu_parts = setups, outputs, apps, awake, apollo, -close\n" if exe=="new" else ""),exe); t=f"{lang}-{exe}"
             a.menu(t+"-menu"); got[t,"menu"]=Image.open(f"{out}/{t}-menu.png"); a.shut()
             a.context(t+"-context"); got[t,"context"]=Image.open(f"{out}/{t}-context.png"); a.stop()
         for w in ("menu","context"):
@@ -474,4 +474,26 @@ def idle():
         for exe,more in [("main",""),("new",""),("new",own(12))]:
             a=App(f"idle-{exe}-{turn}",conf("ar")+more,exe,wait=60)
             r=subprocess.run([os.path.abspath(f"bin/footprint-{exe}.exe"),str(a.pid),"60"],capture_output=True,text=True).stdout; a.say("12 buttons" if more else "as it comes",r.splitlines()[:2]); a.stop()
+def left(a): return [n for p,pp,n in procs() if p==a.pid or p in a.seen]
+def ended(a,what,go):
+    a.seen=a.kids(); go(); t=time.time()
+    while left(a) and time.time()-t<8: time.sleep(.05)
+    a.say(what,"-> both processes gone after %.1f s"%(time.time()-t) if not left(a) else "-> STILL THERE "+str(left(a)),"exit code",a.p.poll()); time.sleep(.5)
+def quit():
+    """The menu's last line."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light); start=(lambda r,d: r[0]+d) if lang=="en" else (lambda r,d: r[2]-d)
+        a=App("quit-"+lang,conf(lang)); a.menu(lang+"-1-menu"); r=a.win("LiteTray")[3]; a.move(start(r,80),r[3]-30); time.sleep(.5); shot(lang+"-2-over",(r[0]-20,r[1]-20,min(SW,r[2]+20),SH)); ended(a,"pressed",lambda: a.click(start(r,80),r[3]-30)); shot(lang+"-3-gone",(SW-700,SH-300,SW,SH)); a.stop()
+        a=App("busy-"+lang,conf(lang)+own(3)); a.cmd("r","do=click"); a.menu(lang+"-4-busy"); r=a.win("LiteTray")[3]; a.seen=a.kids(); a.click(start(r,80),r[3]-30); time.sleep(.8); shot(lang+"-5-asks",(r[0]-20,r[1]-20,min(SW,r[2]+20),SH)); a.say("asked, still there:",len(left(a))); a.click(start(r,80),r[3]-30); time.sleep(.6); a.say("same place again, still there:",len(left(a)))
+        a.key(0x1B); time.sleep(.5); shot(lang+"-6-esc",(r[0]-20,r[1]-20,min(SW,r[2]+20),SH)); a.say("menu open after Esc:",bool([w for w in a.windows() if w[2]=="LiteTray"])); a.click(start(r,80),r[3]-30); time.sleep(.6); ended(a,"asked, then yes",lambda: a.click(start(r,380-40+10),r[3]-30)); a.stop()
+        a=App("keys-"+lang,conf(lang)); a.menu(lang+"-7"); u.keybd_event(SHIFT,0,0,0); a.key(9); u.keybd_event(SHIFT,0,2,0); time.sleep(.5); r=a.win("LiteTray")[3]; shot(lang+"-7-keyboard",(r[0]-20,r[1]-20,min(SW,r[2]+20),SH)); ended(a,"by keyboard",lambda: a.key(13)); a.stop()
+        a=App("hide-"+lang,conf(lang)+own(5)); a.settings(940,960,page=8); a.pic(lang+"-8-page"); a.ctl("hide it",870 if lang=="en" else 70,469); a.pic(lang+"-9-hidden"); a.menu(lang+"-9-menu"); a.stop()
+def show():
+    """For the report: the menu with a few and with many, icons fetched."""
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light)
+        for n in (0,3,5,12):
+            a=App(f"show-{lang}-{n}",conf(lang)+own(n).replace("gone.exe","gone.exe").replace("C:\\Games\\gone.exe","C:\\Windows\\System32\\mspaint.exe" if False else "C:\\Windows\\System32\\cmd.exe").replace("Gone game","Command Prompt")); a.settings(940,960,page=8); time.sleep(5 if n else 1); a.pic(f"{lang}-{n}-page"); u.PostMessageW(a.sw[0],0x10,0,0); time.sleep(.5); a.menu(f"{lang}-{n}-menu"); a.stop()
 globals()[sys.argv[1]]()
