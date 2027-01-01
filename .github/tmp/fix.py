@@ -109,7 +109,14 @@ def settings():
             if not w: a.shot("no-settings"); a.stop(); continue
             h=w[0][0]; time.sleep(1); u.SetWindowPos(h,None,0,0,1000,715,4); time.sleep(1.5); a.shot("first")
             x=880 if lang=="ar" else 120
-            if style=="sidebar":
-                a.click(x,443); time.sleep(1.5); a.shot("keyboard")
+            if style=="sidebar": a.click(x,443)
+            else: a.click(430 if lang=="ar" else 560,570)
+            time.sleep(1.5); a.shot("keyboard")
+            T=78 if lang=="ar" else 922
+            if style=="sidebar" and theme=="dark":
+                g=Game("msg"); away(); front(g.h); g.ask(text="hgsghl",sel=True); key(0x11,0x4B); time.sleep(2); r=g.ask(); a.say(f"before: {r['text']!r}, the game got Ctrl+K {r['ctrlk']}x")
+                front(h); ctl(a,"turn it on",T,545); front(g.h); g.ask(text="hgsghl",sel=True); key(0x11,0x4B); time.sleep(2); r=g.ask(); a.say(f"on: {r['text']!r}, the game got Ctrl+K {r['ctrlk']}x")
+                front(h); ctl(a,"off again",T,545); front(g.h); g.ask(text="hgsghl",sel=True); key(0x11,0x4B); time.sleep(2); r=g.ask(); a.say(f"off: {r['text']!r}, the game got Ctrl+K {r['ctrlk']}x"); g.p.kill(); time.sleep(.5)
+            elif style=="sidebar": ctl(a,"turn it on",T,545)
             a.stop()
 globals()[what](); other.kill()
