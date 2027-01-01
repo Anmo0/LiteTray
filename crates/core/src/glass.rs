@@ -110,7 +110,7 @@ impl Lens {
 /// What dark glass adds to red, green and blue, from the red, green and blue behind it. Yellow has less
 /// green, or that of a lamp or a sun turns olive as it darkens; and a white page makes a cool grey, not
 /// a dull one.
-const HUE: [[f32; 3]; 3] = [[0.0, 0.0, -0.06], [-0.17, 0.0, 0.12], [0.0; 3]];
+const HUE: [[f32; 3]; 3] = [[0.0, 0.0, -0.05], [-0.12, 0.0, 0.07], [0.0; 3]];
 
 /// What stands in for the screen where there is no blur.
 fn solid_ground(dark: bool) -> f32 {
