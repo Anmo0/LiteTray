@@ -496,4 +496,11 @@ def show():
         theme(light)
         for n in (0,3,5,12):
             a=App(f"show-{lang}-{n}",conf(lang)+own(n).replace("gone.exe","gone.exe").replace("C:\\Games\\gone.exe","C:\\Windows\\System32\\mspaint.exe" if False else "C:\\Windows\\System32\\cmd.exe").replace("Gone game","Command Prompt")); a.settings(940,960,page=8); time.sleep(5 if n else 1); a.pic(f"{lang}-{n}-page"); u.PostMessageW(a.sw[0],0x10,0,0); time.sleep(.5); a.menu(f"{lang}-{n}-menu"); a.stop()
+def empty():
+    """Nothing but the closing line, and a menu taller than its screen."""
+    prepare(); theme(0); H_="menu = -sound, -display, -batteries, -switches, -buttons\n"
+    a=App("empty",conf("ar",more=H_)); a.menu("empty"); a.stop()
+    a=App("one",conf("en",more=H_.replace("-display","display"))); a.menu("one"); a.stop()
+    a=App("none",conf("en",more=H_+"menu_parts = setups, outputs, apps, awake, apollo, -close\n")); a.menu("none"); a.stop()
+    mode(1024,768); ground(); a=App("low",conf("en")+own(12)); a.menu("low"); r=a.win("LiteTray")[3]; a.move((r[0]+r[2])//2,r[3]-120); u.mouse_event(0x800,0,0,-1200,0); time.sleep(1); shot("low-scrolled",(r[0]-20,0,SW,SH)); a.stop()
 globals()[sys.argv[1]]()
