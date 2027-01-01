@@ -32,6 +32,8 @@ pub struct Settings {
     pub tray_hidden: Vec<String>,
     /// Layout fix (wrong keyboard layout text) is on.
     pub layout_fix: bool,
+    /// Its shortcuts work in full-screen games too. Off: a game in front gets them.
+    pub fix_in_games: bool,
     /// Start TranslucentTB again when it stops.
     pub keep_translucenttb: bool,
     /// Keep Wallpaper Engine's wallpaper as the Windows wallpaper (shown when it's off).
@@ -160,6 +162,7 @@ impl Default for Settings {
             monitors: Vec::new(),
             tray_hidden: Vec::new(),
             layout_fix: true,
+            fix_in_games: false,
             keep_translucenttb: false,
             keep_wallpaper: false,
             sonar: false,
@@ -236,6 +239,7 @@ impl Settings {
         o += &format!("pins_released = {}\n", self.pins_released);
         o += &format!("tray_hidden = {}\n", self.tray_hidden.join(","));
         o += &format!("layout_fix = {}\n", self.layout_fix);
+        o += &format!("fix_in_games = {}\n", self.fix_in_games);
         o += &format!("keep_translucenttb = {}\n", self.keep_translucenttb);
         o += &format!("keep_wallpaper = {}\n", self.keep_wallpaper);
         o += &format!("sonar = {}\nvoicemeeter = {}\nobs_sync = {}\n", self.sonar, self.voicemeeter, self.obs_sync);
@@ -353,6 +357,7 @@ impl Settings {
                     "last_setup" if !v.is_empty() => s.last_setup = Some(v),
                     "pins_released" => s.pins_released = v == "true",
                     "layout_fix" => s.layout_fix = v == "true",
+                    "fix_in_games" => s.fix_in_games = v == "true",
                     "keep_translucenttb" => s.keep_translucenttb = v == "true",
                     "keep_wallpaper" => s.keep_wallpaper = v == "true",
                     "sonar" | "voicemeeter" | "obs_sync" => {
@@ -605,6 +610,7 @@ mod tests {
             monitors: vec![("BNQ7F32".into(), Calibration { min: 30, max: 100 }), ("AUS27EF".into(), Calibration::default())],
             tray_hidden: vec!["nova7".into()],
             layout_fix: false,
+            fix_in_games: true,
             keep_translucenttb: false,
             keep_wallpaper: false,
             sonar: true,
