@@ -56,12 +56,17 @@ c=WC(p=wp,i=k.GetModuleHandleW(None),n="StandInGame",br=g.CreateSolidBrush(0x402
 H=u.CreateWindowExW(0,"StandInGame","Stand-in game",0x90000000,0,0,u.GetSystemMetrics(0),u.GetSystemMetrics(1),None,None,c.i,None)
 if mode=="raw":
     r=RD(1,6,0x30,H); print("raw input",u.RegisterRawInputDevices(C.byref(r),1,C.sizeof(r)),flush=True)
+def rep():
+    import os,time
+    for _ in range(100):
+        try: return os.replace(sp+'.t',sp)
+        except OSError: time.sleep(.005)
 def orders():
     for line in sys.stdin:
         o=json.loads(line)
         if "text" in o: S.update(text=o["text"],sel=len(o["text"]) if o.get("sel") else 0,ctrlk=0,seen=[]); u.InvalidateRect(H,None,True)
         open(sp+".t","w",encoding="utf-8").write(json.dumps(dict(S,hwnd=H,n=o["n"])))
-        import os; os.replace(sp+".t",sp)
+        rep()
 threading.Thread(target=orders,daemon=True).start()
 m=W.MSG(); was={}
 while True:

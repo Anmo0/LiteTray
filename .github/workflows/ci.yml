@@ -6,7 +6,16 @@ permissions:
   contents: read
   actions: read
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { reuse: "${{ steps.p.outputs.reuse }}", what: "${{ steps.p.outputs.what }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: cat .github/tmp/plan >> $GITHUB_OUTPUT
   build:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -25,19 +34,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin, retention-days: 3 }
   run:
-    needs: build
+    needs: [plan, build]
+    if: always() && needs.build.result != 'failure'
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        what: [chatgpt, games, settings]
+        what: ${{ fromJSON(needs.plan.outputs.what) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
-        with: { name: bin, path: bin }
+      - shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: R='${{ needs.plan.outputs.reuse }}'; gh run download ${R:-${{ github.run_id }}} -n bin -D bin
       - run: python -m pip install -q pillow pygame-ce
-      - run: npm install --no-audit --no-fund --silent
+      - run: npm install --no-audit --no-fund --silent && node node_modules/electron/install.js && ls node_modules/electron/dist
+        shell: bash
         working-directory: .github/tmp/app
         if: matrix.what == 'chatgpt'
       - run: python .github/tmp/fix.py ${{ matrix.what }} out
