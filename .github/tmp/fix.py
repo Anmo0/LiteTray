@@ -96,7 +96,7 @@ def games():
                 t=time.perf_counter()-t; time.sleep(1); r=g.ask(); a.say(f"{label}: {text!r} -> {r['text']!r} after {t*1000:.0f} ms, the game got Ctrl+K {r['ctrlk']}x, saw {r['seen']}, clipboard {clip()!r}")
             press("selected"); 
             if name=="new-on":
-                a.shot("converted"); key(0x11,0x10,0x5A); time.sleep(2.2); a.say(f"   undone: {g.ask()['text']!r}"); press("nothing selected",sel=False); time.sleep(.3); a.shot("notice"); press("Ctrl+Alt+E","اثممخ",keys=(0x11,0x12,0x45)); press("again")
+                a.shot("converted"); key(0x11,0x10,0x5A); time.sleep(2.2); a.say(f"   undone: {g.ask()['text']!r}"); g.ask(text="hgsghl"); key(0x11,0x4B); time.sleep(1.3); a.shot("notice"); time.sleep(3); press("nothing selected",sel=False); press("Ctrl+Alt+E","اثممخ",keys=(0x11,0x12,0x45)); press("again")
             away(); time.sleep(.3); log(a,40); a.stop(); 
         g.p.kill(); time.sleep(1)
 def settings():
