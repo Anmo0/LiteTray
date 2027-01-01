@@ -596,4 +596,16 @@ def rows():
         theme(light); a=App("rows-"+lang,conf(lang)+own(5)); a.settings(940,960,page=8); time.sleep(4); a.pic(lang+"-1"); a.stay=1
         a.move(*a.at(470,700)); u.mouse_event(0x800,0,0,C.c_uint(-1200 & 0xffffffff),0); time.sleep(1); a.pic(lang+"-2-bottom"); a.stay=0
         u.ShowWindow(a.sw[0],3); time.sleep(1.5); a.pic(lang+"-3-wide"); u.ShowWindow(a.sw[0],9); u.SetWindowPos(a.sw[0],None,400,100,780,520,4); time.sleep(1.2); a.stay=1; a.move(*a.at(470 if lang=="en" else 300,350)); u.mouse_event(0x800,0,0,C.c_uint(-720 & 0xffffffff),0); time.sleep(1); a.pic(lang+"-4-small"); a.stop()
+FIVE=[("Notepad","program",W_+"System32\\notepad.exe"),("Downloads","folder","C:\\Users"),("Calculator","program",W_+"System32\\calc.exe"),("Task Manager","program",W_+"System32\\Taskmgr.exe"),("Wikipedia","site","https://wikipedia.org")]
+def readme():
+    """The pictures of the README, and both themes in both languages side by side."""
+    prepare(); five="".join(btn(*b) for b in FIVE); theme(0)
+    for lang in ("en","ar"):
+        a=App("r-"+lang,conf(lang,more="apollo = true\n")+five); a.menu("warm"); a.shut(); time.sleep(4); a.menu("panel-"+lang); a.shut(); a.settings(980,760,x=300,y=120,page=1); a.pic("settings-"+lang); a.stop()
+    a=App("rb",conf("en",more="settings_style = board\n")); a.settings(big=True,page=-1); shot("large",(0,0,1920,1032)); a.stop()
+    for light in (0,1):
+        theme(light); ground("bright" if light else "dusk")
+        for lang in ("en","ar"):
+            m=f"{lang}-{'light' if light else 'dark'}"; a=App("f-"+m,conf(lang)+five); a.menu("warm"); a.shut(); time.sleep(4); a.menu(m+"-menu"); a.shut(); a.settings(980,760,x=300,y=120,page=6); a.pic(m+"-shortcuts"); a.go(8,0); time.sleep(2); a.pic(m+"-customise"); a.stop()
+            a=App("g-"+m,conf(lang,more="settings_style = board\n")+five); a.settings(980,760,x=300,y=120,page=-1); a.pic(m+"-board"); a.stop()
 globals()[sys.argv[1]]()
