@@ -23,14 +23,15 @@ export global Tone {
     // The one that is chosen, and what stands on it.
     out property <brush> pick: self.dark ? #ffffffeb : #15171ceb;
     out property <brush> pick-ink: self.dark ? #101216 : #ffffff;
-    // One that could be.
-    out property <brush> spare: Palette.foreground.with-alpha(self.dark ? 0.08 : 0.055);
-    out property <brush> spare-over: Palette.foreground.with-alpha(self.dark ? 0.15 : 0.10);
+    // One that could be. On dark glass a light grey and not white: over a white page white would
+    // make it too light for its text.
+    out property <brush> spare: self.dark ? #b0b0b01f : Palette.foreground.with-alpha(0.055);
+    out property <brush> spare-over: self.dark ? #b0b0b038 : Palette.foreground.with-alpha(0.10);
     // Between two rows of a card.
     out property <brush> rule: self.dark ? #ffffff17 : #00000014;
     out property <brush> track: Palette.foreground.with-alpha(0.16);
     out property <brush> hover: Palette.foreground.with-alpha(0.06);
-    out property <brush> chosen: self.dark ? #ffffff26 : #15171c1c;
+    out property <brush> chosen: self.dark ? #b0b0b03d : #15171c1c;
     // Each state in a shade that reads on that theme's glass.
     out property <color> green: self.dark ? #6ccb5f.mix(#ffffff, 1 - 0.5 * Glass.more) : #0f7b0f.mix(#000000, 1 - 0.5 * Glass.more);
     out property <color> red: self.dark ? #ff7b7b.mix(#ffffff, 1 - 0.5 * Glass.more) : #c42b1c.mix(#000000, 1 - 0.5 * Glass.more);
