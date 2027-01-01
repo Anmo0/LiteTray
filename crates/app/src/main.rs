@@ -422,6 +422,7 @@ impl App {
                     layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
                     layout_fix::Outcome::Skipped("admin window") => Some(tr("Layout fix can't type into an app run as administrator.")),
                     layout_fix::Outcome::Skipped("clipboard busy") => Some(tr("Layout fix: the clipboard is busy, try again.")),
+                    layout_fix::Outcome::Skipped("text changed") => Some(tr("Layout fix: couldn't find the fixed text to undo it.")),
                     _ => None,
                 };
                 if let Some(t) = why {
