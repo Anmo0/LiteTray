@@ -15,3 +15,6 @@ sub("app/battery.rs",("    pub(crate) fn on_batteries(&mut self, mut v: Vec<batt
 sub("app/display.rs",("        if self.monitors.is_empty() && self.pending_bright_delta != 0 {","        self.demo_monitors();\n        if self.monitors.is_empty() && self.pending_bright_delta != 0 {"))
 sub("main.rs",("    paths::log(\"start: event loop\");\n","    let demo = pump::Timer::default();\n    if demo::on() { demo.every(Duration::from_millis(100), || with_app(|a| a.demo_cmd())); }\n    paths::log(\"start: event loop\");\n"),
  ("    with_app(|a| a.rest());\n","    with_app(|a| a.rest());\n    let demo = slint::Timer::default();\n    if demo::on() { demo.start(slint::TimerMode::Repeated, Duration::from_millis(100), || with_app(|a| a.demo_cmd())); }\n"))
+sub("app/settings_glass.rs",("    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n","    pub(crate) fn tile_placed(&mut self, n: usize, at: (f32, f32, f32, f32)) {\n        crate::app::demo::note(format!(\"tile {n} {at:?} glass {}\", self.glass.is_some()));\n"),
+ ("        let _ = g.tx.send(Ask {","        crate::app::demo::note(format!(\"ask {gen} page {} panes {}\", p.get_page(), panes.len()));\n        let _ = g.tx.send(Ask {"),
+ ("            g.shown_gen = gen;\n","            g.shown_gen = gen;\n            crate::app::demo::note(format!(\"shown {gen}\"));\n"))

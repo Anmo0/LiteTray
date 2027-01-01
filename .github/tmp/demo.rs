@@ -60,3 +60,9 @@ impl App {
         let _ = std::fs::write(f.with_extension("ok"), "ok");
     }
 }
+
+pub fn note(t: String) {
+    use std::io::Write;
+    let Some(d) = dir() else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("note.txt")) { let _ = writeln!(f, "{t}"); }
+}

@@ -226,6 +226,12 @@ def wide():
     a=App("board",conf("en",more="settings_style = board\n")); a.settings(big=True,page=-1); a.pic(f"{n}-board"); u.ShowWindow(a.sw[0],9); time.sleep(.5); u.SetWindowPos(a.sw[0],None,300,100,956,700,4); time.sleep(1.2); a.pic("board-small")
     a.go(8,3); a.pic("board-customise"); a.stop()
     a=App("board-small-mine",conf("en",more=MINE+"settings_style = board\n")); a.settings(940,660,page=-1); a.pic("board-small-mine"); a.stop()
+def fresh():
+    """The board as it opens, nothing touched."""
+    prepare(); theme(0)
+    for name,more,exe in [("main","","main"),("new","","new"),("mine",MINE,"new")]:
+        a=App("fresh-"+name,conf("en",more=more+"settings_style = board\n"),exe); a.cmd("r","settings=1",3); a.sw=a.win("Settings"); a.pic(name)
+        print(open(a.dir+"/demo/note.txt",encoding="utf-8").read()); a.stop()
 def use():
     """By hand: hide, move, put back; and what the menu, the taskbar and the right-click menu make of it."""
     prepare(); theme(0); a=App("use",conf("en")); a.menu("0-menu"); a.shut(); a.bar("0-bar"); a.context("0-context")
