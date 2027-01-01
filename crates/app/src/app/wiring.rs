@@ -308,6 +308,12 @@ pub(crate) fn wire_settings(win: &SettingsWindow) {
         a.register_fix_hotkeys();
         a.update_settings_window();
     }));
+    w.on_fix_in_games_toggled(|on| with_app(move |a| {
+        a.settings.fix_in_games = on;
+        save_settings(&a.settings);
+        a.register_fix_hotkeys();
+        a.update_settings_window();
+    }));
     w.on_battery_style_changed(|i| with_app(move |a| {
         a.settings.battery_style = (i.max(0) as u32).min(litetray_core::settings::BATTERY_STYLES.len() as u32 - 1);
         save_settings(&a.settings);
