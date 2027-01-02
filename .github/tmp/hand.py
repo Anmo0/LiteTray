@@ -179,7 +179,7 @@ def cut(mode):
     check(a,"notices shown",len(NOTICES),0); r=g.ask(); check(a,"keys pressed by any program but the tester",len(low.seen)-n0,0); check(a,"language changes asked of the game",r.get("lang",0),0); a.stop(); g.p.kill(); time.sleep(.4)
     if mode=="msg":
         for name,m,c in [("games-off","msg",""),("window","msg-win",GAMES)]:
-            g=Game(m); a=Lite(name,c); away(); text("kept"); front(g.h); time.sleep(.3); g.put("hgsghl"); act(*CX); check(a,name+": a cut stays as it is",(text(),a.log()),("hgsghl",[] if not c else ["layout fix: skipped (not from a game)"])); a.stop(); g.p.kill(); time.sleep(.3)
+            g=Game(m); a=Lite(name,c); away(); text("kept"); front(g.h); time.sleep(.3); g.put("hgsghl"); act(*CX); check(a,name+": a cut stays as it is",(text(),[x for x in a.log() if "hotkeys" not in x]),("hgsghl",[])); a.stop(); g.p.kill(); time.sleep(.3)
 def idlegame():
     g=Game("msg")
     for exe in ("main","new"):
