@@ -1,0 +1,143 @@
+import os,sys; here=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,here); sys.argv=["hand"]+sys.argv[1:]
+import low
+from lab import *
+import ctypes as C
+what=sys.argv[1]; bad=[]; T=os.environ["RUNNER_TEMP"]
+subprocess.run(["icacls",T,"/grant",os.environ["USERNAME"]+":(OI)(CI)F","/Q"],capture_output=True)
+u.GetForegroundWindow.restype=H; k.GlobalLock.restype=C.c_void_p; k.GlobalLock.argtypes=[C.c_void_p]; k.GlobalUnlock.argtypes=[C.c_void_p]; k.GlobalSize.restype=C.c_size_t; k.GlobalSize.argtypes=[C.c_void_p]; k.GlobalAlloc.restype=C.c_void_p; k.GlobalAlloc.argtypes=[W.UINT,C.c_size_t]
+u.GetClipboardData.restype=C.c_void_p; u.SetClipboardData.argtypes=[W.UINT,C.c_void_p]; u.SetClipboardData.restype=C.c_void_p; u.OpenClipboard.argtypes=[H]; u.keybd_event.argtypes=[C.c_ubyte,C.c_ubyte,W.DWORD,C.c_size_t]
+u.CreateWindowExW.restype=H; u.CreateWindowExW.argtypes=[W.DWORD,W.LPCWSTR,W.LPCWSTR,W.DWORD,C.c_int,C.c_int,C.c_int,C.c_int,H,W.HMENU,W.HINSTANCE,C.c_void_p]
+OWNER=u.CreateWindowExW(0,"STATIC","owner",0,0,0,0,0,H(-3),None,None,None)
+def ev(v,up): u.keybd_event(v,u.MapVirtualKeyW(v,0),2 if up else 0,low.MARK)
+def key(*v,hold=.05):
+    for x in v: ev(x,0); time.sleep(.02)
+    time.sleep(hold)
+    for x in reversed(v): ev(x,1)
+def front(h):
+    for _ in range(20):
+        if u.GetForegroundWindow()==h: time.sleep(.3); return
+        ev(0x87,0); ev(0x87,1); u.SetForegroundWindow(h); time.sleep(.12)
+    print("!! not in front",h,u.GetForegroundWindow(),flush=True)
+def opened(o=None):
+    for _ in range(40):
+        if u.OpenClipboard(o): return True
+        time.sleep(.02)
+def clip(d=None,owner=None,put=False):
+    """Reads {format: bytes}, or puts it."""
+    opened(owner); o={}
+    if put:
+        u.EmptyClipboard()
+        for f,b in d.items(): h=k.GlobalAlloc(2,len(b)); C.memmove(k.GlobalLock(h),b,len(b)); k.GlobalUnlock(h); u.SetClipboardData(f,h)
+    else:
+        f=u.EnumClipboardFormats(0)
+        while f:
+            if f not in (2,3,9,14):
+                h=u.GetClipboardData(f)
+                if h: p=k.GlobalLock(h); o[f]=C.string_at(p,k.GlobalSize(h)); k.GlobalUnlock(h)
+            f=u.EnumClipboardFormats(f)
+    u.CloseClipboard(); return o
+def text(t=None,owner=None):
+    if t is not None: return clip({13:(t+"\0").encode("utf-16-le")},owner,True)
+    b=clip().get(13); return b.decode("utf-16-le").split("\0")[0] if b else None
+class Game:
+    n_=0
+    def __init__(s,mode,elevated=True):
+        Game.n_+=1; s.sp=os.path.join(T,f"game-{Game.n_}.json"); s.n=0; f="sdlgame.py" if mode.startswith("sdl") else "game.py"
+        s.p=(subprocess.Popen if elevated else low.popen)([sys.executable,os.path.join(here,f),mode,s.sp],stdin=subprocess.PIPE,text=True); time.sleep(2.5); s.h=next(r for r in (s.ask() for _ in range(15)) if r)["hwnd"]
+        print(f"== game {mode}: elevated, integrity {low.what(s.p.pid)}",flush=True); atexit.register(s.p.kill)
+    def ask(s,**o):
+        s.n+=1; s.p.stdin.write(json.dumps(dict(o,n=s.n))+"\n"); s.p.stdin.flush()
+        for _ in range(200):
+            try:
+                r=json.load(open(s.sp,encoding="utf-8"))
+                if r["n"]==s.n: return r
+            except (OSError,ValueError): pass
+            time.sleep(.02)
+    def put(s,t,sel=True): s.ask(text=t,a=0 if sel else len(t),c=len(t)); time.sleep(.05)
+class Lite(App):
+    """LiteTray as a usual person runs it: not elevated."""
+    def __init__(s,name,more,exe="new",wait=3.5):
+        s.name=name; s.dir=os.path.join(T,"app-"+name); shutil.rmtree(s.dir,ignore_errors=True); os.makedirs(s.dir+"/LiteTray"); s.ini=s.dir+"/LiteTray/settings.ini"; os.makedirs(s.dir+"/demo")
+        open(s.ini,"w",encoding="utf-8").write("[general]\nfirst_run_done = true\nlayout_fix = true\ncheck_updates = false\n"+more)
+        s.p=low.popen([os.path.abspath(f"bin/{exe}.exe")],env=dict(os.environ,APPDATA=s.dir,LITETRAY_LOG="1",LITETRAY_DEMO=s.dir+"/demo")); s.pid=s.p.pid; atexit.register(s.kill); time.sleep(wait); s.say("elevated, integrity",low.what(s.pid)); s.at_=0
+    def log(s):
+        try: l=[x.strip() for x in open(s.dir+"/LiteTray/log.txt",encoding="utf-8",errors="replace") if "layout fix" in x]
+        except OSError: return []
+        n=l[s.at_:]; s.at_=len(l); return [x[x.index("layout fix"):] for x in n]
+def check(a,label,got,want):
+    ok=got==want; a.say(("ok   " if ok else "WRONG ")+label+f": {got!r}"+("" if ok else f", want {want!r}"))
+    if not ok: bad.append((a.name,label))
+AR="السلام"; K=(0x11,0x4B); CC=(0x11,0x43); CV=(0x11,0x56); UNDO=(0x11,0x10,0x5A); TOAR=(0x11,0x12,0x41); TOEN=(0x11,0x12,0x45)
+other=subprocess.Popen([sys.executable,"-c","import tkinter as t;r=t.Tk();r.title('other app');r.geometry('300x120+20+20');r.mainloop()"]); atexit.register(other.kill); time.sleep(1.5)
+def away(): front(u.FindWindowW("TkTopLevel","other app"))
+GAMES="fix_in_games = true\n"
+def act(*keys,wait=.45): key(*keys); time.sleep(wait)
+def hand(mode):
+    g=Game(mode); windowed="win" in mode
+    if mode=="msg":
+        # Does Windows drop keys from below? A small program presses K ten times with the game in front.
+        front(g.h); g.put(""); n0=len(low.seen); low.popen([sys.executable,"-c","import ctypes,time\nu=ctypes.windll.user32\nfor _ in range(10): u.keybd_event(0x4B,0,0,0); u.keybd_event(0x4B,0,2,0); time.sleep(.01)"]).wait(); time.sleep(.3)
+        print(f"a normal program pressed K 10 times: the elevated game got {g.ask()['seen']}, the watch saw {len(low.seen)-n0}",flush=True)
+        a=Lite("v250",GAMES,"main"); away(); front(g.h); g.put("hgsghl"); act(*CC); act(*K); a.say("v2.5.0:",a.log(),"clipboard",text()); shot("v250-notice"); a.stop()
+    a=Lite("new-"+mode,("" if windowed else GAMES)+"language = ar\nnotice_style = ring\n"); n0=len(low.seen)
+    away(); text("kept"); front(g.h); g.ask()
+    # Old text, copied elsewhere before the game came to the front.
+    g.put("hgsghl"); act(*K); check(a,"old text copied elsewhere",(text(),a.log()),("kept",["layout fix: skipped (nothing copied)"])); shot(f"{mode}-copy-first")
+    b={13:"hgsghl elsewhere\0".encode("utf-16-le")}; clip(b,OWNER,True); act(*K); check(a,"another program copies while the game is in front",(text(),a.log()),("hgsghl elsewhere",["layout fix: skipped (nothing copied)"]))
+    FIXED="layout fix: fixed on the clipboard (app run as administrator)"; BACK="layout fix: put back on the clipboard (app run as administrator)"
+    def copy(t): g.put(t); act(*CC,wait=.2); text()==t or a.say("!! the game did not copy",t,text())
+    # Ctrl held all the way, C then K quickly: as people do it.
+    g.put("hgsghl"); ev(0x11,0); time.sleep(.03); ev(0x43,0); time.sleep(.05); ev(0x43,1); time.sleep(.05); t=time.perf_counter(); ev(0x4B,0)
+    while text()!=AR and time.perf_counter()-t<2: time.sleep(.004)
+    ms=(time.perf_counter()-t)*1000; ev(0x4B,1); ev(0x11,1); time.sleep(.45); check(a,"English keys to Arabic",(text(),a.log()),(AR,[FIXED])); a.say(f"on the clipboard {ms:.0f} ms after K, Ctrl still held"); shot(f"{mode}-fixed")
+    act(*K); check(a,"pressed again",(text(),a.log()),("hgsghl",[BACK])); shot(f"{mode}-back")
+    act(*K); check(a,"and again",(text(),a.log()),(AR,[FIXED]))
+    act(*CV); r=g.ask(); check(a,"pasted in the game",r["text"],AR)
+    act(*UNDO); check(a,"undo",(text(),a.log()),("hgsghl",[BACK])); act(*UNDO); check(a,"undo again",(text(),a.log()),("hgsghl",["layout fix: skipped (nothing to undo)"]))
+    copy("اثممخ"); act(*K); check(a,"Arabic keys to English",text(),"hello"); act(*TOAR); check(a,"to Arabic after it",text(),"اثممخ"); act(*TOAR); check(a,"to Arabic once more",(text(),a.log()[-1]),("اثممخ","layout fix: skipped (nothing to fix)"))
+    copy("hgsghl ugd;l\nhgsghl"); act(*TOAR); check(a,"two lines, forced",text(),"السلام عليكم\nالسلام"); copy(AR); act(*TOEN); check(a,"forced to English",text(),"hgsghl"); a.log()
+    copy("12345"); act(*K); check(a,"no letters",(text(),a.log()),("12345",["layout fix: skipped (nothing to fix)"])); shot(f"{mode}-nothing")
+    dib=bytes([40,0,0,0,2,0,0,0,2,0,0,0,1,0,32,0])+bytes(24)+bytes(range(16))
+    for who in (None,OWNER,g.h if False else None): clip({8:dib},who,True); c=clip(); act(*K); check(a,"a picture",(clip()==c,a.log()),(True,["layout fix: skipped (nothing copied)"]))
+    opened(); u.EmptyClipboard(); u.CloseClipboard(); act(*K); check(a,"nothing on the clipboard",(clip(),a.log()),({},["layout fix: skipped (nothing copied)"]))
+    copy("hgsghl"); act(*K); a.log(); time.sleep(22); act(*K); check(a,"pressed again after the worker has gone",(text(),a.log()),("hgsghl",[BACK]))
+    copy("hgsghl"); act(*K); a.log(); act(*CC); away(); text("copied in between"); front(g.h); act(*K); check(a,"something else copied in between",(text(),a.log()),("copied in between",["layout fix: skipped (nothing copied)"])); act(*UNDO); check(a,"undo then",(text(),a.log()),("copied in between",["layout fix: skipped (nothing to undo)"]))
+    r=g.ask(); check(a,"keys pressed by any program but the tester",len(low.seen)-n0,0); check(a,"language changes asked of the game",r.get("lang",0),0)
+    a.stop(); g.p.kill(); time.sleep(.5)
+def same():
+    """Where keys do get through, nothing changes: v2.5.0 and the new build side by side."""
+    res={}
+    for exe in ("main","new"):
+        for mode,conf in [("msg",GAMES),("poll",GAMES),("msg-win",""),("msg","")]:
+            g=Game(mode,False); a=Lite(f"{exe}-{mode}-{'on' if conf else 'off'}",conf,exe); away(); front(g.h); text("kept"); n0=len(low.seen); g.put("hgsghl"); act(*K,wait=1.5); x=g.ask(); c1=text(); shot(f"same-{exe}-{mode}-{'on' if conf else 'off'}"); act(*UNDO,wait=1.8); y=g.ask()
+            g.put("hgsghl",False); act(*K,wait=1.6); z=g.ask(); r=(x["text"],c1,y["text"],z["text"],text(),x["ctrlk"]>0,a.log()); res.setdefault((mode,conf),[]).append(r); a.say(mode,"games on" if conf else "games off",r,"keys from LiteTray seen by the watch:",len(low.seen)-n0); a.stop(); g.p.kill(); time.sleep(.4)
+    for m,v in res.items(): print("SAME" if v[0]==v[1] else "DIFFERS",m); v[0]==v[1] or bad.append(m)
+    # The elevated game with "Work in games too" off still gets its own Ctrl+K.
+    g=Game("msg"); a=Lite("new-off",""); away(); front(g.h); text("kept"); g.put("hgsghl"); act(*K); check(a,"games off, elevated game",(text(),g.ask()["ctrlk"]),("kept",1)); a.stop()
+def looks(lang):
+    mode_=mode(1920,1080); g=Game("msg")
+    for st in STYLES:
+        a=Lite(f"{lang}-{st}",GAMES+f"language = {lang}\nnotice_style = {st}\n"); away(); front(g.h)
+        box=(SW//2-420,SH-330,SW//2+420,SH-10)
+        for n,do in [("copy",None),("fixed","hgsghl"),("back",1),("nothing","123")]:
+            if do and do!=1: g.put(do); act(*CC,wait=.2)
+            if n=="copy": away(); text("old"); front(g.h)
+            act(*K,wait=.9); shot(f"{lang}-{st}-{n}",box); n=="fixed" and st=="ring" and shot(f"{lang}-whole")
+        a.stop()
+STYLES=["classic","clear","fill","ring","capsule"]
+def settings():
+    prepare()
+    for light,lang in [(0,"ar"),(1,"en")]:
+        theme(light)
+        for on in ("true","false"):
+            a=App(f"set-{lang}-{on}",conf(lang,more=f"layout_fix = true\nfix_in_games = {on}\n"),"demo"); a.settings(940,900,page=6)
+            for p in (5,6,7): a.go(p); a.pic(f"settings-{lang}-{on}-{p}")
+            a.stop()
+def idle():
+    for exe in ("main","new","main","new"):
+        a=Lite(f"idle-{exe}-{time.time():.0f}",GAMES,exe); time.sleep(45)
+        r=subprocess.run(["bin/footprint.exe",str(a.pid),"60"],capture_output=True,text=True).stdout.splitlines(); a.say("IDLE",r[:1]); a.stop()
+if what.startswith("hand-"): hand(what[5:])
+elif what.startswith("looks-"): looks(what[6:])
+else: globals()[what]()
+print("BAD:",bad,flush=True); [p() for p in ()]; os._exit(1 if bad else 0)
