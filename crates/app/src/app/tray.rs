@@ -71,6 +71,16 @@ impl App {
         self.say(About::Problem, &Notice::new(glyph::WARNING, notice::AMBER, text));
     }
 
+    /// The layout fix left its text on the clipboard; pasting it is the owner's part.
+    pub(crate) fn ready_to_paste(&self, fixed: bool) {
+        let n = if fixed {
+            Notice::new(glyph::DONE, notice::GREEN, tr("Text fixed. Press Ctrl+V to paste it"))
+        } else {
+            Notice::new(glyph::KEYBOARD, notice::BLUE, tr("Your text is back as it was. Press Ctrl+V to paste it"))
+        };
+        self.say(About::Problem, &n);
+    }
+
     /// The sound went somewhere.
     pub(crate) fn sound_notice(&self, text: &str, sub: Option<&str>) {
         // The watched headset gets its own picture.
@@ -184,6 +194,7 @@ impl App {
     }
 
     pub(crate) fn on_foreground_change(&mut self) {
+        layout_fix::came_to_front();
         // A shortcut was taken: the program that had it may be gone.
         self.claim_keys();
         // Sonar's Device Manager was opened, or left.

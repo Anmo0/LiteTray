@@ -117,9 +117,57 @@ pub fn put_back_once(text: &str, converted: &str, original: &str) -> Option<Stri
     Some(format!("{}{original}{}", &text[..at], &text[at + converted.len()..]))
 }
 
+/// Text fixed on the clipboard only, for the owner to paste: both of its forms, and which is there now.
+pub struct ByHand {
+    original: String,
+    converted: String,
+    dir: Direction,
+    back: bool,
+}
+
+impl ByHand {
+    pub fn new(original: String, converted: String, dir: Direction) -> ByHand {
+        ByHand { original, converted, dir, back: false }
+    }
+
+    /// The text LiteTray put on the clipboard last.
+    pub fn is_shown(&self, clipboard: &str) -> bool {
+        same_text(clipboard, if self.back { &self.original } else { &self.converted })
+    }
+
+    pub fn is_fixed(&self) -> bool {
+        !self.back
+    }
+
+    /// The other form, and the way it takes the text.
+    pub fn other(&self) -> (&str, Direction) {
+        match (self.back, self.dir) {
+            (true, d) => (&self.converted, d),
+            (false, Direction::ToArabic) => (&self.original, Direction::ToEnglish),
+            (false, Direction::ToEnglish) => (&self.original, Direction::ToArabic),
+        }
+    }
+
+    /// The other form is on the clipboard now.
+    pub fn turn(&mut self) {
+        self.back = !self.back;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn by_hand_goes_back_and_forth() {
+        let mut h = ByHand::new("hgsghl".into(), "السلام".into(), Direction::ToArabic);
+        assert!(h.is_fixed() && h.is_shown("السلام") && !h.is_shown("hgsghl") && !h.is_shown("something copied since"));
+        assert_eq!(h.other(), ("hgsghl", Direction::ToEnglish));
+        h.turn();
+        // Back as it was. The fixed text isn't taken for what is on the clipboard any more.
+        assert!(!h.is_fixed() && h.is_shown("hgsghl") && !h.is_shown("السلام"));
+        assert_eq!(h.other(), ("السلام", Direction::ToArabic));
+    }
 
     // Small fixtures for the keys the tests use, as ToUnicodeEx reports them on this PC.
     fn us() -> KeyMap {
