@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(t("Sonar \u{2192} Arctis Nova 7"), p("Arctis Nova 7", "Sonar"));
         assert_eq!(t("New in Sonar: Realtek"), p("New in Sonar", "Realtek"));
         assert_eq!(t("TranslucentTB keeps closing. Tray menu: Restart Explorer"), p("TranslucentTB keeps closing", "Tray menu: Restart Explorer"));
-        assert_eq!(t("Layout fix: the clipboard is busy, try again."), p("Layout fix", "the clipboard is busy, try again."));
+        assert_eq!(t("Layout fix can't type into an app run as administrator."), p("Layout fix can't type into an app run as administrator", ""));
         assert_eq!(t("Version 1.5.8"), p("Version 1.5.8", ""));
     }
 
