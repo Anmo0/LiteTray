@@ -7,11 +7,11 @@
 //! the layout back, and terminals are left alone (Ctrl+C there can
 //! interrupt a running program).
 //!
-//! In an app run as administrator (some games are) no key is pressed and nothing is sent: Windows
-//! drops what a normal app sends there. The owner copies and pastes, and the shortcut fixes the
-//! text on the clipboard in between (`Worker::by_hand`). In a full-screen game the shortcut isn't
-//! needed: what is cut or copied there is fixed at once when it is clearly in the wrong layout
-//! (`Worker::by_itself`).
+//! In a full-screen game run as administrator, and only there, no key is pressed and nothing is
+//! sent: Windows drops what a normal app sends to it. The owner cuts and pastes, and what was cut is
+//! fixed on the clipboard in between when it is clearly in the wrong layout (`Worker::by_itself`).
+//! The shortcut forces that or takes it back (`Worker::by_hand`). Everywhere else the clipboard is
+//! the owner's: nothing that is cut or copied there is looked at.
 
 use litetray_core::layout_fix::{convert, detect, put_back_at_end, put_back_once, same_text, ByHand, Direction, KeyMap};
 use litetray_core::layout_guess::fix_if_clear;
@@ -588,6 +588,11 @@ fn runs_as_admin(pid: u32) -> bool {
     }
 }
 
+/// The one place where the owner cuts and pastes: a full-screen game that is out of reach.
+fn by_hand_here(h: HWND) -> bool {
+    !h.is_invalid() && !is_terminal(h) && foreground_is_fullscreen() && out_of_reach(h)
+}
+
 struct Worker {
     owner: HWND,
     en: KeyMap,
@@ -607,7 +612,7 @@ impl Worker {
         }
     }
 
-    /// The fix in an app that is out of reach: the owner copied the text there, it is fixed on the
+    /// The shortcut in a game that is out of reach: the owner cut the text there, it is fixed on the
     /// clipboard, and the owner pastes it. Nothing is sent to the app, its layout included. Only
     /// text copied there is touched; what was copied elsewhere before stays as it is.
     /// No outcome of it shows a notice: the owner found them in the way.
@@ -648,7 +653,7 @@ impl Worker {
     fn by_itself(&mut self) -> Outcome {
         let fg = unsafe { GetForegroundWindow() };
         // LiteTray's own change of the clipboard ends here too: it isn't the game's.
-        if fg.is_invalid() || !foreground_is_fullscreen() || !out_of_reach(fg) || unsafe { IsClipboardFormatAvailable(13) }.is_err() || !copied_in(fg) {
+        if !by_hand_here(fg) || unsafe { IsClipboardFormatAvailable(13) }.is_err() || !copied_in(fg) {
             return Outcome::Skipped("not from a game");
         }
         let seq = unsafe { GetClipboardSequenceNumber() };
@@ -678,7 +683,7 @@ impl Worker {
 
     fn fix(&mut self, mode: Mode) -> Outcome {
         let fg = unsafe { GetForegroundWindow() };
-        if !fg.is_invalid() && !is_terminal(fg) && out_of_reach(fg) {
+        if by_hand_here(fg) {
             return self.by_hand(fg, mode);
         }
         if !wait_for_release() {
@@ -689,8 +694,11 @@ impl Worker {
             return Outcome::Skipped("terminal");
         }
         // It came to the front while the keys were let go.
-        if out_of_reach(fg) {
+        if by_hand_here(fg) {
             return self.by_hand(fg, mode);
+        }
+        if out_of_reach(fg) {
+            return Outcome::Skipped("admin window");
         }
         let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
         // Only selected text is converted (the owner selects first, then presses the shortcut).
@@ -734,7 +742,7 @@ impl Worker {
 
     fn undo(&mut self) -> Outcome {
         let fg = unsafe { GetForegroundWindow() };
-        if !fg.is_invalid() && out_of_reach(fg) {
+        if by_hand_here(fg) {
             let there = self.hand.as_ref().is_some_and(|h| h.is_fixed() && get_text(self.owner).is_some_and(|t| h.is_shown(&t)));
             return if there { self.turn_by_hand() } else { Outcome::Skipped("nothing to undo") };
         }

@@ -869,11 +869,11 @@ msgstr "تراجع"
 msgid "Layout fix: select the text first, then press the shortcut."
 msgstr "تصحيح اللغة: حدد النص أولًا ثم اضغط الاختصار."
 
-msgid "In apps run as administrator, as some games are: press Ctrl+X, the shortcut, then Ctrl+V. LiteTray presses nothing there."
-msgstr "في البرامج التي تعمل بصلاحيات المسؤول، ومنها بعض الألعاب: اضغط Ctrl+X ثم الاختصار ثم Ctrl+V. لا يضغط ‏LiteTray أي زر هناك."
+msgid "Layout fix can't type into an app run as administrator."
+msgstr "لا يستطيع تصحيح اللغة الكتابة في برنامج يعمل بصلاحيات المسؤول."
 
-msgid "In apps run as administrator, as some games are: Ctrl+X then Ctrl+V is enough in full screen. In a window, press the shortcut in between. LiteTray presses nothing there."
-msgstr "في البرامج التي تعمل بصلاحيات المسؤول، ومنها بعض الألعاب: يكفي Ctrl+X ثم Ctrl+V في وضع ملء الشاشة. وفي نافذة اضغط الاختصار بينهما. لا يضغط ‏LiteTray أي زر هناك."
+msgid "In full-screen games run as administrator, press Ctrl+X then Ctrl+V: LiteTray presses nothing there. Everywhere else the shortcut works as usual."
+msgstr "في الألعاب بملء الشاشة التي تعمل بصلاحيات المسؤول اضغط Ctrl+X ثم Ctrl+V، ولا يضغط ‏LiteTray أي زر هناك. وفي كل مكان آخر يعمل الاختصار كالمعتاد."
 
 msgid "Layout fix: the clipboard is busy, try again."
 msgstr "تصحيح اللغة: الحافظة مشغولة، حاول مرة أخرى."

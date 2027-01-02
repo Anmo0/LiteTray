@@ -434,6 +434,6 @@ Right ones it changed are mostly keys hit at random and rare short words ("sf", 
 | An elevated app in a window | A cut or copy stays as it is. With the shortcut: fixed both ways, back again, undo, forced to either, two lines; pictures, digits and an empty clipboard left alone; no notice |
 | Windows and games that aren't elevated, v2.5.0 beside the new build | The same: converted, undone, clipboard kept |
 | The note in Settings, both languages | Looked at, nothing cut off |
-| Idle, one minute, twice each, v2.5.0 / new | IDLEROW |
+| Idle, one minute, twice each, v2.5.0 / new | 0.0009 and 0.0011 / 0.0010 and 0.0010% of one core; 2.24 and 2.21 / 2.16 and 2.16 MB committed. The exe is 0.17 MB larger (16.65 MB). |
 | Idle with the elevated game in front, one minute, v2.5.0 / new | 0.0017 / 0.0018% of one core; 2.23 / 2.16 MB committed |
 | Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+X and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |
