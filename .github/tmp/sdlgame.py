@@ -3,7 +3,7 @@ import pygame as p, sys, json, threading, os
 sp=sys.argv[2]; p.init(); s=p.display.set_mode((0,0),p.FULLSCREEN); f=p.font.SysFont("segoeui",44); c=p.time.Clock()
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from chat import Chat
-X=Chat(); N={p.KSCAN_A:"a",p.KSCAN_C:"c",p.KSCAN_V:"v",p.KSCAN_K:"k",p.KSCAN_LEFT:"left",p.KSCAN_RIGHT:"right",p.KSCAN_HOME:"home"}
+X=Chat(); N={p.KSCAN_A:"a",p.KSCAN_C:"c",p.KSCAN_V:"v",p.KSCAN_K:"k",p.KSCAN_X:"x",p.KSCAN_LEFT:"left",p.KSCAN_RIGHT:"right",p.KSCAN_HOME:"home"}
 def rep():
     import os,time
     for _ in range(100):

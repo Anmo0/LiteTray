@@ -139,6 +139,12 @@ def idle():
     for exe in ("main","new","main","new"):
         a=Lite(f"idle-{exe}-{time.time():.0f}",GAMES,exe); time.sleep(45)
         r=subprocess.run(["bin/footprint.exe",str(a.pid),"60"],capture_output=True,text=True).stdout.splitlines(); a.say("IDLE",r[:1]); a.stop()
+def probe():
+    for el in (True,False):
+        for m in ("msg","raw"):
+            g=Game(m,el); o=os.path.join(T,f"p{m}{el}.txt"); p=low.popen([sys.executable,os.path.join(here,"probe.py"),o]); time.sleep(2); away(); front(g.h)
+            for k_ in (0x58,0x43): g.put("hgsghl"); key(0x11,k_,hold=.08); time.sleep(.6)
+            p.wait(); print("elevated" if el else "normal",m,"\n"+open(o).read(),flush=True); g.p.kill()
 if what.startswith("hand-"): hand(what[5:])
 elif what.startswith("looks-"): looks(what[6:])
 else: globals()[what]()

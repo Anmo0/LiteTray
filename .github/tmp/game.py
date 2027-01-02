@@ -4,7 +4,7 @@ import ctypes as C, ctypes.wintypes as W, sys, json, time, threading
 import os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from chat import Chat
 mode,*flags=sys.argv[1].split("-"); sp=sys.argv[2]; FPS=30 if "30" in flags else 60; X=Chat("nohome" not in flags,"noall" not in flags)
-NAMES={0x41:"a",0x43:"c",0x56:"v",0x4B:"k",0x25:"left",0x27:"right",0x24:"home"}
+NAMES={0x41:"a",0x43:"c",0x56:"v",0x4B:"k",0x58:"x",0x25:"left",0x27:"right",0x24:"home"}
 u=C.WinDLL("user32",use_last_error=True); k=C.WinDLL("kernel32"); C.WinDLL("winmm").timeBeginPeriod(1); u.GetAsyncKeyState.restype=C.c_short; g=C.WinDLL("gdi32"); u.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 LR=C.c_ssize_t; PROC=C.WINFUNCTYPE(LR,W.HWND,W.UINT,W.WPARAM,W.LPARAM)
 u.DefWindowProcW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]; u.DefWindowProcW.restype=LR
@@ -79,7 +79,7 @@ while True:
         if m.message==0x12: sys.exit()
         u.DispatchMessageW(C.byref(m))
     if mode=="poll":
-        for v in [0x11,0x10,0x41,0x43,0x56,0x4B,0x25,0x27,0x24]:
+        for v in [0x11,0x10,0x41,0x43,0x56,0x4B,0x58,0x25,0x27,0x24]:
             d=bool(u.GetAsyncKeyState(v)&0x8000)
             if d!=was.get(v,False): was[v]=d; key(v,d)
     time.sleep(max(0,1/FPS-(time.perf_counter()-t)))

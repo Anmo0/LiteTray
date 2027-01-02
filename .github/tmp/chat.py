@@ -11,10 +11,11 @@ class Chat:
         if ctrl:
             if name=="a" and s.all: s.a,s.c=0,len(s.text)
             elif name=="c" and s.sel(): copy(s.sel())
+            elif name=="x" and s.sel(): t=s.sel(); s.insert(""); copy(t)
             elif name=="v": s.insert(paste())
             elif name=="k": s.ctrlk+=1
         elif name=="left": s.move((min(s.a,s.c) if s.a!=s.c and not shift else s.c-1),shift)
         elif name=="right": s.move((max(s.a,s.c) if s.a!=s.c and not shift else s.c+1),shift)
         elif name=="home": s.home and s.move(0,shift)
-        elif name in "acvk": s.insert(name)     # a letter without its Ctrl is typed, over what is selected
+        elif name in "acvkx": s.insert(name)     # a letter without its Ctrl is typed, over what is selected
     def state(s): return dict(text=s.text,sel=s.sel(),t=s.t,ctrlk=s.ctrlk)
