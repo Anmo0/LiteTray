@@ -429,11 +429,20 @@ Right ones it changed are mostly keys hit at random and rare short words ("sf", 
 | Keys LiteTray pressed, language changes it asked of the game, notices | 0, 0, 0 |
 | *Work in games too* off | The game gets its own Ctrl+K, and a cut stays as it is |
 
+Then the owner: "only in the games that need administrator rights; ChatGPT for example works the usual way". In each of these the same was done: a line in the wrong layout, one to Arabic and one to English, cut, and copied, and pasted; then Ctrl+K, and undo.
+
+| Everywhere else | What is cut or copied | Ctrl+K |
+|---|---|---|
+| The ChatGPT stand-in (Electron, its window styles), in a window; maximised with the taskbar hiding itself, and not; straight after a game run as administrator | As it is, LiteTray never puts anything there | Fixed in place, undone, clipboard kept |
+| A normal window; normal games, *Work in games too* on | The same | The same |
+| A window run as administrator | The same | "can't type into an app run as administrator", as in v2.5.0 |
+| The Electron stand-in run as administrator, maximised | The same | "select the text first", as in v2.5.0: Windows doesn't let LiteTray see that it is elevated |
+| *Work in games too* off: a normal game; a game run as administrator | The same | The game's own |
+
 | Elsewhere | Result |
 |---|---|
-| An elevated app in a window | A cut or copy stays as it is. With the shortcut: fixed both ways, back again, undo, forced to either, two lines; pictures, digits and an empty clipboard left alone; no notice |
 | Windows and games that aren't elevated, v2.5.0 beside the new build | The same: converted, undone, clipboard kept |
 | The note in Settings, both languages | Looked at, nothing cut off |
-| Idle, one minute, twice each, v2.5.0 / new | 0.0009 and 0.0011 / 0.0010 and 0.0010% of one core; 2.24 and 2.21 / 2.16 and 2.16 MB committed. The exe is 0.17 MB larger (16.65 MB). |
+| Idle, one minute, twice each, v2.5.0 / new | 0.0007 and 0.0009 / 0.0008 and 0.0009% of one core; 2.16 and 2.21 / 2.22 and 2.16 MB committed. The exe is 0.17 MB larger (16.65 MB). |
 | Idle with the elevated game in front, one minute, v2.5.0 / new | 0.0017 / 0.0018% of one core; 2.23 / 2.16 MB committed |
 | Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+X and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |
