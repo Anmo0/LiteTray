@@ -95,7 +95,7 @@ def hand(mode):
     act(*CV); r=g.ask(); check(a,"pasted in the game",r["text"],AR)
     act(*UNDO); check(a,"undo",(text(),a.log()),("hgsghl",[BACK])); act(*UNDO); check(a,"undo again",(text(),a.log()),("hgsghl",["layout fix: skipped (nothing to undo)"]))
     copy("اثممخ"); act(*K); check(a,"Arabic keys to English",text(),"hello"); act(*TOAR); check(a,"to Arabic after it",text(),"اثممخ"); act(*TOAR); check(a,"to Arabic once more",(text(),a.log()[-1]),("اثممخ","layout fix: skipped (nothing to fix)"))
-    copy("hgsghl ugd;l\nhgsghl"); act(*TOAR); check(a,"two lines, forced",text(),"السلام عليكم\nالسلام"); copy(AR); act(*TOEN); check(a,"forced to English",text(),"hgsghl"); a.log()
+    copy("hgsghl ugd;l\nhgsghl"); act(*TOAR); check(a,"two lines, forced",text().replace("\r",""),"السلام عليكم\nالسلام"); copy(AR); act(*TOEN); check(a,"forced to English (lam-alef is the B key)",text(),"hgsbl"); a.log()
     copy("12345"); act(*K); check(a,"no letters",(text(),a.log()),("12345",["layout fix: skipped (nothing to fix)"])); shot(f"{mode}-nothing")
     dib=bytes([40,0,0,0,2,0,0,0,2,0,0,0,1,0,32,0])+bytes(24)+bytes(range(16))
     for who in (None,OWNER,g.h if False else None): clip({8:dib},who,True); c=clip(); act(*K); check(a,"a picture",(clip()==c,a.log()),(True,["layout fix: skipped (nothing copied)"]))
@@ -131,7 +131,9 @@ def settings():
         theme(light)
         for on in ("true","false"):
             a=App(f"set-{lang}-{on}",conf(lang,more=f"layout_fix = true\nfix_in_games = {on}\n"),"demo"); a.settings(940,900,page=6)
-            for p in (5,6,7): a.go(p); a.pic(f"settings-{lang}-{on}-{p}")
+            a.go(6); a.move(*a.at(330,500) if lang=="ar" else a.at(600,500)); time.sleep(.3)
+            for _ in range(30): u.mouse_event(0x800,0,0,C.c_ulong(-120&0xffffffff),0); time.sleep(.03)
+            a.stay=1; time.sleep(1); a.pic(f"settings-{lang}-{on}-end"); a.stay=0
             a.stop()
 def idle():
     for exe in ("main","new","main","new"):
