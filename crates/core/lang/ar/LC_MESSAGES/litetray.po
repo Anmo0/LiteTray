@@ -869,18 +869,6 @@ msgstr "تراجع"
 msgid "Layout fix: select the text first, then press the shortcut."
 msgstr "تصحيح اللغة: حدد النص أولًا ثم اضغط الاختصار."
 
-msgid "Text fixed. Press Ctrl+V to paste it"
-msgstr "صححنا النص. اضغط Ctrl+V للصقه"
-
-msgid "Your text is back as it was. Press Ctrl+V to paste it"
-msgstr "عاد النص كما كان. اضغط Ctrl+V للصقه"
-
-msgid "Copy the text first. Select it, press Ctrl+C, then the shortcut"
-msgstr "انسخ النص أولًا. حدده واضغط Ctrl+C ثم الاختصار"
-
-msgid "Nothing to fix in the copied text"
-msgstr "لا يوجد ما يحتاج تصحيحًا في النص المنسوخ"
-
 msgid "In an app run as administrator, as some games are, LiteTray presses nothing: press Ctrl+C, the shortcut, then Ctrl+V."
 msgstr "في البرامج التي تعمل بصلاحيات المسؤول، ومنها بعض الألعاب، لا يضغط ‏LiteTray أي زر: اضغط Ctrl+C ثم الاختصار ثم Ctrl+V."
 
