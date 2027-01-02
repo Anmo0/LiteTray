@@ -47,7 +47,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           r='${{ needs.plan.outputs.reuse }}'; r=${r:-${{ github.run_id }}}
-          for n in new demo; do gh run download $r -n bin-$n -D bin; done
+          for n in new demo; do gh run download $r -n bin-$n -D dl-$n; done; mkdir bin; cp dl-demo/* dl-new/* bin/
           gh release download v2.5.0 -p litetray.exe -D rel; cp rel/litetray.exe bin/main.exe; ls -la bin
       - run: python -m pip install -q pillow pygame-ce
       - run: python .github/tmp/hand.py ${{ matrix.what }}
