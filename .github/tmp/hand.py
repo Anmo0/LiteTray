@@ -242,6 +242,11 @@ def scope():
     usual(a,"ChatGPT after the game",k_); front(g.h); time.sleep(.4); g.put("hgsghl"); act(*CX); check(a,"the game again",text(),AR); act(*CV); g.put("لل"); act(*CX); act(*CV); check(a,"the game: gg",g.ask()["text"],"gg")
     check(a,"the game: notices",len(a.notice()),0); g.p.kill(); k_.end(); time.sleep(1)
     k_=Chat(True); k_.like_chatgpt(); usual(a,"a maximised app run as administrator",k_,ctrlk="admin"); k_.end(); autohide(False); a.stop()
+def scope3():
+    autohide(True); k_=Chat(True); k_.like_chatgpt()
+    for exe in ("main","new","main","new"):
+        a=Lite("admin-chat-"+exe,GAMES,exe); away(); front(k_.h); text("kept"); k_.put("hgsghl"); act(*K,wait=1.3); a.say("chat app run as administrator:",k_.text(),text(),[x for x in a.log() if "hotkeys" not in x],"notices",len(a.notice())); shot("adminchat-"+exe)
+        b=Box("msg-win",True); front(b.h); b.put("hgsghl"); act(*K,wait=4.5); a.say("another window run as administrator:",b.text(),a.log()); b.end(); a.stop()
 def scope2():
     a=Lite("scope2",GAMES)
     for name,m,el,w in [("normal window","msg-win",False,"fix"),("normal game","msg",False,"fix"),("normal game, keys once a frame","poll",False,"fix"),("window run as administrator","msg-win",True,"admin")]: b=Box(m,el); usual(a,name,b,ctrlk=w); b.end()

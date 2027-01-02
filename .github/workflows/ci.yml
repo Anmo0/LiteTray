@@ -50,7 +50,7 @@ jobs:
           for n in new demo; do gh run download $r -n bin-$n -D dl-$n; done; mkdir bin; cp dl-demo/demo.exe dl-new/*.exe bin/
           gh release download v2.5.0 -p litetray.exe -D rel; cp rel/litetray.exe bin/main.exe; ls -la bin
       - run: python -m pip install -q pillow pygame-ce
-      - if: matrix.what == 'scope'
+      - if: startsWith(matrix.what, 'scope')
         shell: bash
         working-directory: .github/tmp/app
         run: npm install --no-audit --no-fund --silent && node node_modules/electron/install.js
