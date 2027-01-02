@@ -401,22 +401,39 @@ On GitHub's Windows machine (1920×1080, no graphics card: Windows' compositor r
 The first build had the window's own blur and the pane's at once: that took the compositor 1775 ms per second of dragging against 1334, which is why there is one at a time.
 
 ## Layout fix in apps run as administrator (2027-01-02)
-Owner: Ctrl+K did nothing in Marvel Rivals, which runs as administrator. On GitHub's Windows machine, with stand-in games run elevated (high integrity) and LiteTray started as Windows starts it for a person: not elevated, medium integrity. Another normal program pressed a key ten times with the game in front and the game got none of them, so Windows' barrier was really there. A keyboard hook noted every key pressed by a program other than the tester; beside a game that isn't elevated it did see LiteTray's.
+Owner: Ctrl+K did nothing in Marvel Rivals, which runs as administrator. Then: no notices, two presses instead of three, Ctrl+X. On GitHub's Windows machine, with stand-in games run elevated (high integrity) and LiteTray started as Windows starts it for a person: not elevated, medium integrity. Another normal program pressed a key ten times with the game in front and the game got none of them, so Windows' barrier was really there. A keyboard hook noted every key pressed by a program other than the tester; beside a game that isn't elevated it did see LiteTray's.
 
-| Stand-in games run as administrator | Result |
+**What a normal program sees of the keys there.** With a game that isn't elevated in front, `GetAsyncKeyState` showed the X or the C held when the clipboard changed. With an elevated one it showed nothing, so a cut can't be told from a copy and both are taken the same way.
+
+**When is a line clearly in the wrong layout?** Measured on real lines that had no part in making or tuning it: Dota 2 match chat (CONDA, its test and validation files), chat rooms (NPS Chat), and Saudi tweets and Gulf tweets (Saudi irony dataset, the half not used for tuning; ArSarcasm) cut into pieces of one to six words. Each line as it is, which must stay, and as it looks typed on the other layout, which must be fixed.
+
+| Lines | Right ones changed | Wrong ones fixed |
+|---|---|---|
+| Dota 2 | 81 of 12,000 (0.68%) | 11,211 of 12,000 (93.4%) |
+| Chat rooms | 38 of 7,801 (0.49%) | 7,603 of 7,801 (97.5%) |
+| Saudi | 40 of 12,000 (0.33%) | 11,771 of 12,000 (98.1%) |
+| Gulf | 9 of 1,978 (0.46%) | 1,919 of 1,978 (97.0%) |
+| All | 168 of 33,779 (0.50%) | 32,504 of 33,779 (96.2%) |
+| Of them: 5 letters or more | 52 of 25,982 (0.20%) | 24,991 of 25,170 (99.3%) |
+| 2 to 4 letters | 110 of 7,452 (1.48%) | 7,393 of 8,110 (91.2%) |
+
+Right ones it changed are mostly keys hit at random and rare short words ("sf", يشيخ); wrong ones it left are mostly single letters, faces, and words that are right in both ("wp" is صح, "hi" is اه). A line takes 0.3 ms.
+
+| Stand-in games run as administrator, full screen | Result |
 |---|---|
 | v2.5.0 | "can't type into an app run as administrator"; text unchanged |
-| Ctrl+C, the shortcut, Ctrl+V, in games reading window messages, raw input and SDL, over the whole screen and in a window, and one that copies without naming itself as the clipboard's owner | Fixed both ways and pasted; on the clipboard 19-40 ms after the K, with Ctrl never let go |
-| The shortcut again; once more; 22 s later; undo | The earlier text back; the fixed one again; the same; the earlier text back |
-| Always to Arabic / to English, two lines | As asked |
-| Text copied elsewhere before, or by another program while the game is in front | Left as it is |
-| A picture, an empty clipboard, only digits | Left as it is |
-| Keys LiteTray pressed, language changes it asked of the game | 0, 0 |
-| *Work in games too* off, full screen | The game gets its own Ctrl+K, as before |
+| Ctrl+X, Ctrl+V, in games reading window messages, raw input, the keys once a frame, SDL, and one that copies without naming itself as the clipboard's owner | Pasted fixed, both ways. Fixed 2-17 ms after the game's own change of the clipboard, and with the V pressed 200 to 0 ms after the X was let go, 3 of 3 each time |
+| Right, mixed and unclear text, digits | Pasted as it was |
+| The shortcut after a cut | The text as it was; cut once more it stays so; the shortcut again fixes it. Text that wasn't clear is fixed by it. |
+| Text copied elsewhere before, or by another program while the game is in front; a picture | Left as it is |
+| Keys LiteTray pressed, language changes it asked of the game, notices | 0, 0, 0 |
+| *Work in games too* off | The game gets its own Ctrl+K, and a cut stays as it is |
 
-| Check | Result |
+| Elsewhere | Result |
 |---|---|
+| An elevated app in a window | A cut or copy stays as it is. With the shortcut: fixed both ways, back again, undo, forced to either, two lines; pictures, digits and an empty clipboard left alone; no notice |
 | Windows and games that aren't elevated, v2.5.0 beside the new build | The same: converted, undone, clipboard kept |
 | The note in Settings, both languages | Looked at, nothing cut off |
-| Idle, one minute, twice each, v2.5.0 / new | 0.0012 and 0.0011 / 0.0010 and 0.0010% of one core; 2.14 and 2.16 / 2.19 and 2.16 MB committed |
-| Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+C and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |
+| Idle, one minute, twice each, v2.5.0 / new | IDLEROW |
+| Idle with the elevated game in front, one minute, v2.5.0 / new | 0.0017 / 0.0018% of one core; 2.23 / 2.16 MB committed |
+| Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+X and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |

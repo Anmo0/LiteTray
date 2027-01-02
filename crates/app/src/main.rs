@@ -438,6 +438,10 @@ impl App {
                 if let Some(t) = why {
                     post(move |a| a.warn(t));
                 }
+                // A change of the clipboard that isn't a game's, LiteTray's own included, is nothing to note.
+                if matches!(o, layout_fix::Outcome::Skipped("not from a game")) {
+                    return;
+                }
                 paths::log(&match o {
                     layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
                     layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
