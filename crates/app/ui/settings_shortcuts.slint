@@ -137,7 +137,7 @@ export component ShortcutsPage inherits VerticalLayout {
                         Toggle { label: @tr("Work in games too"); checked <=> Prefs.fix-in-games; toggled => { Prefs.fix-in-games-toggled(self.checked); } }
                     }
                 }
-                if Prefs.layout-fix: Note { text: @tr("In an app run as administrator, as some games are, LiteTray presses nothing: press Ctrl+C, the shortcut, then Ctrl+V."); }
+                if Prefs.layout-fix: Note { text: Prefs.fix-in-games ? @tr("In apps run as administrator, as some games are: Ctrl+X then Ctrl+V is enough in full screen. In a window, press the shortcut in between. LiteTray presses nothing there.") : @tr("In apps run as administrator, as some games are: press Ctrl+X, the shortcut, then Ctrl+V. LiteTray presses nothing there."); }
                 if Prefs.layout-fix && Prefs.fix-in-games: Note { text: @tr("LiteTray presses Ctrl+C and Ctrl+V for you. Some online games don't allow apps that press keys, so check your game's rules."); }
             }
         }

@@ -9,6 +9,7 @@ pub mod settings;
 pub mod edid;
 pub mod battery;
 pub mod layout_fix;
+pub mod layout_guess;
 pub mod sonar;
 pub mod keeper;
 pub mod mixer;
