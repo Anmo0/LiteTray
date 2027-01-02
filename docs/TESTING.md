@@ -399,3 +399,24 @@ On GitHub's Windows machine (1920×1080, no graphics card: Windows' compositor r
 | Painting the glass (Linux, 400×600 menu; 2560×1440 board) | 8.5-10.7 ms; 53 ms | 8.7-9.2 ms; 48-49 ms |
 
 The first build had the window's own blur and the pane's at once: that took the compositor 1775 ms per second of dragging against 1334, which is why there is one at a time.
+
+## Layout fix in apps run as administrator (2027-01-02)
+Owner: Ctrl+K did nothing in Marvel Rivals, which runs as administrator. On GitHub's Windows machine, with stand-in games run elevated (high integrity) and LiteTray started as Windows starts it for a person: not elevated, medium integrity. Another normal program pressed a key ten times with the game in front and the game got none of them, so Windows' barrier was really there. A keyboard hook noted every key pressed by a program other than the tester; beside a game that isn't elevated it did see LiteTray's.
+
+| Stand-in games run as administrator | Result |
+|---|---|
+| v2.5.0 | "can't type into an app run as administrator"; text unchanged |
+| Ctrl+C, the shortcut, Ctrl+V, in games reading window messages, raw input and SDL, over the whole screen and in a window, and one that copies without naming itself as the clipboard's owner | Fixed both ways and pasted; on the clipboard 19-40 ms after the K, with Ctrl never let go |
+| The shortcut again; once more; 22 s later; undo | The earlier text back; the fixed one again; the same; the earlier text back |
+| Always to Arabic / to English, two lines | As asked |
+| Text copied elsewhere before, or by another program while the game is in front | Left as it is: "Copy the text first" |
+| A picture, an empty clipboard, only digits | Left as it is, with a notice |
+| Keys LiteTray pressed, language changes it asked of the game | 0, 0 |
+| *Work in games too* off, full screen | The game gets its own Ctrl+K, as before |
+
+| Check | Result |
+|---|---|
+| Windows and games that aren't elevated, v2.5.0 beside the new build | The same: converted, undone, clipboard kept |
+| The four notices in all five looks, both languages; the note in Settings | Looked at, nothing cut off |
+| Idle, one minute, twice each, v2.5.0 / new | 0.0012 and 0.0011 / 0.0010 and 0.0010% of one core; 2.14 and 2.16 / 2.19 and 2.16 MB committed |
+| Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+C and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |
