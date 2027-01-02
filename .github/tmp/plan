@@ -1,2 +1,2 @@
-what=["probe"]
-reuse=53223517286
+what=["cut-msg","cut-raw","cut-poll","cut-msg-noowner","cut-sdl","hand-msg-win","same","settings","idle","idlegame"]
+reuse=

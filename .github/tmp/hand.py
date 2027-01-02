@@ -71,15 +71,22 @@ AR="السلام"; K=(0x11,0x4B); CC=(0x11,0x43); CV=(0x11,0x56); UNDO=(0x11,0x1
 other=subprocess.Popen([sys.executable,"-c","import tkinter as t;r=t.Tk();r.title('other app');r.geometry('300x120+20+20');r.mainloop()"]); atexit.register(other.kill); time.sleep(1.5)
 def away(): front(u.FindWindowW("TkTopLevel","other app"))
 GAMES="fix_in_games = true\n"
-def act(*keys,wait=.45): key(*keys); time.sleep(wait)
+NOTICES=[]
+def act(*keys,wait=.45):
+    key(*keys); t=time.time()
+    while time.time()-t<wait:
+        if LIVE and LIVE[0].notice(): NOTICES.append(keys); break
+        time.sleep(.03)
+    time.sleep(max(0,wait-(time.time()-t)))
+LIVE=[]
 def hand(mode):
     g=Game(mode); windowed="win" in mode
     if mode=="msg":
         # Does Windows drop keys from below? A small program presses K ten times with the game in front.
         front(g.h); g.put(""); n0=len(low.seen); low.popen([sys.executable,"-c","import ctypes,time\nu=ctypes.windll.user32\nfor _ in range(10): u.keybd_event(0x4B,0,0,0); u.keybd_event(0x4B,0,2,0); time.sleep(.01)"]).wait(); time.sleep(.3)
         print(f"a normal program pressed K 10 times: the elevated game got {g.ask()['seen']}, the watch saw {len(low.seen)-n0}",flush=True)
-        a=Lite("v250",GAMES,"main"); away(); front(g.h); g.put("hgsghl"); act(*CC); act(*K); a.say("v2.5.0:",a.log(),"clipboard",text()); shot("v250-notice"); a.stop()
-    a=Lite("new-"+mode,("" if windowed else GAMES)+"language = ar\nnotice_style = ring\n"); n0=len(low.seen)
+        a=Lite("v250",GAMES,"main"); away(); front(g.h); g.put("hgsghl"); act(*CC); act(*K); a.say("v2.5.0:",a.log(),"clipboard",text(),"notice",len(a.notice())); shot("v250-notice"); a.stop()
+    a=Lite("new-"+mode,("" if windowed else GAMES)+"language = ar\nnotice_style = ring\n"); n0=len(low.seen); LIVE[:]=[a]
     away(); text("kept"); front(g.h); g.ask()
     # Old text, copied elsewhere before the game came to the front.
     g.put("hgsghl"); act(*K); check(a,"old text copied elsewhere",(text(),a.log()),("kept",["layout fix: skipped (nothing copied)"])); shot(f"{mode}-copy-first")
@@ -102,7 +109,7 @@ def hand(mode):
     opened(); u.EmptyClipboard(); u.CloseClipboard(); act(*K); check(a,"nothing on the clipboard",(clip(),a.log()),({},["layout fix: skipped (nothing copied)"]))
     copy("hgsghl"); act(*K); a.log(); time.sleep(22); act(*K); check(a,"pressed again after the worker has gone",(text(),a.log()),("hgsghl",[BACK]))
     copy("hgsghl"); act(*K); a.log(); act(*CC); away(); text("copied in between"); front(g.h); act(*K); check(a,"something else copied in between",(text(),a.log()),("copied in between",["layout fix: skipped (nothing copied)"])); act(*UNDO); check(a,"undo then",(text(),a.log()),("copied in between",["layout fix: skipped (nothing to undo)"]))
-    r=g.ask(); check(a,"keys pressed by any program but the tester",len(low.seen)-n0,0); check(a,"language changes asked of the game",r.get("lang",0),0)
+    check(a,"notices shown",len(NOTICES),0); r=g.ask(); check(a,"keys pressed by any program but the tester",len(low.seen)-n0,0); check(a,"language changes asked of the game",r.get("lang",0),0)
     a.stop(); g.p.kill(); time.sleep(.5)
 def same():
     """Where keys do get through, nothing changes: v2.5.0 and the new build side by side."""
@@ -139,13 +146,52 @@ def idle():
     for exe in ("main","new","main","new"):
         a=Lite(f"idle-{exe}-{time.time():.0f}",GAMES,exe); time.sleep(45)
         r=subprocess.run(["bin/footprint.exe",str(a.pid),"60"],capture_output=True,text=True).stdout.splitlines(); a.say("IDLE",r[:1]); a.stop()
+CX=(0x11,0x58)
+def cut(mode):
+    """Two presses: Ctrl+X, Ctrl+V, the Ctrl held all the way."""
+    g=Game(mode)
+    if mode=="msg":
+        front(g.h); a=Lite("v250",GAMES,"main"); away(); front(g.h); g.put("hgsghl"); act(*K); a.say("v2.5.0: notice",len(a.notice())); a.stop()
+    a=Lite("new-"+mode,GAMES+"language = ar\nnotice_style = ring\n"); n0=len(low.seen); LIVE[:]=[a]; away(); text("kept"); front(g.h); time.sleep(.5)
+    FIXED="layout fix: fixed on the clipboard (app run as administrator)"; BACK="layout fix: put back on the clipboard (app run as administrator)"; UNCLEAR="layout fix: skipped (not clearly in the wrong layout)"
+    def two(t,gap,x=0x58):
+        """Cut and paste with `gap` between the X let go and the V; what the chat holds then."""
+        g.put(t); text("before"); time.sleep(.03); g.ask(); s0=u.GetClipboardSequenceNumber(); ev(0x11,0); time.sleep(.03); ev(x,0); t0=time.perf_counter(); first=None; done=None; time.sleep(.03); ev(x,1); time.sleep(gap); ev(0x56,0); time.sleep(.03); ev(0x56,1); time.sleep(.03); ev(0x11,1); time.sleep(.25); return g.ask()["text"]
+    def speed(t):
+        g.put(t); s0=u.GetClipboardSequenceNumber(); ev(0x11,0); time.sleep(.03); ev(0x58,0); t0=time.perf_counter(); seq=[]; last=s0
+        while time.perf_counter()-t0<.4:
+            n=u.GetClipboardSequenceNumber()
+            if n!=last: seq.append((time.perf_counter()-t0)*1000); last=n
+        ev(0x58,1); ev(0x11,1); time.sleep(.1); return [round(x,1) for x in seq],text()
+    # The first one after a rest has to start the worker.
+    a.say("cold: the clipboard changed after ms",speed("hgsghl ugd;l")); a.say("warm:",speed("hgsghl ugd;l")); a.log()
+    time.sleep(23); check(a,"first after a rest, V 60 ms after X",two("hgsghl ugd;l",.06),"السلام عليكم")
+    for gap in (.2,.1,.06,.04,.02,.01,0): got=[two(x,gap) for x in ("hgsghl","اثممخ لعغس",",a hg,qu")]; a.say(f"V {gap*1000:.0f} ms after the X is let go: {sum(x==y for x,y in zip(got,('السلام','hello guys','وش الوضع')))}/3 {got if gap<.05 else ''}")
+    a.log()
+    for t,w in [("hgsghl ugd;l","السلام عليكم"),("afhf ]og,h","شباب دخلوا"),("ىثثي اثشم","need heal"),("قهلافس فاث لاثسف","rights the best"),("لل","gg"),("ggwp","ggwp"),("need heal","need heal"),("thor diff","thor diff"),("السلام عليكم","السلام عليكم"),("يلا شباب","يلا شباب"),("gg يا شباب","gg يا شباب"),("12345","12345"),("xqzvk","xqzvk"),("صح","صح")]: check(a,f"two presses: {t!r}",two(t,.08),w)
+    a.log(); check(a,"Ctrl+C instead of X",two("hgsghl",.08,0x43),"السلام"); a.log()
+    g.put("hgsghl"); act(*CX,wait=.3); check(a,"cut",(text(),g.ask()["text"],a.log()[:1]),(AR,"",[FIXED])); act(*K); check(a,"the shortcut brings it back",(text(),a.log()[-1]),("hgsghl",BACK)); act(*CV); check(a,"pasted as it was",g.ask()["text"],"hgsghl")
+    g.put("hgsghl"); act(*CX,wait=.3); check(a,"cut again, it was meant to be so",text(),"hgsghl"); act(*K); check(a,"and the shortcut fixes it",text(),AR); a.log()
+    g.put("xqzvk"); act(*CX,wait=.3); check(a,"unclear",(text(),a.log()[0]),("xqzvk",UNCLEAR)); act(*K); check(a,"forced with the shortcut",text()!="xqzvk",True); a.log()
+    b={13:"hgsghl elsewhere\0".encode("utf-16-le")}; clip(b,OWNER,True); time.sleep(.4); check(a,"another program copies while the game is in front",text(),"hgsghl elsewhere")
+    clip({13:("hgsghl ugd;l "*3000+"\0").encode("utf-16-le")},g.h if False else OWNER,True); dib=bytes([40,0,0,0,2,0,0,0,2,0,0,0,1,0,32,0])+bytes(24)+bytes(range(16)); clip({8:dib},None,True); c=clip(); time.sleep(.4); check(a,"a picture",clip()==c,True); a.log()
+    away(); text("hgsghl ugd;l"); time.sleep(.4); check(a,"copied in a normal window",(text(),a.log()),("hgsghl ugd;l",[])); front(g.h); time.sleep(.3); check(a,"and after coming back to the game",text(),"hgsghl ugd;l")
+    check(a,"notices shown",len(NOTICES),0); r=g.ask(); check(a,"keys pressed by any program but the tester",len(low.seen)-n0,0); check(a,"language changes asked of the game",r.get("lang",0),0); a.stop(); g.p.kill(); time.sleep(.4)
+    if mode=="msg":
+        for name,m,c in [("games-off","msg",""),("window","msg-win",GAMES)]:
+            g=Game(m); a=Lite(name,c); away(); text("kept"); front(g.h); time.sleep(.3); g.put("hgsghl"); act(*CX); check(a,name+": a cut stays as it is",(text(),a.log()),("hgsghl",[] if not c else ["layout fix: skipped (not from a game)"])); a.stop(); g.p.kill(); time.sleep(.3)
+def idlegame():
+    g=Game("msg")
+    for exe in ("main","new"):
+        a=Lite(f"ingame-{exe}",GAMES,exe); away(); front(g.h); time.sleep(40); r=subprocess.run(["bin/footprint.exe",str(a.pid),"60"],capture_output=True,text=True).stdout.splitlines(); a.say("IDLE in the game",r[:1]); a.stop()
 def probe():
     for el in (True,False):
         for m in ("msg","raw"):
             g=Game(m,el); o=os.path.join(T,f"p{m}{el}.txt"); p=low.popen([sys.executable,os.path.join(here,"probe.py"),o]); time.sleep(2); away(); front(g.h)
             for k_ in (0x58,0x43): g.put("hgsghl"); key(0x11,k_,hold=.08); time.sleep(.6)
             p.wait(); print("elevated" if el else "normal",m,"\n"+open(o).read(),flush=True); g.p.kill()
-if what.startswith("hand-"): hand(what[5:])
+if what.startswith("cut-"): cut(what[4:])
+elif what.startswith("hand-"): hand(what[5:])
 elif what.startswith("looks-"): looks(what[6:])
 else: globals()[what]()
 print("BAD:",bad,flush=True); [p() for p in ()]; os._exit(1 if bad else 0)

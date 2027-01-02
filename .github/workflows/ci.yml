@@ -58,4 +58,4 @@ jobs:
           git config user.name ci; git config user.email ci@localhost
           D="${{ matrix.what }}"; mkdir -p shots; rm -rf "shots/$D"; cp -r out "shots/$D"
           git add -f shots; git commit -qm "shots $D [skip ci]"
-          for i in 1 2 3 4 5 6 7 8; do git pull -q --rebase origin tmp/by-hand-lab && git push -q origin HEAD:tmp/by-hand-lab && break; sleep $((RANDOM % 7 + 2)); done
+          for i in $(seq 1 25); do git pull -q --rebase origin tmp/by-hand-lab && git push -q origin HEAD:tmp/by-hand-lab && break; sleep $((RANDOM % 7 + 2)); done
