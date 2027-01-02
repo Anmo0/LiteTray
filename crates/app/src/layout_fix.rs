@@ -588,11 +588,12 @@ impl Worker {
     /// The fix in an app that is out of reach: the owner copied the text there, it is fixed on the
     /// clipboard, and the owner pastes it. Nothing is sent to the app, its layout included. Only
     /// text copied there is touched; what was copied elsewhere before stays as it is.
+    /// No outcome of it shows a notice: the owner found them in the way.
     fn by_hand(&mut self, fg: HWND, mode: Mode) -> Outcome {
         if unsafe { IsClipboardFormatAvailable(13) }.is_err() {
             return Outcome::Skipped("nothing copied");
         }
-        let Some(text) = get_text(self.owner) else { return Outcome::Skipped("clipboard busy") };
+        let Some(text) = get_text(self.owner) else { return Outcome::Skipped("copied text out of reach") };
         let wanted = match mode {
             Mode::Smart => None,
             Mode::ToArabic => Some(Direction::ToArabic),
@@ -613,7 +614,7 @@ impl Worker {
             return Outcome::Skipped("nothing to fix");
         }
         if !copy_text(self.owner, &out) {
-            return Outcome::Skipped("clipboard busy");
+            return Outcome::Skipped("copied text out of reach");
         }
         self.hand = Some(ByHand::new(text, out, dir));
         Outcome::ToPaste { fixed: true }
@@ -624,7 +625,7 @@ impl Worker {
         let owner = self.owner;
         let Some(h) = self.hand.as_mut() else { return Outcome::Skipped("nothing to undo") };
         if !copy_text(owner, h.other().0) {
-            return Outcome::Skipped("clipboard busy");
+            return Outcome::Skipped("copied text out of reach");
         }
         h.turn();
         Outcome::ToPaste { fixed: h.is_fixed() }

@@ -409,14 +409,14 @@ Owner: Ctrl+K did nothing in Marvel Rivals, which runs as administrator. On GitH
 | Ctrl+C, the shortcut, Ctrl+V, in games reading window messages, raw input and SDL, over the whole screen and in a window, and one that copies without naming itself as the clipboard's owner | Fixed both ways and pasted; on the clipboard 19-40 ms after the K, with Ctrl never let go |
 | The shortcut again; once more; 22 s later; undo | The earlier text back; the fixed one again; the same; the earlier text back |
 | Always to Arabic / to English, two lines | As asked |
-| Text copied elsewhere before, or by another program while the game is in front | Left as it is: "Copy the text first" |
-| A picture, an empty clipboard, only digits | Left as it is, with a notice |
+| Text copied elsewhere before, or by another program while the game is in front | Left as it is |
+| A picture, an empty clipboard, only digits | Left as it is |
 | Keys LiteTray pressed, language changes it asked of the game | 0, 0 |
 | *Work in games too* off, full screen | The game gets its own Ctrl+K, as before |
 
 | Check | Result |
 |---|---|
 | Windows and games that aren't elevated, v2.5.0 beside the new build | The same: converted, undone, clipboard kept |
-| The four notices in all five looks, both languages; the note in Settings | Looked at, nothing cut off |
+| The note in Settings, both languages | Looked at, nothing cut off |
 | Idle, one minute, twice each, v2.5.0 / new | 0.0012 and 0.0011 / 0.0010 and 0.0010% of one core; 2.14 and 2.16 / 2.19 and 2.16 MB committed |
 | Not checked | Marvel Rivals itself, and whether its chat box accepts Ctrl+C and Ctrl+V: nothing found says so either way. A program that names no owner and copies in the background while the game is in front is taken for the game. |

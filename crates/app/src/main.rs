@@ -425,20 +425,16 @@ impl App {
             taken_watched: false,
             adding: Adding::default(),
             fix_tx: layout_fix::sender(|o| {
-                // Say why nothing happened, or the shortcut just looks broken.
+                // Say why nothing happened, or the shortcut just looks broken. Not where the owner
+                // copies and pastes: no notices there (owner, 2027-01-02).
                 let why = match o {
                     layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
-                    layout_fix::Outcome::Skipped("nothing copied") => Some(tr("Copy the text first. Select it, press Ctrl+C, then the shortcut")),
-                    layout_fix::Outcome::Skipped("nothing to fix") => Some(tr("Nothing to fix in the copied text")),
                     layout_fix::Outcome::Skipped("clipboard busy") => Some(tr("Layout fix: the clipboard is busy, try again.")),
                     layout_fix::Outcome::Skipped("text changed") => Some(tr("Layout fix: couldn't find the fixed text to undo it.")),
                     _ => None,
                 };
                 if let Some(t) = why {
                     post(move |a| a.warn(t));
-                }
-                if let layout_fix::Outcome::ToPaste { fixed } = o {
-                    post(move |a| a.ready_to_paste(fixed));
                 }
                 paths::log(&match o {
                     layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),

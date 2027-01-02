@@ -840,7 +840,6 @@ mod tests {
         assert_eq!(t("New in Sonar: Realtek"), p("New in Sonar", "Realtek"));
         assert_eq!(t("TranslucentTB keeps closing. Tray menu: Restart Explorer"), p("TranslucentTB keeps closing", "Tray menu: Restart Explorer"));
         assert_eq!(t("Layout fix: the clipboard is busy, try again."), p("Layout fix", "the clipboard is busy, try again."));
-        assert_eq!(t("Text fixed. Press Ctrl+V to paste it"), p("Text fixed", "Press Ctrl+V to paste it"));
         assert_eq!(t("Version 1.5.8"), p("Version 1.5.8", ""));
     }
 

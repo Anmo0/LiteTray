@@ -71,16 +71,6 @@ impl App {
         self.say(About::Problem, &Notice::new(glyph::WARNING, notice::AMBER, text));
     }
 
-    /// The layout fix left its text on the clipboard; pasting it is the owner's part.
-    pub(crate) fn ready_to_paste(&self, fixed: bool) {
-        let n = if fixed {
-            Notice::new(glyph::DONE, notice::GREEN, tr("Text fixed. Press Ctrl+V to paste it"))
-        } else {
-            Notice::new(glyph::KEYBOARD, notice::BLUE, tr("Your text is back as it was. Press Ctrl+V to paste it"))
-        };
-        self.say(About::Problem, &n);
-    }
-
     /// The sound went somewhere.
     pub(crate) fn sound_notice(&self, text: &str, sub: Option<&str>) {
         // The watched headset gets its own picture.
