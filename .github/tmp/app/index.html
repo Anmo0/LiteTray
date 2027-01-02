@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><style>body{background:#212121;color:#eee;font:18px Segoe UI;margin:0;padding-top:120px}#t{text-align:center;font-size:28px;margin-bottom:30px}#e{max-width:760px;margin:auto;background:#303030;border-radius:28px;padding:18px 26px;min-height:60px}.ProseMirror{outline:none;white-space:pre-wrap}.ProseMirror p{margin:0}textarea{display:block;margin:30px auto;width:760px;height:60px;background:#303030;color:#eee;border:0;font:18px Segoe UI}</style>
+<div id=t>Stand-in chat app (Electron, ProseMirror)</div><div id=e></div><textarea id=a></textarea>
+<script>
+const {EditorState,TextSelection,AllSelection}=require('prosemirror-state'),{EditorView}=require('prosemirror-view'),{schema}=require('prosemirror-schema-basic'),{keymap}=require('prosemirror-keymap'),{baseKeymap}=require('prosemirror-commands'),{history}=require('prosemirror-history');
+window.view=new EditorView(document.getElementById('e'),{state:EditorState.create({schema,plugins:[history(),keymap(baseKeymap)]})});
+window.put=(t,sel)=>{view.focus();const d=schema.node('doc',null,t.split('\n').map(x=>schema.node('paragraph',null,x?[schema.text(x)]:[])));let tr=view.state.tr.replaceWith(0,view.state.doc.content.size,d.content);tr=sel?tr.setSelection(TextSelection.create(tr.doc,1,tr.doc.content.size-1)):tr.setSelection(TextSelection.atEnd(tr.doc));view.dispatch(tr);return window.text()};
+window.text=()=>view.state.doc.textBetween(0,view.state.doc.content.size,'\n');
+</script>

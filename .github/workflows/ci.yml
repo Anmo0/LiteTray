@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
-      matrix: { which: [new] }
+      matrix: { which: [new, demo] }
     steps:
       - uses: actions/checkout@v7
       - if: matrix.which == 'demo'
@@ -47,9 +47,13 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           r='${{ needs.plan.outputs.reuse }}'; r=${r:-${{ github.run_id }}}
-          for n in new; do gh run download $r -n bin-$n -D dl-$n; done; mkdir bin; cp dl-new/*.exe bin/
+          for n in new demo; do gh run download $r -n bin-$n -D dl-$n; done; mkdir bin; cp dl-demo/demo.exe dl-new/*.exe bin/
           gh release download v2.5.0 -p litetray.exe -D rel; cp rel/litetray.exe bin/main.exe; ls -la bin
       - run: python -m pip install -q pillow pygame-ce
+      - if: matrix.what == 'scope'
+        shell: bash
+        working-directory: .github/tmp/app
+        run: npm install --no-audit --no-fund --silent && node node_modules/electron/install.js
       - run: python .github/tmp/hand.py ${{ matrix.what }}
       - name: Keep the pictures
         if: always()

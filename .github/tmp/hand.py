@@ -190,6 +190,61 @@ def probe():
             g=Game(m,el); o=os.path.join(T,f"p{m}{el}.txt"); p=low.popen([sys.executable,os.path.join(here,"probe.py"),o]); time.sleep(2); away(); front(g.h)
             for k_ in (0x58,0x43): g.put("hgsghl"); key(0x11,k_,hold=.08); time.sleep(.6)
             p.wait(); print("elevated" if el else "normal",m,"\n"+open(o).read(),flush=True); g.p.kill()
+import urllib.request,urllib.parse
+class ABD(C.Structure): _fields_=[("s",W.DWORD),("h",W.HWND),("m",W.UINT),("e",W.UINT),("r",W.RECT),("l",W.LPARAM)]
+def autohide(on):
+    a=ABD(); a.s=C.sizeof(a); a.h=u.FindWindowW("Shell_TrayWnd",None); a.l=1 if on else 0; C.WinDLL("shell32").SHAppBarMessage(10,C.byref(a)); time.sleep(2)
+    r=W.RECT(); u.SystemParametersInfoW(0x30,0,C.byref(r),0); print(f"== taskbar hides itself: {on}; work area {(r.left,r.top,r.right,r.bottom)}, screen {(u.GetSystemMetrics(0),u.GetSystemMetrics(1))}",flush=True)
+u.GetClipboardOwner.restype=H
+def owner():
+    p=W.DWORD(); h=u.GetClipboardOwner(); h and u.GetWindowThreadProcessId(h,C.byref(p)); return p.value
+class Chat:
+    """The stand-in for ChatGPT: Electron, a ProseMirror box, its own Ctrl+K, and ChatGPT's window styles."""
+    def __init__(s,elevated=False):
+        s.p=(subprocess.Popen if elevated else low.popen)([os.path.join(here,"app/node_modules/electron/dist/electron.exe"),os.path.join(here,"app"),json.dumps(dict(titleBarStyle="hidden",titleBarOverlay=True))],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        for _ in range(150):
+            try: s.h=s.get("/hwnd"); break
+            except OSError: time.sleep(.2)
+        time.sleep(2); print("== chat app: elevated, integrity",low.what(s.p.pid),flush=True); atexit.register(s.end)
+    def get(s,p,c=""): return json.loads(urllib.request.urlopen("http://127.0.0.1:8899"+p+"?c="+urllib.parse.quote(c),timeout=10).read())
+    def end(s): subprocess.run(["taskkill","/F","/T","/PID",str(s.p.pid)],capture_output=True)
+    def put(s,t): s.get("/js",f"put({json.dumps(t)},true)"); time.sleep(.1)
+    def text(s): return s.get("/js","text()")
+    def like_chatgpt(s):
+        s.get("/win","w.maximize()"); time.sleep(1); r=W.RECT(); u.SystemParametersInfoW(0x30,0,C.byref(r),0)
+        u.SetWindowLongW(s.h,-16,C.c_long((u.GetWindowLongW(s.h,-16)&0xffffffff)&~0xC00000).value); u.SetWindowPos(s.h,None,r.left,r.top,r.right-r.left,r.bottom-r.top,0x34); time.sleep(.6)
+        q=W.RECT(); u.GetWindowRect(s.h,C.byref(q)); print(f"   maximised as ChatGPT: style {u.GetWindowLongW(s.h,-16)&0xffffffff:#010x} {(q.left,q.top,q.right,q.bottom)}",flush=True)
+class Box:
+    """The same questions for a stand-in game or window."""
+    def __init__(s,mode,elevated): s.g=Game(mode,elevated); s.h=s.g.h; s.p=s.g.p
+    def put(s,t): s.g.put(t)
+    def text(s): return s.g.ask()["text"]
+    def end(s): s.p.kill(); time.sleep(.3)
+def usual(a,name,b,reach=True,ctrlk="fix"):
+    """Cut and copy are left alone; Ctrl+K fixes in place, or says why not, or is the game's."""
+    away(); text("before"); front(b.h); a.log()
+    for t in ("hgsghl ugd;l","اثممخ لعغس"):
+        for n,x in (("cut",0x58),("copy",0x43)):
+            b.put(t); act(0x11,x,wait=.5); o=owner(); check(a,f"{name}: {n}",(text(),o not in [a.pid]+a.kids(),a.log()),(t,True,[])); act(*CV); check(a,f"{name}: pasted after the {n}",b.text(),t)
+    text("kept"); b.put("hgsghl"); before=len(a.notice()); act(*K,wait=1.3); n=len(a.notice()); got=(b.text(),text(),[x for x in a.log() if "hotkeys" not in x])
+    want={"fix":(AR,"kept",["layout fix: converted ToArabic"]),"admin":("hgsghl","kept",["layout fix: skipped (admin window)"]),"game":("hgsghl","kept",[])}[ctrlk]; check(a,f"{name}: Ctrl+K",got,want); check(a,f"{name}: notices",n,1 if ctrlk=="admin" else 0)
+    if ctrlk=="fix": act(*UNDO,wait=1.5); check(a,f"{name}: undo",(b.text(),text()),("hgsghl","kept")); a.log()
+def scope():
+    a=Lite("scope",GAMES); k_=Chat(); usual(a,"ChatGPT in a window",k_)
+    for hide in (True,False):
+        autohide(hide); k_.like_chatgpt(); usual(a,f"ChatGPT maximised, taskbar hides itself {hide}",k_)
+    autohide(True); k_.like_chatgpt()
+    # Straight from a game run as administrator to ChatGPT, and back.
+    g=Game("msg"); front(g.h); time.sleep(.4); g.put("hgsghl"); act(*CX); check(a,"the game: cut",text(),AR); act(*CV); check(a,"the game: pasted",g.ask()["text"],AR); a.log()
+    usual(a,"ChatGPT after the game",k_); front(g.h); time.sleep(.4); g.put("hgsghl"); act(*CX); check(a,"the game again",text(),AR); act(*CV); g.put("لل"); act(*CX); act(*CV); check(a,"the game: gg",g.ask()["text"],"gg")
+    check(a,"the game: notices",len(a.notice()),0); g.p.kill(); k_.end(); time.sleep(1)
+    k_=Chat(True); k_.like_chatgpt(); usual(a,"a maximised app run as administrator",k_,ctrlk="admin"); k_.end(); autohide(False); a.stop()
+def scope2():
+    a=Lite("scope2",GAMES)
+    for name,m,el,w in [("normal window","msg-win",False,"fix"),("normal game","msg",False,"fix"),("normal game, keys once a frame","poll",False,"fix"),("window run as administrator","msg-win",True,"admin")]: b=Box(m,el); usual(a,name,b,ctrlk=w); b.end()
+    a.stop(); a=Lite("scope2-off","")
+    for name,m,el,w in [("games off, normal window","msg-win",False,"fix"),("games off, normal game","msg",False,"game"),("games off, game run as administrator","msg",True,"game"),("games off, window run as administrator","msg-win",True,"admin")]: b=Box(m,el); usual(a,name,b,ctrlk=w); b.end()
+    a.stop()
 if what.startswith("cut-"): cut(what[4:])
 elif what.startswith("hand-"): hand(what[5:])
 elif what.startswith("looks-"): looks(what[6:])
