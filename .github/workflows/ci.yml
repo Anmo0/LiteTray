@@ -55,6 +55,7 @@ jobs:
         working-directory: .github/tmp/app
         run: npm install --no-audit --no-fund --silent && node node_modules/electron/install.js
       - run: python .github/tmp/hand.py ${{ matrix.what }}
+        timeout-minutes: 9
       - name: Keep the pictures
         if: always()
         shell: bash

@@ -1,5 +1,6 @@
 import os,sys; here=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,here); sys.argv=["hand"]+sys.argv[1:]
-import low
+import low, faulthandler
+faulthandler.dump_traceback_later(420,exit=True)
 from lab import *
 import ctypes as C
 what=sys.argv[1]; bad=[]; T=os.environ["RUNNER_TEMP"]
@@ -201,12 +202,14 @@ def owner():
 class Chat:
     """The stand-in for ChatGPT: Electron, a ProseMirror box, its own Ctrl+K, and ChatGPT's window styles."""
     def __init__(s,elevated=False):
-        s.p=(subprocess.Popen if elevated else low.popen)([os.path.join(here,"app/node_modules/electron/dist/electron.exe"),os.path.join(here,"app"),json.dumps(dict(titleBarStyle="hidden",titleBarOverlay=True))],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        for _ in range(150):
-            try: s.h=s.get("/hwnd"); break
-            except OSError: time.sleep(.2)
+        s.p=(subprocess.Popen if elevated else low.popen)([os.path.join(here,"app/node_modules/electron/dist/electron.exe"),"--no-sandbox",os.path.join(here,"app"),json.dumps(dict(titleBarStyle="hidden",titleBarOverlay=True))],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        t0=time.time()
+        while time.time()-t0<40:
+            try: s.h=s.get("/hwnd",t=2); break
+            except OSError as e: why=e; time.sleep(.2)
+        else: print("!! the chat app never answered",why,s.p.poll(),[x for x in procs() if "electron" in x[2]],flush=True)
         time.sleep(2); print("== chat app: elevated, integrity",low.what(s.p.pid),flush=True); atexit.register(s.end)
-    def get(s,p,c=""): return json.loads(urllib.request.urlopen("http://127.0.0.1:8899"+p+"?c="+urllib.parse.quote(c),timeout=10).read())
+    def get(s,p,c="",t=10): return json.loads(urllib.request.urlopen("http://127.0.0.1:8899"+p+"?c="+urllib.parse.quote(c),timeout=t).read())
     def end(s): subprocess.run(["taskkill","/F","/T","/PID",str(s.p.pid)],capture_output=True)
     def put(s,t): s.get("/js",f"put({json.dumps(t)},true)"); time.sleep(.1)
     def text(s): return s.get("/js","text()")
