@@ -180,11 +180,20 @@ impl App {
             }
             self.fix_suspended = false;
             self.gg_in_front = false;
+            self.watch_copies(false);
+        }
+    }
+
+    fn watch_copies(&mut self, on: bool) {
+        if on != self.copies_watched {
+            self.copies_watched = layout_fix::watch_copies(self.hwnd, on);
         }
     }
 
     pub(crate) fn on_foreground_change(&mut self) {
         layout_fix::came_to_front();
+        let watch = self.settings.layout_fix && self.settings.fix_in_games && layout_fix::out_of_reach(unsafe { GetForegroundWindow() });
+        self.watch_copies(watch);
         // A shortcut was taken: the program that had it may be gone.
         self.claim_keys();
         // Sonar's Device Manager was opened, or left.

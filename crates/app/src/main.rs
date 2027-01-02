@@ -163,6 +163,8 @@ struct App {
     /// Sonar's devices are being kept, and GG was the window in front when last looked.
     sonar_kept: bool,
     gg_in_front: bool,
+    /// A game that is out of LiteTray's reach is in front: what is cut there is looked at.
+    copies_watched: bool,
     /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
     /// in progress must not be pulled back by a slightly older reading).
     master_dragged_until: Instant,
@@ -484,6 +486,7 @@ impl App {
             sonar_mute_toggle_pending: false,
             sonar_kept: false,
             gg_in_front: false,
+            copies_watched: false,
             master_dragged_until: Instant::now(),
             card: Made::new(|| {
                 next_is_popup();

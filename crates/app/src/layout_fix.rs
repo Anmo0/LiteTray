@@ -9,9 +9,12 @@
 //!
 //! In an app run as administrator (some games are) no key is pressed and nothing is sent: Windows
 //! drops what a normal app sends there. The owner copies and pastes, and the shortcut fixes the
-//! text on the clipboard in between (`Worker::by_hand`).
+//! text on the clipboard in between (`Worker::by_hand`). In a full-screen game the shortcut isn't
+//! needed: what is cut or copied there is fixed at once when it is clearly in the wrong layout
+//! (`Worker::by_itself`).
 
 use litetray_core::layout_fix::{convert, detect, put_back_at_end, put_back_once, same_text, ByHand, Direction, KeyMap};
+use litetray_core::layout_guess::fix_if_clear;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -47,6 +50,8 @@ pub enum Mode {
 pub enum Cmd {
     Fix(Mode),
     Undo,
+    /// The clipboard changed with an app in front that is out of reach.
+    Copied,
 }
 
 /// What each key types in a layout, read from Windows (ToUnicodeEx), so the table is
@@ -299,13 +304,17 @@ fn set_text(owner: HWND, text: &str) -> bool {
 }
 
 fn get_text(owner: HWND) -> Option<String> {
+    get_text_up_to(owner, usize::MAX)
+}
+
+/// None also when it takes more bytes than that.
+fn get_text_up_to(owner: HWND, most: usize) -> Option<String> {
     if !open_clipboard(owner) {
         return None;
     }
     let mut out = None;
     unsafe {
-        if let Ok(h) = GetClipboardData(13) {
-            let hg = HGLOBAL(h.0);
+        if let Some(hg) = GetClipboardData(13).ok().map(|h| HGLOBAL(h.0)).filter(|h| GlobalSize(*h) <= most) {
             let p = GlobalLock(hg) as *const u16;
             if !p.is_null() {
                 let n = GlobalSize(hg) / 2;
@@ -542,9 +551,22 @@ fn copied_in(h: HWND) -> bool {
     }
 }
 
+/// Windows tells this window of every change of the clipboard (WM_CLIPBOARDUPDATE), or no more.
+/// Only while a game that is out of reach is in front; the rest of the day nothing listens.
+pub fn watch_copies(hwnd: HWND, on: bool) -> bool {
+    unsafe {
+        if on {
+            AddClipboardFormatListener(hwnd).is_ok()
+        } else {
+            let _ = RemoveClipboardFormatListener(hwnd);
+            false
+        }
+    }
+}
+
 /// An app run as administrator, and LiteTray isn't: Windows drops keys sent there, so the copy
 /// and paste would silently do nothing.
-fn out_of_reach(h: HWND) -> bool {
+pub fn out_of_reach(h: HWND) -> bool {
     runs_as_admin(window_pid(h)) && !runs_as_admin(std::process::id())
 }
 
@@ -614,6 +636,29 @@ impl Worker {
             return Outcome::Skipped("nothing to fix");
         }
         if !copy_text(self.owner, &out) {
+            return Outcome::Skipped("copied text out of reach");
+        }
+        self.hand = Some(ByHand::new(text, out, dir));
+        Outcome::ToPaste { fixed: true }
+    }
+
+    /// Something was cut or copied in a full-screen game that is out of reach. Text clearly in the
+    /// wrong layout is fixed on the clipboard at once, so cutting and pasting is all it takes; any
+    /// other stays. Windows doesn't say which keys are down there, so a copy is taken like a cut.
+    fn by_itself(&mut self) -> Outcome {
+        let fg = unsafe { GetForegroundWindow() };
+        // LiteTray's own change of the clipboard ends here too: it isn't the game's.
+        if fg.is_invalid() || !foreground_is_fullscreen() || !out_of_reach(fg) || unsafe { IsClipboardFormatAvailable(13) }.is_err() || !copied_in(fg) {
+            return Outcome::Skipped("not from a game");
+        }
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        let Some(text) = get_text_up_to(self.owner, 4096) else { return Outcome::Skipped("no chat line") };
+        // The owner had this one put back: it is meant to be so.
+        if self.hand.as_ref().is_some_and(|h| !h.is_fixed() && h.is_shown(&text)) {
+            return Outcome::Skipped("put back before");
+        }
+        let Some((out, dir)) = fix_if_clear(&text, &self.en, &self.ar) else { return Outcome::Skipped("not clearly in the wrong layout") };
+        if unsafe { GetClipboardSequenceNumber() } != seq || !copy_text(self.owner, &out) {
             return Outcome::Skipped("copied text out of reach");
         }
         self.hand = Some(ByHand::new(text, out, dir));
@@ -786,6 +831,7 @@ fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
                 (all.done)(match cmd {
                     Cmd::Fix(m) => wk.fix(m),
                     Cmd::Undo => wk.undo(),
+                    Cmd::Copied => wk.by_itself(),
                 });
             }
         }
@@ -799,6 +845,7 @@ fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
                     (all.done)(match cmd {
                         Cmd::Fix(m) => wk.fix(m),
                         Cmd::Undo => wk.undo(),
+                        Cmd::Copied => wk.by_itself(),
                     });
                 }
                 continue;

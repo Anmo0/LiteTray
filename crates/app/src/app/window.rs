@@ -182,6 +182,10 @@ pub(crate) unsafe extern "system" fn msg_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             }
             LRESULT(0)
         }
+        WM_CLIPBOARDUPDATE => {
+            with_app(|a| a.fix_tx.send(layout_fix::Cmd::Copied));
+            LRESULT(0)
+        }
         WM_HOTKEY => {
             match wp.0 as i32 {
                 HK_CYCLE => with_app(|a| a.cycle()),
