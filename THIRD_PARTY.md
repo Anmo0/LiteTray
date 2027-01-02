@@ -39,3 +39,14 @@ https://github.com/IBM/plex
 `crates/app/fonts/litetray_arabic.ttf` (the Arabic countdowns on the taskbar) is the Medium weight
 cut down to the Arabic letters and digits, and renamed "LiteTray Arabic" because its licence keeps
 the name "Plex" for the original. SIL Open Font License 1.1, in `crates/app/fonts/OFL.txt`.
+
+## FrequencyWords
+
+https://github.com/hermitdave/FrequencyWords
+
+`en.tri`, `en.words`, `ar.tri` and `ar.words` in `crates/core/data/chat` (how likely letters and
+words are, for the layout fix) are made from its 2018 English and Arabic lists, which Hermit Dave
+counted from OpenSubtitles (http://opus.nlpl.eu/OpenSubtitles2018.php). The lists are under
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), and so are these four files.
+Changed: letters made plain, counts turned into costs, LiteTray's own lists of chat words added,
+rare words left out. `make.py` beside them does it.

@@ -163,6 +163,8 @@ struct App {
     /// Sonar's devices are being kept, and GG was the window in front when last looked.
     sonar_kept: bool,
     gg_in_front: bool,
+    /// A game that is out of LiteTray's reach is in front: what is cut there is looked at.
+    copies_watched: bool,
     /// Until this moment the master slider's own value wins over Sonar's read-back (a drag
     /// in progress must not be pulled back by a slightly older reading).
     master_dragged_until: Instant,
@@ -425,7 +427,8 @@ impl App {
             taken_watched: false,
             adding: Adding::default(),
             fix_tx: layout_fix::sender(|o| {
-                // Say why nothing happened, or the shortcut just looks broken.
+                // Say why nothing happened, or the shortcut just looks broken. Not where the owner
+                // copies and pastes: no notices there (owner, 2027-01-02).
                 let why = match o {
                     layout_fix::Outcome::Skipped("nothing selected") => Some(tr("Layout fix: select the text first, then press the shortcut.")),
                     layout_fix::Outcome::Skipped("admin window") => Some(tr("Layout fix can't type into an app run as administrator.")),
@@ -436,9 +439,14 @@ impl App {
                 if let Some(t) = why {
                     post(move |a| a.warn(t));
                 }
+                // A change of the clipboard that isn't a game's, LiteTray's own included, is nothing to note.
+                if matches!(o, layout_fix::Outcome::Skipped("not from a game")) {
+                    return;
+                }
                 paths::log(&match o {
                     layout_fix::Outcome::Converted(d) => format!("layout fix: converted {d:?}"),
                     layout_fix::Outcome::Undone => "layout fix: undone".to_string(),
+                    layout_fix::Outcome::ToPaste { fixed } => format!("layout fix: {} on the clipboard (app run as administrator)", if fixed { "fixed" } else { "put back" }),
                     layout_fix::Outcome::Skipped(why) => format!("layout fix: skipped ({why})"),
                 });
             }),
@@ -483,6 +491,7 @@ impl App {
             sonar_mute_toggle_pending: false,
             sonar_kept: false,
             gg_in_front: false,
+            copies_watched: false,
             master_dragged_until: Instant::now(),
             card: Made::new(|| {
                 next_is_popup();

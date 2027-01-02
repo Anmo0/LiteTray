@@ -6,8 +6,16 @@
 //! the clipboard is restored, mixed text converts by majority script, undo switches
 //! the layout back, and terminals are left alone (Ctrl+C there can
 //! interrupt a running program).
+//!
+//! In a full-screen game run as administrator, and only there, no key is pressed and nothing is
+//! sent: Windows drops what a normal app sends to it. The owner cuts and pastes, and what was cut is
+//! fixed on the clipboard in between when it is clearly in the wrong layout (`Worker::by_itself`).
+//! The shortcut forces that or takes it back (`Worker::by_hand`). Everywhere else the clipboard is
+//! the owner's: nothing that is cut or copied there is looked at.
 
-use litetray_core::layout_fix::{convert, detect, put_back_at_end, put_back_once, same_text, Direction, KeyMap};
+use litetray_core::layout_fix::{convert, detect, put_back_at_end, put_back_once, same_text, ByHand, Direction, KeyMap};
+use litetray_core::layout_guess::fix_if_clear;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -42,6 +50,8 @@ pub enum Mode {
 pub enum Cmd {
     Fix(Mode),
     Undo,
+    /// The clipboard changed with an app in front that is out of reach.
+    Copied,
 }
 
 /// What each key types in a layout, read from Windows (ToUnicodeEx), so the table is
@@ -294,13 +304,17 @@ fn set_text(owner: HWND, text: &str) -> bool {
 }
 
 fn get_text(owner: HWND) -> Option<String> {
+    get_text_up_to(owner, usize::MAX)
+}
+
+/// None also when it takes more bytes than that.
+fn get_text_up_to(owner: HWND, most: usize) -> Option<String> {
     if !open_clipboard(owner) {
         return None;
     }
     let mut out = None;
     unsafe {
-        if let Ok(h) = GetClipboardData(13) {
-            let hg = HGLOBAL(h.0);
+        if let Some(hg) = GetClipboardData(13).ok().map(|h| HGLOBAL(h.0)).filter(|h| GlobalSize(*h) <= most) {
             let p = GlobalLock(hg) as *const u16;
             if !p.is_null() {
                 let n = GlobalSize(hg) / 2;
@@ -508,6 +522,8 @@ struct Last {
 pub enum Outcome {
     Converted(Direction),
     Undone,
+    /// On the clipboard only, for the owner to paste: the fixed text, or the one before it.
+    ToPaste { fixed: bool },
     /// Nothing to do (no text, nothing changed, terminal, keys still held).
     Skipped(&'static str),
 }
@@ -518,8 +534,42 @@ fn window_pid(h: HWND) -> u32 {
     pid
 }
 
-/// Windows drops keys a normal app sends to an app run as administrator, so the copy and
-/// paste would silently do nothing there.
+/// The clipboard's number when the window in front came there.
+static AT_FRONT: AtomicU32 = AtomicU32::new(0);
+
+/// Another window came to the front. A copy made from now on is most likely its own.
+pub fn came_to_front() {
+    AT_FRONT.store(unsafe { GetClipboardSequenceNumber() }, Ordering::Relaxed);
+}
+
+/// What is on the clipboard was copied in the app of this window, as far as Windows can say. An
+/// app may copy without giving its name; then it has to have happened since it came to the front.
+fn copied_in(h: HWND) -> bool {
+    match unsafe { GetClipboardOwner() } {
+        Ok(owner) if !owner.is_invalid() => window_pid(owner) == window_pid(h),
+        _ => AT_FRONT.load(Ordering::Relaxed) != unsafe { GetClipboardSequenceNumber() },
+    }
+}
+
+/// Windows tells this window of every change of the clipboard (WM_CLIPBOARDUPDATE), or no more.
+/// Only while a game that is out of reach is in front; the rest of the day nothing listens.
+pub fn watch_copies(hwnd: HWND, on: bool) -> bool {
+    unsafe {
+        if on {
+            AddClipboardFormatListener(hwnd).is_ok()
+        } else {
+            let _ = RemoveClipboardFormatListener(hwnd);
+            false
+        }
+    }
+}
+
+/// An app run as administrator, and LiteTray isn't: Windows drops keys sent there, so the copy
+/// and paste would silently do nothing.
+pub fn out_of_reach(h: HWND) -> bool {
+    runs_as_admin(window_pid(h)) && !runs_as_admin(std::process::id())
+}
+
 fn runs_as_admin(pid: u32) -> bool {
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -538,6 +588,11 @@ fn runs_as_admin(pid: u32) -> bool {
     }
 }
 
+/// The one place where the owner cuts and pastes: a full-screen game that is out of reach.
+fn by_hand_here(h: HWND) -> bool {
+    !h.is_invalid() && !is_terminal(h) && foreground_is_fullscreen() && out_of_reach(h)
+}
+
 struct Worker {
     owner: HWND,
     en: KeyMap,
@@ -545,10 +600,92 @@ struct Worker {
     en_hkl: isize,
     ar_hkl: isize,
     last: Option<Last>,
+    hand: Option<ByHand>,
 }
 
 impl Worker {
+    /// The two key maps for a direction: from, to.
+    fn maps(&self, dir: Direction) -> (&KeyMap, &KeyMap) {
+        match dir {
+            Direction::ToArabic => (&self.en, &self.ar),
+            Direction::ToEnglish => (&self.ar, &self.en),
+        }
+    }
+
+    /// The shortcut in a game that is out of reach: the owner cut the text there, it is fixed on the
+    /// clipboard, and the owner pastes it. Nothing is sent to the app, its layout included. Only
+    /// text copied there is touched; what was copied elsewhere before stays as it is.
+    /// No outcome of it shows a notice: the owner found them in the way.
+    fn by_hand(&mut self, fg: HWND, mode: Mode) -> Outcome {
+        if unsafe { IsClipboardFormatAvailable(13) }.is_err() {
+            return Outcome::Skipped("nothing copied");
+        }
+        let Some(text) = get_text(self.owner) else { return Outcome::Skipped("copied text out of reach") };
+        let wanted = match mode {
+            Mode::Smart => None,
+            Mode::ToArabic => Some(Direction::ToArabic),
+            Mode::ToEnglish => Some(Direction::ToEnglish),
+        };
+        // Pressed again: the other form of the same text.
+        let shown = self.hand.as_ref().is_some_and(|h| h.is_shown(&text));
+        if shown && self.hand.as_ref().is_some_and(|h| wanted.is_none_or(|d| d == h.other().1)) {
+            return self.turn_by_hand();
+        }
+        if text.is_empty() || !(shown || copied_in(fg)) {
+            return Outcome::Skipped("nothing copied");
+        }
+        let Some(dir) = wanted.or_else(|| detect(&text)) else { return Outcome::Skipped("nothing to fix") };
+        let (from, to) = self.maps(dir);
+        let out = convert(&text, from, to);
+        if out == text {
+            return Outcome::Skipped("nothing to fix");
+        }
+        if !copy_text(self.owner, &out) {
+            return Outcome::Skipped("copied text out of reach");
+        }
+        self.hand = Some(ByHand::new(text, out, dir));
+        Outcome::ToPaste { fixed: true }
+    }
+
+    /// Something was cut or copied in a full-screen game that is out of reach. Text clearly in the
+    /// wrong layout is fixed on the clipboard at once, so cutting and pasting is all it takes; any
+    /// other stays. Windows doesn't say which keys are down there, so a copy is taken like a cut.
+    fn by_itself(&mut self) -> Outcome {
+        let fg = unsafe { GetForegroundWindow() };
+        // LiteTray's own change of the clipboard ends here too: it isn't the game's.
+        if !by_hand_here(fg) || unsafe { IsClipboardFormatAvailable(13) }.is_err() || !copied_in(fg) {
+            return Outcome::Skipped("not from a game");
+        }
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        let Some(text) = get_text_up_to(self.owner, 4096) else { return Outcome::Skipped("no chat line") };
+        // The owner had this one put back: it is meant to be so.
+        if self.hand.as_ref().is_some_and(|h| !h.is_fixed() && h.is_shown(&text)) {
+            return Outcome::Skipped("put back before");
+        }
+        let Some((out, dir)) = fix_if_clear(&text, &self.en, &self.ar) else { return Outcome::Skipped("not clearly in the wrong layout") };
+        if unsafe { GetClipboardSequenceNumber() } != seq || !copy_text(self.owner, &out) {
+            return Outcome::Skipped("copied text out of reach");
+        }
+        self.hand = Some(ByHand::new(text, out, dir));
+        Outcome::ToPaste { fixed: true }
+    }
+
+    /// Puts the other form of the text on the clipboard.
+    fn turn_by_hand(&mut self) -> Outcome {
+        let owner = self.owner;
+        let Some(h) = self.hand.as_mut() else { return Outcome::Skipped("nothing to undo") };
+        if !copy_text(owner, h.other().0) {
+            return Outcome::Skipped("copied text out of reach");
+        }
+        h.turn();
+        Outcome::ToPaste { fixed: h.is_fixed() }
+    }
+
     fn fix(&mut self, mode: Mode) -> Outcome {
+        let fg = unsafe { GetForegroundWindow() };
+        if by_hand_here(fg) {
+            return self.by_hand(fg, mode);
+        }
         if !wait_for_release() {
             return Outcome::Skipped("keys held");
         }
@@ -556,7 +693,11 @@ impl Worker {
         if fg.is_invalid() || is_terminal(fg) {
             return Outcome::Skipped("terminal");
         }
-        if runs_as_admin(window_pid(fg)) && !runs_as_admin(std::process::id()) {
+        // It came to the front while the keys were let go.
+        if by_hand_here(fg) {
+            return self.by_hand(fg, mode);
+        }
+        if out_of_reach(fg) {
             return Outcome::Skipped("admin window");
         }
         let Some(saved) = save_clipboard(self.owner) else { return Outcome::Skipped("clipboard busy") };
@@ -578,9 +719,10 @@ impl Worker {
                 }
             },
         };
-        let (from, to, hkl, back) = match dir {
-            Direction::ToArabic => (&self.en, &self.ar, self.ar_hkl, self.en_hkl),
-            Direction::ToEnglish => (&self.ar, &self.en, self.en_hkl, self.ar_hkl),
+        let (from, to) = self.maps(dir);
+        let (hkl, back) = match dir {
+            Direction::ToArabic => (self.ar_hkl, self.en_hkl),
+            Direction::ToEnglish => (self.en_hkl, self.ar_hkl),
         };
         let out = convert(&text, from, to);
         if out == text {
@@ -599,6 +741,11 @@ impl Worker {
     }
 
     fn undo(&mut self) -> Outcome {
+        let fg = unsafe { GetForegroundWindow() };
+        if by_hand_here(fg) {
+            let there = self.hand.as_ref().is_some_and(|h| h.is_fixed() && get_text(self.owner).is_some_and(|t| h.is_shown(&t)));
+            return if there { self.turn_by_hand() } else { Outcome::Skipped("nothing to undo") };
+        }
         if !wait_for_release() {
             return Outcome::Skipped("keys held");
         }
@@ -637,6 +784,8 @@ struct Shared {
     slot: Mutex<Option<(Sender<Cmd>, u32)>>,
     /// The last conversion, for undo. It outlives the worker.
     last: Mutex<Option<Last>>,
+    /// The same for text fixed on the clipboard only.
+    hand: Mutex<Option<ByHand>>,
     done: Box<dyn Fn(Outcome) + Send + Sync>,
 }
 
@@ -646,7 +795,7 @@ pub struct FixSender(Arc<Shared>);
 
 /// `done` gets each outcome (for logging or a notice).
 pub fn sender(done: impl Fn(Outcome) + Send + Sync + 'static) -> FixSender {
-    FixSender(Arc::new(Shared { slot: Mutex::new(None), last: Mutex::new(None), done: Box::new(done) }))
+    FixSender(Arc::new(Shared { slot: Mutex::new(None), last: Mutex::new(None), hand: Mutex::new(None), done: Box::new(done) }))
 }
 
 impl FixSender {
@@ -682,13 +831,15 @@ fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
     let _ = id_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
     let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("LiteTrayClipboard"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.unwrap_or_default();
     let last = all.last.lock().unwrap().take();
-    let mut wk = pick_layouts().map(|(en, ar)| Worker { owner, en: keymap(en), ar: keymap(ar), en_hkl: en.0 as isize, ar_hkl: ar.0 as isize, last });
+    let hand = all.hand.lock().unwrap().take();
+    let mut wk = pick_layouts().map(|(en, ar)| Worker { owner, en: keymap(en), ar: keymap(ar), en_hkl: en.0 as isize, ar_hkl: ar.0 as isize, last, hand });
     loop {
         while let Ok(cmd) = rx.try_recv() {
             if let Some(wk) = wk.as_mut() {
                 (all.done)(match cmd {
                     Cmd::Fix(m) => wk.fix(m),
                     Cmd::Undo => wk.undo(),
+                    Cmd::Copied => wk.by_itself(),
                 });
             }
         }
@@ -702,11 +853,15 @@ fn work(all: &Shared, rx: Receiver<Cmd>, id_tx: SyncSender<u32>) {
                     (all.done)(match cmd {
                         Cmd::Fix(m) => wk.fix(m),
                         Cmd::Undo => wk.undo(),
+                        Cmd::Copied => wk.by_itself(),
                     });
                 }
                 continue;
             }
-            *all.last.lock().unwrap() = wk.and_then(|w| w.last);
+            if let Some(w) = wk {
+                *all.last.lock().unwrap() = w.last;
+                *all.hand.lock().unwrap() = w.hand;
+            }
             let _ = unsafe { DestroyWindow(owner) };
             *slot = None;
             return;
